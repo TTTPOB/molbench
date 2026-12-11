@@ -1,0 +1,184 @@
+@import '../editor/editorCursor.css';
+
+html { box-sizing: border-box; }
+*, *::before, *::after { box-sizing: inherit; }
+
+:root {
+  --workbench-paper: #FFFFFF;
+  --workbench-chrome: #F3F5F7;
+  --workbench-ink: #1F2933;
+  --workbench-muted: #64748B;
+  --workbench-accent: #1769AA;
+  --workbench-border: #D8DEE5;
+  --workbench-selection: #1769AA;
+  --workbench-warning: #9A6700;
+  --workbench-scrollbar-thumb: #7F8D9D;
+  --workbench-scrollbar-thumb-hover: var(--workbench-muted);
+}
+body.workbench-page {
+  overflow: hidden; margin: 0; background: var(--workbench-chrome);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Oxygen, Ubuntu, Cantarell, "Open Sans", "Helvetica Neue", sans-serif;
+  font-size: 14px;
+  line-height: 1.28581;
+  color: #182026;
+}
+.cloning-workbench { height: 100dvh; display: flex; flex-direction: column; text-align: left; color: var(--workbench-ink); background: var(--workbench-paper); }
+/* One scrollbar treatment for every real scroll container, including body portals such as dialogs.
+   Containers that intentionally hide their scrollbar (OVE tab strips, status bar, alignment view)
+   keep their own higher-specificity display:none rules. Scrolling behavior is unchanged. */
+*::-webkit-scrollbar { width: 10px; height: 10px; }
+*::-webkit-scrollbar-track, *::-webkit-scrollbar-corner { background: transparent; }
+*::-webkit-scrollbar-thumb { background-color: var(--workbench-scrollbar-thumb); background-clip: padding-box; border: 2px solid transparent; border-radius: 5px; }
+*::-webkit-scrollbar-thumb:hover { background-color: var(--workbench-scrollbar-thumb-hover); }
+*::-webkit-scrollbar-thumb:active { background-color: var(--workbench-accent); }
+/* Firefox has no scrollbar pseudo-elements and falls back to the standard properties.
+   They stay out of the way everywhere else because setting them would disable the hover/active states above. */
+@supports not selector(::-webkit-scrollbar) {
+  * { scrollbar-width: thin; scrollbar-color: var(--workbench-scrollbar-thumb) transparent; }
+}
+.workbench-toolbar { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-height: 42px; padding: 4px 10px; border-bottom: 1px solid var(--workbench-border); background: var(--workbench-chrome); }
+.workbench-toolbar .project-utilities { margin-left: auto; }
+.workbench-notice { flex: none; }
+.workbench-notice .MuiAlert-root { margin: 4px 10px; padding-top: 0; padding-bottom: 0; }
+.workbench-document-shell { flex: 1; min-height: 0; display: grid; grid-template-columns: var(--workbench-resources-width, 210px) 8px minmax(0, 1fr); }
+.workbench-document-shell[data-resources-visible="false"] { grid-template-columns: minmax(0, 1fr); }
+.workbench-document-shell[data-resources-visible="false"][data-has-sidebar="true"] { grid-template-columns: 40px minmax(0, 1fr); }
+.workbench-files-rail { display: flex; justify-content: center; align-items: flex-start; padding-top: var(--workbench-space); background: var(--workbench-chrome); border-right: 1px solid var(--workbench-border); }
+.workbench-resources { min-height: 0; overflow: auto; background: var(--workbench-chrome); border-right: 1px solid var(--workbench-border); }
+.workbench-resources[hidden] { display: none; }
+.workbench-sidebar-resizer { cursor: col-resize; touch-action: none; user-select: none; background: var(--workbench-chrome); display: flex; align-items: center; justify-content: center; }
+.workbench-sidebar-resizer::after { content: ''; width: 3px; height: 40px; border-radius: 2px; background: var(--workbench-muted); }
+.workbench-sidebar-resizer:hover, .workbench-sidebar-resizer:focus-visible, .workbench-sidebar-resizer[data-resizing="true"] { background: color-mix(in srgb, var(--workbench-accent) 18%, var(--workbench-chrome)); }
+.workbench-sidebar-resizer:hover::after, .workbench-sidebar-resizer:focus-visible::after, .workbench-sidebar-resizer[data-resizing="true"]::after { width: 5px; background: var(--workbench-accent); }
+.workbench-sidebar-resizer:focus-visible { outline: 2px solid var(--workbench-accent); outline-offset: -2px; }
+.cloning-workbench[data-resizing], .cloning-workbench[data-resizing] * { user-select: none !important; }
+.workbench-context-resizer { grid-area: context-resizer; }
+.workbench-document-main { min-width: 0; min-height: 0; display: flex; flex-direction: column; position: relative; }
+.workbench-content { flex: 1; min-height: 0; overflow: hidden; display: flex; flex-direction: column; padding: 0; }
+.workbench-folder-sidebar { height: 100%; display: flex; flex-direction: column; padding: var(--workbench-space) 0 0; font-size: 13px; }
+.workbench-folder-sidebar > .workbench-sidebar-heading { flex: none; margin-inline: var(--workbench-space); }
+.workbench-folder-scrollport { --workbench-folder-row-height: 32px; min-height: 0; flex: 1; overflow: auto; padding: 0 var(--workbench-space) var(--workbench-space); isolation: isolate; }
+.workbench-folder-root-heading { position: sticky; top: 0; z-index: 2; background: var(--workbench-chrome); }
+/* Each original heading is bounded by its own branch; shallower headings paint over outgoing descendants. */
+.workbench-folder-scrollport .workbench-file-tree > li { isolation: isolate; }
+.workbench-folder-branch-heading[data-sticky] {
+  position: sticky;
+  top: calc((var(--workbench-folder-depth) + 1) * var(--workbench-folder-row-height));
+  z-index: 1;
+  margin-inline-start: calc(-26px * var(--workbench-folder-depth));
+  padding-inline-start: calc(26px * var(--workbench-folder-depth));
+  background: var(--workbench-chrome);
+}
+.workbench-sidebar-heading { display: flex; align-items: center; justify-content: space-between; gap: var(--workbench-space); min-height: 32px; padding: var(--workbench-space) var(--workbench-control-inset) var(--workbench-space-half); }
+.workbench-sidebar-heading h2 { margin: 0; font-size: 12px; line-height: 20px; color: var(--workbench-muted); }
+.workbench-sidebar-heading strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.workbench-folder-scrollport > .MuiButton-root { display: flex; margin: var(--workbench-space-half) 0; }
+.workbench-file-tree { list-style: none; margin: 0; padding: 0; }
+.workbench-file-kind { color: var(--workbench-accent); }
+/* Drag-to-move: highlight the drop target under the pointer and block self/subfolder drops. */
+[data-drop-hover="true"] { outline: 2px solid var(--workbench-accent); outline-offset: -2px; background: color-mix(in srgb, var(--workbench-accent) 12%, transparent); }
+[data-drop-state="forbidden"] { cursor: not-allowed; }
+/* Open projects are a separate region from the folder tree; each project is softly divided. */
+.workbench-sidebar-projects { margin: var(--workbench-space) calc(-1 * var(--workbench-space)) 0; padding: var(--workbench-space-half) var(--workbench-space) 0; border-top: 1px solid var(--workbench-border); }
+.workbench-project-group + .workbench-project-group { border-top: 1px solid color-mix(in srgb, var(--workbench-border) 55%, transparent); }
+.workbench-project-group { padding: 2px 0; }
+.workbench-project-header { display: flex; align-items: center; gap: 6px; padding-left: 10px; }
+.workbench-project-header > .MuiIconButton-root { width: 20px; height: 32px; padding: 0; flex: none; }
+.workbench-project-header > .MuiListItemButton-root { min-width: 0; flex: 1; }
+/* One 26px icon-and-gap step: material icons start at the project name. */
+.workbench-project-materials { padding-left: 52px; }
+.workbench-project-group .workbench-entry-icon > .MuiSvgIcon-root { font-size: 20px; }
+.workbench-entry-icon { display: inline-flex; flex: none; vertical-align: middle; color: var(--workbench-muted); }
+.workbench-entry-icon > .MuiSvgIcon-root { font-size: 16px; }
+.workbench-tree-empty { padding: 6px; color: var(--workbench-muted); font-size: 12px; }
+.workbench-document-tabs { display: flex; align-items: center; flex: none; background: var(--workbench-chrome); border-bottom: 1px solid var(--workbench-border); }
+.workbench-document-actions { flex: none; margin-left: auto; }
+.workbench-document-tabs [role=tablist] { flex: 1; min-width: 0; overflow-x: auto; display: flex; align-items: stretch; min-height: 34px; }
+/* Wrapped editor chrome keeps its content height; the panes share the remaining space. */
+.workbench-workspace { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto max-content minmax(0, 1fr); grid-template-areas: "navigation" "notices" "editor-chrome" "main"; }
+.workbench-workspace[data-context-open="true"] { grid-template-columns: minmax(0, 1fr) 8px var(--workbench-context-width, 360px); grid-template-areas: "navigation navigation navigation" "notices notices notices" "editor-chrome editor-chrome editor-chrome" "main context-resizer context"; }
+.workbench-workspace > * { min-width: 0; min-height: 0; }
+.workbench-editor-chrome { grid-area: editor-chrome; min-width: 0; }
+.workbench-primary-navigation { grid-area: navigation; }
+.workbench-workspace-notices { grid-area: notices; }
+.workbench-main-area { grid-area: main; display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
+.workbench-materials-area, .workbench-sequence-area { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.workbench-secondary-area, .workbench-advanced-area { flex: 1; min-height: 0; overflow: auto; padding: 12px; }
+.workbench-view-toolbar { display: flex; align-items: center; gap: 6px; min-height: 34px; border-bottom: 1px solid var(--workbench-border); background: var(--workbench-paper); }
+.workbench-view-toolbar:empty { display: none; }
+.workbench-view-toolbar > .MuiTabs-root { flex: none; min-width: 0; border-bottom: 0; }
+.workbench-context-shell { grid-area: context; min-height: 0; display: flex; flex-direction: column; border-left: 1px solid var(--workbench-border); background: var(--workbench-chrome); }
+.workbench-context-shell[hidden], .workbench-context-view[hidden] { display: none; }
+.workbench-context-navigation { flex: none; min-width: 0; border-bottom: 1px solid var(--workbench-border); }
+.workbench-context-view { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: var(--workbench-space); padding: 0; }
+.workbench-bottom-bar { position: relative; flex: none; display: flex; align-items: stretch; gap: 4px; min-height: 30px; padding: 0 8px; border-top: 1px solid var(--workbench-border); background: var(--workbench-chrome); z-index: 15; }
+.cloning-workbench summary { cursor: pointer; padding: 6px 0; color: var(--workbench-ink); font-size: 12px; }
+.workbench-bottom-inspectors { flex: none; min-width: 0; display: flex; flex-direction: column; }
+.workbench-bottom-panel { min-height: 0; max-height: min(320px, 45vh); display: flex; flex-direction: column; overflow: hidden; border-top: 1px solid var(--workbench-border); border-bottom: 1px solid var(--workbench-border); background: var(--workbench-paper); box-shadow: 0 -3px 8px #1F293314; }
+.workbench-bottom-panel[hidden] { display: none; }
+.workbench-detail { border-top: 1px solid var(--workbench-border); }
+.workbench-draft { flex: none; margin: 0; padding: 4px 8px; max-height: 180px; overflow: auto; }
+.workbench-native.app-container { height: 100%; flex: 1; min-height: 0; display: flex; flex-direction: column; background: transparent; }
+.workbench-native .app-alerts-container { position: static !important; }
+.workbench-native #global-error-message-wrapper { max-width: none; }
+.workbench-diagram { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.workbench-graph-viewport { flex: 1; min-height: 0; overflow: auto; background: var(--workbench-paper); }
+.workbench-sequence-document { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.workbench-material-select { max-width: 340px; min-width: 180px; width: min(340px, 35%); margin-right: 8px; font-size: 13px !important; }
+.workbench-material-select .MuiSelect-select { padding-top: 5px; padding-bottom: 5px; }
+.workbench-native .main-sequence-editor { flex: 1; min-height: 0; width: 100%; margin: 0; display: flex; flex-direction: column; }
+/* DNA row width never enlarges a sibling column. OVE keeps the readable base width
+   and scrolls its row viewport internally, in single-pane and split-pane layouts alike. */
+.workbench-sequence-canvas { flex: 1; min-height: 0; min-width: 0; overflow: hidden; }
+.workbench-sequence-canvas .veRowView {
+  width: 100% !important;
+  min-width: 0 !important;
+}
+/* Above the maximum the whole row group centers; rows stay mutually aligned. */
+.workbench-sequence-canvas .veRowView .veRowItemPaintEnvelope { margin-left: auto; margin-right: auto; }
+/* Fixed external labels participate in field height; keep gaps between fields compact. */
+.cloning-workbench .source-form { display: flex; flex-direction: column; gap: 8px; min-width: 0; text-align: left; }
+.cloning-workbench .source-form form { display: flex; flex-direction: column; gap: 8px; }
+.task-primer-roi { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr)); gap: 12px; }
+.task-primer-roi > .MuiButton-root { grid-column: 1 / -1; justify-self: start; }
+.cloning-workbench .select-source h2.empty-source-title { font-size: 16px; line-height: 24px; margin: 0 0 8px; }
+.workbench-empty { flex: 1; min-height: 0; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 8px; padding: 20px; background: var(--workbench-paper); }
+.cloning-workbench :focus-visible { outline: 2px solid var(--workbench-selection); outline-offset: 2px; }
+.sequence-tools { display: contents; font-size: 12px; }
+.sequence-tools-primary, .sequence-tools-actions { display: flex; align-items: center; gap: 2px; min-width: max-content; }
+.sequence-tools-primary { grid-column: 2; grid-row: 1; flex-wrap: nowrap; }
+.sequence-tools-actions { border-left: 1px solid var(--workbench-border); padding-left: var(--workbench-space); }
+.sequence-tools-actions:empty { display: none; }
+/* The full document width keeps editor actions clear of an open context pane. */
+.workbench-editor-chrome .veToolbar-outer:has(> .sequence-tools) { width: 100%; box-sizing: border-box; }
+:is(.workbench-sequence-canvas, .workbench-editor-chrome) .veToolbar-outer:has(> .sequence-tools) { display: grid !important; grid-template-columns: auto auto minmax(0, 1fr) auto; align-items: center; gap: 2px; padding: 2px 4px; }
+:is(.workbench-sequence-canvas, .workbench-editor-chrome) .veToolbar-outer:has(> .sequence-tools) > .veToolbar { grid-column: 4; grid-row: 1; width: auto !important; box-sizing: border-box; flex-wrap: nowrap !important; align-items: center; border-left: 1px solid var(--workbench-border); padding-left: var(--workbench-space); }
+:is(.workbench-sequence-canvas, .workbench-editor-chrome) .veToolbar { padding-top: 0; }
+:is(.workbench-sequence-canvas, .workbench-editor-chrome) .veToolbar-outer > :empty { display: none !important; }
+.sequence-tools-primary > .veToolbar-outer { background: transparent; padding: 0; }
+.sequence-tools .tg-menu-bar { width: auto; height: 32px; padding: 0; }
+.sequence-tools .MuiButton-root { min-height: 32px; min-width: 0; padding: 2px 4px; font-size: 12px; line-height: 20px; white-space: nowrap; }
+/* Normalize native tab margins in the canvas and its portalled chrome. */
+:is(.workbench-sequence-canvas, .workbench-editor-chrome) .ve-draggable-tabs { padding-left: var(--workbench-space) !important; }
+:is(.workbench-sequence-canvas, .workbench-editor-chrome) .ve-draggable-tabs [class*="veTab"] { display: flex; align-items: center; box-sizing: border-box; min-height: 32px; padding: 2px 4px !important; margin: 0 !important; font-size: 12px; line-height: 20px; white-space: nowrap; }
+.workbench-editor-chrome .veToolbarItemOuter .veToolbarDropdown { min-width: 18px; padding: 0; }
+.workbench-editor-chrome .veToolbarItemOuter .veToolbarIcon { width: 24px; }
+.ve-toolbar-view-tabs { display: flex; align-items: center; min-width: max-content; grid-column: 1; grid-row: 1; }
+:is(.workbench-sequence-canvas, .workbench-editor-chrome) .ve-toolbar-view-tabs .ve-draggable-tabs { height: 32px !important; padding: 0 !important; background: transparent; flex: none; }
+.workbench-file-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; font-size: 12px; }
+.workbench-save-status { color: var(--workbench-muted); white-space: nowrap; }
+.workbench-save-status[data-dirty="true"] { color: var(--workbench-warning); }
+.workbench-file-messages { width: 100%; }
+@media (max-width: 900px) {
+  .workbench-workspace[data-context-open="true"] { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto max-content minmax(0, 1fr) minmax(0, 38%); grid-template-areas: "navigation" "notices" "editor-chrome" "main" "context"; }
+  .workbench-context-resizer { display: none; }
+  .workbench-context-shell { border-left: 0; border-top: 1px solid var(--workbench-border); }
+}
+@media (max-width: 600px) {
+  .workbench-toolbar { padding: 4px 6px; }
+  .workbench-toolbar .project-utilities { margin-left: 0; }
+  .workbench-view-toolbar { flex-wrap: wrap; }
+  .workbench-view-toolbar > .MuiTabs-root { flex-basis: 100%; }
+  .workbench-material-select { max-width: 100%; min-width: 0; }
+  .workbench-empty { align-items: flex-start; }
+}

@@ -1,0 +1,29 @@
+{
+  "loadingState": {
+    "layout": "Adjusting view layout",
+    "product": "MolBench",
+    "loading": "Loading…",
+    "slow": "Still working longer than usual. Keep this tab open.",
+    "retry": "Retry",
+    "working": "Processing document…"
+  },
+  "language": "Language",
+  "loadingConfig": "Loading configuration…",
+  "invalidConfig": "Invalid configuration received",
+  "failedConfig": "Failed to load configuration",
+  "insecureOrigin": {
+    "title": "The workbench can’t run from this address",
+    "body": "Your browser doesn’t treat {{origin}} as a secure address, so the workbench and local file access can’t start. Open it through a localhost address (for example with SSH port forwarding), or open chrome://flags/#unsafely-treat-insecure-origin-as-secure in Chrome, set it to Enabled, add {{origin}}, and relaunch the browser."
+  },
+  "toolbar": "Project toolbar",
+  "collapseResources": "Collapse file sidebar",
+  "expandResources": "Expand file sidebar",
+  "resizeResources": "Resize file sidebar",
+  "resizeContext": "Resize right sidebar",
+  "pixels": "{{count}} pixels",
+  "resizeKeyboard": "Use arrow keys to adjust, Shift for larger steps, Home/End for minimum or maximum width.",
+  "resizeHint": "Drag to resize file sidebar",
+  "workspace": "Materials, sequences and design workspace",
+  "history": "History",
+  "diagnostics": "Technical details"
+}

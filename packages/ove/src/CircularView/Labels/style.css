@@ -1,0 +1,91 @@
+.veLabels {
+  font-weight: lighter;
+}
+
+.labelTspan:hover {
+  fill: red !important;
+}
+
+.labelText {
+  cursor: pointer;
+}
+
+.veCircularViewLabelText {
+  pointer-events: bounding-box;
+}
+
+g[aria-hidden="true"] .veCircularViewLabelText {
+  pointer-events: none;
+}
+
+.veCircularLabelGroup {
+  cursor: pointer;
+}
+
+.veCircularLabelGroupBadge {
+  fill: #edf3f8;
+  stroke: #bac9d8;
+  stroke-width: 1;
+}
+
+.veCircularLabelGroupCount,
+.veCircularLabelGroupArrow {
+  fill: #37536d;
+  font-weight: normal;
+}
+
+.veCircularLabelGroup:hover .veCircularLabelGroupBadge,
+.veCircularLabelGroup[aria-expanded="true"] .veCircularLabelGroupBadge {
+  fill: #dce9f4;
+  stroke: #7f9db8;
+}
+
+.veCircularLabelGroup:focus-visible {
+  outline: none;
+}
+
+.veCircularLabelGroup:focus-visible .veCircularLabelGroupBadge {
+  stroke: #367cb0;
+  stroke-width: 2;
+}
+
+.veCircularLabelGroup[aria-expanded="true"] .veCircularLabelGroupArrow {
+  transform: rotate(90deg);
+}
+
+.veEditor .veAnnotationHovered:not(.topLevelLabelGroup) {
+  font-weight: bold;
+}
+.veEditor
+  .veAnnotationHovered:not(.topLevelLabelGroup):not(
+    .veCircularViewInternalLabelText
+  ) {
+  text-decoration: underline;
+}
+
+.veEditor .veAnnotationHovered.veCutsiteLabel {
+  font-weight: bold;
+  text-decoration: underline;
+}
+
+
+.partWithSelectedTag {
+  font-size: 14px !important;
+  font-weight: 900;
+  text-decoration: underline;
+}
+.veCircularView .partWithSelectedTag.vePart .veLabelText {
+  /* stroke: #ac68cc; */
+  font-size: 15px !important;
+}
+.vePartLabel.partWithSelectedTag {
+  font-size: large !important;
+}
+
+.partWithSelectedTag path,
+path.partWithSelectedTag {
+  stroke-width: 1.5 !important;
+}
+/* .veLabelLine {
+  opacity: 0.1;
+} */

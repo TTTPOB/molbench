@@ -1,0 +1,92 @@
+import React from 'react';
+import { Alert, Button, Snackbar } from '@mui/material';
+import { deepLinkDigest, deepLinkMaterial, resolveDeepLinkTarget } from '@molbench/core/document/deepLinks';
+import { type DeepLink } from '@molbench/protocol/deepLinks';
+import { errorDisplayMessage, useTranslation } from '@molbench/i18n';
+import { mainEditorPanels, mapLayoutPanels, openSequencePanel } from '@molbench/ui/config/sequenceViewPanels';
+import { resolveDeepLinkFile } from '../session/projectReferences.ts';
+import type { WorkbenchWorkspaceRuntime } from '../session/createRuntime.ts';
+import { WorkspaceDeepLinkContext } from './WorkspaceGateway.tsx';
+
+type FileFailure = Extract<Awaited<ReturnType<typeof resolveDeepLinkFile>>, { reason: string }>;
+type Outcome = FileFailure | { reason: 'material' | 'target' } | { key: string; sourceId?: number; changed: boolean };
+type GraphLocation = { key: string; sourceId: number };
+
+async function navigate(workspace: WorkbenchWorkspaceRuntime, link: DeepLink): Promise<Outcome> {
+  const existing = (rootId: string, path: string) => [...workspace.sessions.values()].find(({ binding }) =>
+    binding?.rootLocation?.rootId === rootId && binding.rootLocation.relPath === path);
+  let owner = existing(link.rootId, link.path);
+  if (!owner) {
+    const found = await resolveDeepLinkFile(workspace.library, link);
+    if ('reason' in found) return found;
+    owner = existing(found.rootId, found.path) ?? (await workspace.openFile(found.file, found.handle, null, found.path)) ?? undefined;
+  }
+  if (!owner) return { reason: 'missing' };
+  const { project, draft } = owner.c.getState();
+  const material = deepLinkMaterial(project, owner.nativeDocument, link.material);
+  if (!material) { await workspace.activate(owner.key); return { reason: 'material' }; }
+  const resolved = resolveDeepLinkTarget(project, material, link.target, draft?.targetId === material.id ? draft.sequenceData : undefined);
+  const graph = owner.kind === 'project' && (link.view === 'process' || (!link.view && resolved?.sourceId !== undefined));
+  if (owner.kind === 'project' && !graph) await owner.openSequenceDocument(material.id);
+  else await workspace.activate(owner.key);
+  if (!resolved) return { reason: 'target' };
+  if (owner.kind === 'project') workspace.setProjectSection(graph ? 'process' : 'sequence');
+  if (!graph) {
+    const panels = owner.viewState.read('display').panelsShown ?? mainEditorPanels;
+    const mode = !link.view || link.view === 'process' ? 'sequence' : link.view;
+    const [map, rows] = mainEditorPanels[0];
+    const panel = mode === 'sequence' ? rows : map;
+    // A maximized pane in another group must not hide the linked view.
+    const visible = panels.map(group => group.some(item => item.id === panel.id) ? group : group.map(item => item.fullScreen ? { ...item, fullScreen: false } : item));
+    const opened = openSequencePanel(visible, panel);
+    owner.viewState.write('display', { panelsShown: mode === 'sequence' ? opened : mapLayoutPanels(opened, mode) }, workspace.activeDocument, 'user');
+  }
+  const selection = { sequenceId: material.id, location: resolved.location, boundary: null };
+  owner.selectRange(selection);
+  if (resolved.location && !graph) owner.viewState.navigate(selection, { edge: 'start' });
+  await owner.flushSelection();
+  return { key: owner.key, sourceId: graph ? resolved.sourceId ?? material.id : undefined, changed: await deepLinkDigest(project, material, draft) !== link.digest };
+}
+
+export function useDeepLink(workspace: WorkbenchWorkspaceRuntime | undefined, ready: boolean) {
+  const link = React.useContext(WorkspaceDeepLinkContext);
+  const { t } = useTranslation('collab');
+  const [failure, setFailure] = React.useState<Extract<Outcome, { reason: string }> | null>(null);
+  const [error, setError] = React.useState('');
+  const [changed, setChanged] = React.useState(false);
+  const [graphLocation, setGraphLocation] = React.useState<GraphLocation>();
+  const [busy, setBusy] = React.useState(false);
+  const started = React.useRef(false);
+  const follow = React.useCallback(async (authorize?: string) => {
+    if (!workspace || !link) return;
+    setBusy(true); setError('');
+    try {
+      if (authorize) await workspace.library.reauthorize(authorize, { reindex: false, activate: false });
+      const result = await navigate(workspace, link);
+      if ('reason' in result) { setFailure(result); return; }
+      setFailure(null);
+      if (result.sourceId !== undefined) setGraphLocation({ key: result.key, sourceId: result.sourceId });
+      setChanged(result.changed);
+    } catch (cause) { setFailure(null); setError(errorDisplayMessage(cause)); }
+    finally { setBusy(false); }
+  }, [workspace, link]);
+  React.useEffect(() => {
+    if (!link || !ready || started.current) return;
+    started.current = true;
+    void follow();
+  }, [follow, link, ready]);
+  const deniedRoot = failure?.reason === 'root-not-authorized' ? failure.rootId : undefined;
+  const retry = failure && (deniedRoot || failure.reason === 'root-not-attached' || failure.reason === 'missing');
+  const close = () => { setFailure(null); setError(''); setChanged(false); };
+  const clearGraphLocation = React.useCallback(() => setGraphLocation(undefined), []);
+  return {
+    graphLocation, clearGraphLocation,
+    notice: <Snackbar open={!!(failure || error || changed)} anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
+      onClose={(_, reason) => { if (reason !== 'clickaway') close(); }}>
+      <Alert severity={changed ? 'warning' : 'error'} closeText={t('ui:close')} onClose={close}
+        action={retry ? <Button variant="text" size="small" disabled={busy} onClick={() => void follow(deniedRoot)}>{t(deniedRoot ? 'library.roots.reauthorize' : 'common:loadingState.retry')}</Button> : undefined}>
+        {failure ? t('deepLinks.' + failure.reason) : error || (changed ? t('deepLinks.changed') : '')}
+      </Alert>
+    </Snackbar>,
+  };
+}

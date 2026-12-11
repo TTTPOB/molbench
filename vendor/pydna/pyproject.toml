@@ -1,0 +1,34 @@
+[project]
+name = "pydna"
+version = "5.5.16+molbench.1"
+description = "MolBench-owned pydna fork with IUPAC single-stranded DNA support"
+readme = "README.md"
+requires-python = ">=3.11,<4"
+license = "BSD-3-Clause"
+authors = [
+    { name = "Björn F. Johansson", email = "bjornjobb@gmail.com" },
+    { name = "Manuel Lera-Ramirez", email = "manulera14@gmail.com" },
+]
+dependencies = [
+    "biopython>=1.87,<2",
+    "networkx>=2.8.8",
+    "opencloning-linkml>=1,<2",
+    "prettytable>=3.5.0",
+    "pydantic>=2.7.1",
+    "pydantic-core>=2.41.5",
+    "pydivsufsort>=0.0.20,<0.0.21",
+    "regex>=2024.11.6,<2027",
+    "seguid>=0.0.5",
+    "sgffp>=0.18.0",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.deptry]
+# Optional notebook rendering has a fallback and is not required by the algorithm API.
+per_rule_ignores = { DEP003 = ["IPython"] }
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/pydna"]

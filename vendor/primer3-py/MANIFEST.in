@@ -1,0 +1,5 @@
+include README.md LICENSE AUTHORS pyproject.toml setup.py
+include primer3/*.h primer3/*.pxd primer3/*.pxi primer3/*.pyx
+recursive-include primer3/src/libprimer3 *.c *.h *.txt *.ds *.dh *.md
+prune build
+global-exclude *.pyc *.so *.o *.a

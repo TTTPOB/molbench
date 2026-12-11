@@ -1,0 +1,23 @@
+.ve-monospace-font {
+  font-family: monospace;
+  font-size: 10px;
+}
+.veAxis text {
+  user-select: none;
+}
+.ve-sequence-reverse {
+  fill: inherit;
+}
+.veCircularView .ve-monospace-font {
+  font-size: 14px;
+}
+.clickable {
+  cursor: pointer;
+}
+.veCutsiteLabel {
+  font-style: italic;
+  user-select: none;
+}
+.veCutsiteLabel:hover {
+  font-weight: bold;
+}

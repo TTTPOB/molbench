@@ -1,0 +1,84 @@
+{
+  "license": "MIT",
+  "name": "molbench-workspace",
+  "version": "0.4.26",
+  "type": "module",
+  "private": true,
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "resolutions": {
+    "lodash": "^4.18.1",
+    "shortid": "^2.2.17",
+    "jsondiffpatch": "^0.7.3",
+    "@molbench/ui": "workspace:*",
+    "@molbench/utils": "workspace:*"
+  },
+  "scripts": {
+    "build": "yarn workspace molbench build",
+    "build:cli": "node scripts/build-cli.ts",
+    "lint": "eslint .",
+    "typecheck": "node node_modules/typescript-native/bin/tsc --noEmit && node node_modules/typescript-native/bin/tsc --noEmit -p tsconfig.node.json",
+    "test": "vitest run",
+    "generate:schema": "node scripts/generate-schema.ts",
+    "generate:notices": "node scripts/generate-third-party-notices.ts",
+    "tools:install:mars": "node scripts/install-mars.ts"
+  },
+  "browserslist": {
+    "production": [
+      ">0.2%",
+      "not dead",
+      "not op_mini all"
+    ],
+    "development": [
+      "last 1 chrome version",
+      "last 1 firefox version",
+      "last 1 safari version"
+    ]
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.39.4",
+    "@molbench/config": "workspace:*",
+    "@testing-library/dom": "^9.3.4",
+    "@testing-library/jest-dom": "^6.9.1",
+    "@testing-library/react": "^14.3.1",
+    "@testing-library/user-event": "^14.6.1",
+    "@types/eslint-plugin-jsx-a11y": "^6.10.1",
+    "@types/jsdom": "^21.1.7",
+    "@types/node": "^24",
+    "@types/papaparse": "^5",
+    "@types/pngjs": "^6.0.5",
+    "@types/react": "^18.3.1",
+    "@types/react-dom": "^18",
+    "@typescript-eslint/utils": "8.72.0",
+    "@vitejs/plugin-react": "^6.1.1",
+    "@vitest/browser-playwright": "4.1.11",
+    "@vitest/eslint-plugin": "^1.6.17",
+    "esbuild": "^0.28.2",
+    "eslint": "^9.39.4",
+    "eslint-plugin-import": "^2.32.0",
+    "eslint-plugin-jsx-a11y": "^6.10.2",
+    "eslint-plugin-react": "^7.37.5",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "eventsource": "^4.1.0",
+    "fake-indexeddb": "^6.2.6",
+    "globals": "^17.6.0",
+    "jsdom": "^22.1.0",
+    "msw": "^3.0.3",
+    "playwright": "^1.64.0",
+    "pngjs": "7.0.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "react-redux": "^8.1.3",
+    "typescript": "^5.9.3",
+    "typescript-eslint": "^8.72.0",
+    "typescript-native": "npm:typescript@7.0.2",
+    "vite": "^8.3",
+    "vitest": "^4.1.11"
+  },
+  "packageManager": "yarn@4.9.1",
+  "engines": {
+    "node": ">=22.18.0"
+  }
+}

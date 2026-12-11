@@ -1,0 +1,214 @@
+/* A recorded operation follows the same top-to-bottom flow as the process graph:
+   direct inputs, measured connectors, then the product. */
+.cloning-schematic {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  flex-direction: column;
+  margin: 8px 0;
+  min-width: 0;
+  color: var(--workbench-ink, #1F2933);
+}
+.cs-connections {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  overflow: visible;
+  pointer-events: none;
+}
+.cs-connections > path {
+  fill: none;
+  stroke: var(--workbench-border, #A6B0BA);
+  stroke-width: 1.4;
+  vector-effect: non-scaling-stroke;
+}
+.cs-connections marker path { fill: var(--workbench-border, #A6B0BA); }
+.cs-product {
+  display: flex;
+  flex-direction: column;
+  align-self: center;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  width: 100%;
+  max-width: 760px;
+}
+.cs-bus + .cs-product { margin-top: var(--cs-connector-gap, 36px); }
+.cs-product > .mini-sequence-map { width: 100%; text-align: center; }
+.cs-bus, .cs-branches {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 100%;
+  min-width: 0;
+}
+.cs-branch-row {
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  width: 100%;
+  min-width: 0;
+}
+/* A clear left gutter lets earlier rows reach the product without crossing maps. */
+.cs-bus[data-rows='multi'] .cs-branch-row { padding: 0 0 22px 40px; }
+.cs-bus[data-rows='multi'] .cs-branch-row:last-child { padding-bottom: 0; }
+.cs-branch {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  box-sizing: border-box;
+  flex: 1 1 0;
+  min-inline-size: 0;
+  padding: 0 8px;
+}
+
+/* The branch note sits between the bus and the input's own map: what this step takes
+   from that material, plus its recorded direction. Two lines are enough for the
+   recorded span, enzyme and direction; the full text stays in the title. */
+.cs-branch-label {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  max-width: 100%;
+  font-size: 11px;
+  line-height: 1.35;
+  text-align: center;
+  color: var(--workbench-muted, #64748B);
+  overflow-wrap: anywhere;
+}
+
+/* A linear input has no ring to recognize it by, so it gets more room for its own
+   feature names and ticks than a circular one. */
+.cs-branch[data-linear] {
+  max-width: 380px;
+}
+
+.cs-branch > .mini-sequence-map {
+  width: 100%;
+  text-align: center;
+}
+
+.cs-map-caption {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0;
+  max-width: 100%;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.35;
+  text-align: center;
+  overflow-wrap: anywhere;
+  color: var(--workbench-accent, #1769AA);
+}
+
+.cs-map-caption-meta {
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--workbench-muted, #64748B);
+}
+
+/* A one-pot restriction-ligation saved before cut records existed has no cut
+   markers to draw on its input maps, so the space below the inputs states why
+   instead of leaving a silent gap. */
+.cs-cut-record-note {
+  margin: 8px 0 0;
+  font-size: 11px;
+  line-height: 1.4;
+  text-align: center;
+  color: var(--workbench-muted, #64748B);
+}
+
+.cs-primers {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px 8px;
+  margin-top: 12px;
+  min-width: 0;
+}
+
+.cs-primer-chip {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 2px 8px;
+  border: 1px solid var(--workbench-border, #D8DEE5);
+  border-radius: 999px;
+  font-size: 12px;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+}
+
+.cs-primer-role,
+.cs-primer-meta {
+  color: var(--workbench-muted, #64748B);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.cs-primer-name {
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Only the operation itself and the recorded joins stay in this block; per-input
+   facts are stated on their branches. */
+.cs-operation {
+  min-width: 0;
+  margin-top: 22px;
+  padding: 6px 10px;
+  border-left: 2px solid var(--workbench-accent, #1769AA);
+  background: var(--workbench-chrome, #F3F5F7);
+  border-radius: 0 4px 4px 0;
+}
+
+.cs-operation-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.cs-operation-line {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.cs-operation-line[data-kind='pcr'],
+.cs-operation-line[data-kind='anneal'],
+.cs-operation-line[data-kind='extend'],
+.cs-operation-line[data-kind='digest'],
+.cs-operation-line[data-kind='assembly'] {
+  font-weight: 600;
+}
+
+.cs-bases {
+  display: inline-block;
+  margin-right: 6px;
+  font-family: monospace;
+  font-size: 11px;
+  color: var(--workbench-accent, #1769AA);
+  max-width: 22em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  vertical-align: bottom;
+  white-space: nowrap;
+}
+
+/* OVE gives a linear view's row wrapper its own scroll box, which is exactly as tall as
+   the row: the ruler numbers it paints just below that row are then cut in half. The
+   schematic measures the room those numbers need, so it lets them paint into it. The
+   process-graph card keeps OVE's clipping because it sizes its map to a fixed box. */
+.cloning-schematic .mini-sequence-map .veLinearView .veRowItemWrapper {
+  overflow: visible;
+}

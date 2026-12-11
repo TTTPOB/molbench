@@ -1,0 +1,14 @@
+{
+  "name": "@molbench/config",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./index.ts",
+    "./schema.json": "./schema.json"
+  },
+  "dependencies": {
+    "ajv": "^8.17.1",
+    "smol-toml": "^1.4.2"
+  }
+}

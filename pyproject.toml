@@ -1,0 +1,72 @@
+[project]
+name = "molbench-workspace"
+version = "0.0.0"
+requires-python = ">=3.11,<4"
+dependencies = [
+    "molbench-algorithm-api",
+]
+
+[tool.uv]
+package = false
+default-groups = ["dev", "test", "ipython"]
+
+[tool.uv.sources]
+primer3-py = { path = "vendor/primer3-py", editable = false }
+molbench-algorithm-api = { workspace = true }
+pydna = { workspace = true }
+
+[tool.uv.workspace]
+members = [
+    "services/algorithm-api",
+    "vendor/pydna",
+]
+
+[dependency-groups]
+dev = [
+    "watchfiles>=0.21.0",
+    "nbstripout>=0.8.1",
+    "deptry>=0.25.1",
+    "ruff>=0.17.2",
+]
+test = [
+    "httpx2>=2.16.0",
+    "pytest>=9.0.3",
+    "pytest-cov>=4.1.0",
+    "pytest-xdist>=3.8.0",
+    "respx>=0.22.0",
+]
+
+# This is needed for the notebooks in the docs
+ipython = ["ipython>=8.20.0", "ipykernel>=6.28.0"]
+
+[tool.pytest.ini_options]
+addopts = "--import-mode=importlib"
+
+[tool.ruff]
+line-length = 119
+target-version = "py311"
+# Match the former Black/Flake8 hooks, including the owned Python forks.
+extend-exclude = ["vendor/primer3-py/build"]
+
+[tool.ruff.format]
+quote-style = "preserve"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "B", "TID251"]
+# Black-compatible spacing/line lengths and FastAPI defaults; B9 was opt-in in Bugbear.
+ignore = ["E203", "E501", "B008", "B9"]
+
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+"httpx" = { msg = "Use molbench_api.http_client so network policy is applied." }
+"primer3" = { msg = "Use molbench_api.primer3_functions so thermodynamic settings stay centralized." }
+
+[tool.ruff.lint.per-file-ignores]
+# These two files are the external-library boundaries themselves.
+"services/algorithm-api/src/molbench_api/http_client.py" = ["TID251"]
+"services/algorithm-api/src/molbench_api/primer3_functions.py" = ["TID251"]
+# Tests intentionally exercise external boundaries; the old hooks exempted tests.
+"services/algorithm-api/tests/**" = ["TID251"]
+# Offline catalog maintenance also had an explicit httpx exemption.
+"scripts/update_catalogs.py" = ["TID251"]
+# The vendored binding must import its own package internals.
+"vendor/primer3-py/**" = ["TID251"]

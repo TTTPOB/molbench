@@ -1,0 +1,29 @@
+{
+  "loadingState": {
+    "layout": "正在调整视图布局",
+    "product": "MolBench",
+    "loading": "正在加载…",
+    "slow": "耗时较长，仍在处理。请保持此页打开。",
+    "retry": "重试",
+    "working": "正在处理文档…"
+  },
+  "language": "语言",
+  "loadingConfig": "正在加载配置…",
+  "invalidConfig": "收到的配置无效",
+  "failedConfig": "加载配置失败",
+  "insecureOrigin": {
+    "title": "这个地址不能使用工作台",
+    "body": "浏览器不把 {{origin}} 当作安全地址，工作台和本机文件访问都无法启动。请改用 localhost 地址（例如通过 SSH 端口转发）打开；或者在 Chrome 打开 chrome://flags/#unsafely-treat-insecure-origin-as-secure，设为 Enabled，填入 {{origin}}，然后重启浏览器。"
+  },
+  "toolbar": "工程工具栏",
+  "collapseResources": "收起文件侧栏",
+  "expandResources": "展开文件侧栏",
+  "resizeResources": "调整文件侧栏宽度",
+  "resizeContext": "调整右侧栏宽度",
+  "pixels": "{{count}} 像素",
+  "resizeKeyboard": "方向键微调，Shift 加速，Home/End 最小或最大宽度。",
+  "resizeHint": "拖动调整文件侧栏宽度",
+  "workspace": "材料、序列与设计工作区",
+  "history": "操作历史",
+  "diagnostics": "技术详情"
+}

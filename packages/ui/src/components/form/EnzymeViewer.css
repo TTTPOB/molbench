@@ -1,0 +1,21 @@
+.ve-enzyme-diagram { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; max-width: 100%; vertical-align: middle; color: inherit; }
+.ve-enzyme-diagram svg text { font-family: monospace; font-size: 14px; text-anchor: middle; fill: currentColor; }
+.ve-enzyme-diagram-note { font-size: 12px; }
+.ve-enzyme-tooltip {
+  max-width: min(620px, calc(100vw - 16px));
+  padding: 8px 10px;
+  border: 1px solid #cbd5e1;
+  border-radius: 4px;
+  background: #ffffff;
+  color: #1f2933;
+  box-shadow: 0 6px 20px rgba(15, 23, 42, 0.18);
+  font-size: 12px;
+  line-height: 1.35;
+  pointer-events: none;
+}
+.ve-enzyme-tooltip-title { font-weight: 600; font-size: 13px; }
+.ve-enzyme-tooltip-coordinates { margin-top: 2px; color: #52606d; }
+.ve-enzyme-tooltip-heading { margin-top: 6px; color: #52606d; }
+.ve-enzyme-tooltip-interactions ul { margin: 2px 0 0; padding-left: 16px; }
+.ve-enzyme-tooltip-interactions li { white-space: nowrap; }
+.ve-enzyme-tooltip .ve-enzyme-diagram { margin-top: 6px; display: block; }

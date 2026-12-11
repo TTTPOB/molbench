@@ -1,0 +1,333 @@
+/* Step details dialog: one recorded step laid out as a protocol sheet. The
+   schematic is the visual centre; the summary, the numbered role rows, the named
+   actions and the deletion zone stay quiet underneath it. Every label is at least
+   13px and body text 14px, matching the workbench reading floor. */
+
+.cloning-node-dialog {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  min-width: 0;
+  color: var(--workbench-ink, #1F2933);
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.cloning-node-dialog-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--workbench-border, #D8DEE5);
+}
+
+.cloning-node-dialog-method {
+  flex: none;
+  padding: 1px 8px;
+  border: 1px solid var(--workbench-accent, #1769AA);
+  border-radius: 2px;
+  color: var(--workbench-accent, #1769AA);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 18px;
+  letter-spacing: 0.02em;
+}
+
+.cloning-node-dialog-statuses {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--workbench-muted, #64748B);
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.cloning-node-dialog-statuses > li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.cloning-node-dialog-statuses > li::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: 0.55;
+}
+
+.cloning-node-dialog-statuses > li[data-tone="target"] {
+  color: var(--workbench-accent, #1769AA);
+  font-weight: 600;
+}
+
+.cloning-node-dialog-statuses > li[data-tone="pending"] {
+  color: var(--workbench-warning, #9A6700);
+  font-weight: 600;
+}
+
+.cloning-node-dialog-statuses > li[data-tone="kept"] {
+  color: var(--workbench-muted, #64748B);
+}
+
+.cloning-node-dialog-statuses > li[data-tone="main"] {
+  color: var(--workbench-ink, #1F2933);
+}
+
+/* The schematic owns its own margins and accessibility semantics; this figure is
+   only the layout slot, so it adds no padding and no fixed height. */
+.cloning-node-dialog-schematic {
+  display: block;
+  min-width: 0;
+  margin: 0;
+}
+
+.cloning-node-dialog-summary {
+  display: flex;
+  align-items: stretch;
+  min-width: 0;
+}
+
+.cloning-node-dialog-summary-column {
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 10px 14px;
+  background: var(--workbench-chrome, #F3F5F7);
+  border-radius: 3px;
+}
+
+.cloning-node-dialog-summary-params {
+  flex-grow: 1.25;
+}
+
+.cloning-node-dialog-summary-arrow {
+  flex: none;
+  align-self: center;
+  padding: 0 12px;
+  color: var(--workbench-muted, #64748B);
+  font-size: 16px;
+  line-height: 20px;
+}
+
+.cloning-node-dialog-summary-label {
+  margin-bottom: 6px;
+  color: var(--workbench-muted, #64748B);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 18px;
+}
+
+.cloning-node-dialog-summary-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cloning-node-dialog-summary-list > li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 2px 8px;
+  min-width: 0;
+}
+
+.cloning-node-dialog-summary-list > .step-input-summary {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) max-content;
+  align-items: start;
+  gap: 0 8px;
+  margin-bottom: 6px;
+}
+.step-input-summary > .step-retained-range { grid-column: 1 / -1; }
+
+.cloning-node-dialog-summary-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.cloning-node-dialog-value,
+.cloning-node-dialog-param-value {
+  flex: none;
+  color: var(--workbench-muted, #64748B);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.cloning-node-dialog-param-value {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  text-align: right;
+}
+
+.cloning-node-dialog-section {
+  min-width: 0;
+}
+
+.cloning-node-dialog-section-title {
+  margin: 0 0 8px;
+  color: var(--workbench-muted, #64748B);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 18px;
+}
+
+.cloning-node-dialog-inputs {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+}
+
+.cloning-node-dialog-input-row {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr);
+  align-items: baseline;
+  gap: 4px 12px;
+}
+
+.cloning-node-dialog-role {
+  color: var(--workbench-muted, #64748B);
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.cloning-node-dialog-materials {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  margin: 0;
+}
+
+.cloning-node-dialog-material.MuiButton-root {
+  align-self: flex-start;
+  min-width: 0;
+  padding: 0 2px;
+  font-size: 14px;
+  line-height: 20px;
+  text-align: left;
+  text-transform: none;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.cloning-node-dialog-summary-list > .step-product-ends { display: block; min-width: 0; }
+.step-product-ends pre { margin: 6px 0; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 14px; line-height: 19px; white-space: pre; overflow-x: auto; max-width: 100%; color: var(--workbench-ink, #1F2933); }
+.step-end-descriptions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 12px; }
+.step-end-descriptions > :last-child { text-align: right; }
+.step-end-descriptions, .step-end-legend { font-size: 13px; color: var(--workbench-muted, #64748B); }
+.step-retained-range { font-size: 13px; line-height: 19px; color: var(--workbench-muted, #64748B); }
+.cloning-node-dialog-summary-name .MuiButton-root { justify-content: flex-start; padding-left: 0; text-align: left; overflow-wrap: anywhere; }
+
+.cloning-node-dialog-primer {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  min-width: 0;
+}
+
+.cloning-node-dialog-material-name {
+  overflow-wrap: anywhere;
+}
+
+.cloning-node-dialog-sequence {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 13px;
+  line-height: 20px;
+  overflow-wrap: anywhere;
+}
+
+.cloning-node-dialog-binding {
+  color: var(--workbench-muted, #64748B);
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.cloning-node-dialog-record {
+  overflow-wrap: anywhere;
+}
+
+.step-input-detail-name { display: inline-block; padding: 0; border: 0; background: none; font: inherit; text-align: left; overflow-wrap: anywhere; color: var(--workbench-accent, #1769AA); cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
+.step-input-detail-name:focus-visible, .cloning-node-dialog .cs-branch[tabindex="0"]:focus-visible { outline: 2px solid var(--workbench-accent, #1769AA); outline-offset: 3px; }
+.cloning-node-dialog .cs-branch[tabindex="0"] { cursor: pointer; }
+
+/* The dialog's action slot pins this bar below the scrolling body. */
+.step-dialog-footer { display: flex; flex-direction: column; flex: 1; gap: 16px; min-width: 0; }
+
+.cloning-node-dialog-actions {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 24px;
+  min-width: 0;
+}
+
+.cloning-node-dialog-primary {
+  flex-shrink: 0;
+  margin-left: auto;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.cloning-node-dialog-primary .MuiButton-root {
+  font-size: 14px;
+}
+
+.cloning-node-dialog-secondary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.cloning-node-dialog-secondary .MuiButton-root {
+  padding-right: 10px;
+  padding-left: 10px;
+  font-size: 14px;
+}
+
+/* Keep a clear gap between the destructive entry and neutral actions. */
+.cloning-node-dialog-danger {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+.cloning-node-dialog-danger .MuiButton-root {
+  padding-right: 10px;
+  padding-left: 10px;
+  font-size: 14px;
+}
+
+.cloning-node-dialog-error {
+  margin: 0;
+}
+
+@media (max-width: 600px) {
+  .cloning-node-dialog-actions { flex-wrap: wrap; }
+  .cloning-node-dialog-summary {
+    flex-direction: column;
+  }
+
+  .cloning-node-dialog-summary-arrow {
+    display: none;
+  }
+
+  .cloning-node-dialog-summary-column + .cloning-node-dialog-summary-column {
+    margin-top: 10px;
+  }
+
+  .cloning-node-dialog-input-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

@@ -1,0 +1,4 @@
+# Unified patches retain single-space context lines; do not strip their markers.
+.yarn/patches/*.patch -whitespace
+# Preserve original external GenBank bytes, including source-field padding.
+data/test-fixtures/*.gb -whitespace

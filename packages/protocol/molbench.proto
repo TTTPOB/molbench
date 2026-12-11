@@ -1,0 +1,1566 @@
+// MolBench native files. Authoritative public wire schema; no old archive compatibility.
+syntax = "proto3";
+package molbench.native;
+
+// Fields 1-3 identify the format before the typed envelope.
+message Archive {
+  string format = 1; // exactly "MolBench"
+  uint32 format_version = 2; // exactly 2
+  enum Kind { UNSPECIFIED = 0; PROJECT = 1; MOLECULE = 2; }
+  Kind kind = 3;
+  uint32 root_molecule_id = 4;
+  Envelope envelope = 5;
+}
+
+// Only open-ended qualifiers, operation-specific parameters and unknown metadata use this.
+message ExtensionValue { oneof kind { bool null_value = 1; double number_value = 2; string string_value = 3; bool bool_value = 4; ExtensionMap object_value = 5; ExtensionList list_value = 6; } }
+message ExtensionProperty { string key = 1; ExtensionValue value = 2; }
+message ExtensionMap { repeated ExtensionProperty properties = 1; }
+message ExtensionList { repeated ExtensionValue values = 1; }
+message Identifier { oneof kind { double number_value = 1; string string_value = 2; } }
+message AnnotationProperty { string key = 1; Annotation value = 2; }
+message Annotations { repeated Annotation values = 1; bool dictionary = 2; repeated AnnotationProperty properties = 3; }
+
+// Stable DTO field names, not Protobuf tag numbers: string keys and array indexes.
+message PathSegment { oneof kind { string key = 1; uint32 index = 2; } }
+message Change { repeated Op ops = 1; ExtensionMap extensions = 100; }
+message Op {
+  string kind = 1; // set, del, lsp, ssp
+  repeated PathSegment path = 2;
+  Payload value = 3;
+  uint32 at = 4;
+  uint32 delete_count = 5;
+  repeated Payload insert_values = 6;
+  string insert_text = 7;
+}
+// Replacement values use the same domain messages as snapshots.
+message PayloadList { repeated Payload values = 1; }
+message Payload { oneof kind {
+  bool null_value = 1; double number_value = 2; string string_value = 3; bool bool_value = 4;
+  PayloadList list = 5; ExtensionMap extension = 6;
+  Project typed_Project = 10;
+  Strategy typed_Strategy = 11;
+  MoleculeRecord typed_MoleculeRecord = 12;
+  Molecule typed_Molecule = 13;
+  Annotation typed_Annotation = 14;
+  LocationPart typed_LocationPart = 15;
+  Primer typed_Primer = 16;
+  PrimerFootprint typed_PrimerFootprint = 17;
+  PrimerBinding typed_PrimerBinding = 18;
+  EndChemistry typed_EndChemistry = 19;
+  Methylation typed_Methylation = 20;
+  ModifiedBase typed_ModifiedBase = 21;
+  LigationAssessment typed_LigationAssessment = 22;
+  Nick typed_Nick = 23;
+  BindingEvidence typed_BindingEvidence = 24;
+  TemplateBasis typed_TemplateBasis = 25;
+  BindingAlgorithm typed_BindingAlgorithm = 26;
+  BindingCandidate typed_BindingCandidate = 27;
+  Duplex typed_Duplex = 28;
+  DuplexColumn typed_DuplexColumn = 29;
+  Thermodynamics typed_Thermodynamics = 30;
+  TerminalMatch typed_TerminalMatch = 31;
+  PrimerSettings typed_PrimerSettings = 32;
+  Source typed_Source = 33;
+  SourceInput typed_SourceInput = 34;
+  AssemblyFragment typed_AssemblyFragment = 35;
+  Cut typed_Cut = 36;
+  SourceProvenance typed_SourceProvenance = 37;
+  FileReference typed_FileReference = 38;
+  Alignment typed_Alignment = 39;
+  AlignedRead typed_AlignedRead = 40;
+  Chromatogram typed_Chromatogram = 41;
+  PrimerDesign typed_PrimerDesign = 44;
+  Draft typed_Draft = 45;
+  PrimerChange typed_PrimerChange = 46;
+  EditEvent typed_EditEvent = 47;
+  State typed_State = 48;
+  Entry typed_Entry = 49;
+  Operation typed_Operation = 50;
+  Revision typed_Revision = 51;
+  Checkpoint typed_Checkpoint = 52;
+  Baseline typed_Baseline = 53;
+  Document typed_Document = 54;
+  Annotations typed_Annotations = 55;
+  Identifier typed_Identifier = 56;
+  ReplayRecipes typed_ReplayRecipes = 57;
+  ReplayRecipe typed_ReplayRecipe = 58;
+  Span typed_Span = 59;
+  Boundary typed_Boundary = 60;
+  Location typed_Location = 61;
+  BindingDiscovery typed_BindingDiscovery = 62;
+  InputCut typed_InputCut = 63;
+  EditStep typed_EditStep = 64;
+  SequenceEdit typed_SequenceEdit = 65;
+  PrimerEdit typed_PrimerEdit = 66;
+  ExtractionOptions typed_ExtractionOptions = 67;
+  MaterialFileOrigin typed_MaterialFileOrigin = 68;
+  ThermodynamicImplementation typed_ThermodynamicImplementation = 69;
+  ThermodynamicCapabilities typed_ThermodynamicCapabilities = 70;
+  BindingThermodynamicUnits typed_BindingThermodynamicUnits = 71;
+  PrimerDesignTemplate typed_PrimerDesignTemplate = 72;
+  PrimerDesignPair typed_PrimerDesignPair = 73;
+  PrimerPairCheck typed_PrimerPairCheck = 74;
+  PrimerCheck typed_PrimerCheck = 75;
+  PrimerBindingLocation typed_PrimerBindingLocation = 76;
+  PrimerBindingCoordinateContext typed_PrimerBindingCoordinateContext = 77;
+  PrimerTemplateRange typed_PrimerTemplateRange = 78;
+  PrimerDetailsResponse typed_PrimerDetailsResponse = 79;
+  ConcreteAnnealingTm typed_ConcreteAnnealingTm = 80;
+  ThermodynamicResult typed_ThermodynamicResult = 81;
+  ThermodynamicUnits typed_ThermodynamicUnits = 82;
+  PrimerSequenceIssue typed_PrimerSequenceIssue = 83;
+  PrimerSequenceOffense typed_PrimerSequenceOffense = 84;
+  RecombinaseDefinition typed_RecombinaseDefinition = 85;
+  CollectionOption typed_CollectionOption = 86;
+  Change typed_Change = 90;
+  Op typed_Op = 91;
+  OverlapPCRAmplification typed_OverlapPCRAmplification = 92;
+  ProjectReference typed_ProjectReference = 93;
+  RootedPath typed_RootedPath = 94;
+  PrimerIdMap typed_PrimerIdMap = 95;
+} }
+
+message Project {
+  Strategy strategy = 1;
+  string name = 2;
+  repeated FileReference attachmentRefs = 5;
+  repeated PrimerDesign primerDesigns = 6;
+  uint32 target = 8;
+  repeated uint32 pendingRecompute = 9;
+  // @molbench:nullable
+  repeated uint32 keptCurrentVersion = 12;
+  ReplayRecipes replayRecipes = 10;
+  repeated MaterialFileOrigin materialFiles = 11;
+  // Earliest confirmed direct-input baselines, one per consumer step. They store
+  // history anchors and raw direct consumer ids only, never full molecule bytes.
+  // @molbench:required
+  repeated KeepInputBaseline keepInputBaselines = 13;
+  ExtensionMap extensions = 100;
+  repeated string null_fields = 101;
+}
+
+// Existing imported-file provenance; no file bytes, handles or attachment identity.
+message MaterialFileOrigin {
+  string name = 1;
+  double size = 2;
+  string type = 3;
+  double lastModified = 4;
+  uint32 recordCount = 5;
+  string warning = 6;
+  repeated uint32 sequenceIds = 7;
+  repeated uint32 recordIndices = 8;
+  repeated string null_fields = 101;
+}
+
+message ReplayRecipes {
+  repeated ReplayRecipeEntry entries = 1;
+}
+message ReplayRecipeEntry {
+  uint32 id = 1;
+  ReplayRecipe recipe = 2;
+}
+message ReplayRecipe {
+  uint32 schemaVersion = 1;
+  string sourceType = 2;
+  repeated uint32 inputIds = 3;
+  string method = 4;
+  ExtensionMap params = 5;
+  ExtensionMap fields = 6;
+  ExtensionMap sourceParameters = 7;
+  repeated uint32 sequenceIds = 8;
+  repeated Primer primers = 9;
+  repeated uint32 basisSequenceIds = 10;
+  string basisHistoryId = 11;
+  ExtensionMap extensions = 100;
+  repeated string null_fields = 101;
+}
+
+// A step's earliest confirmed direct-input baseline: the shared-history position
+// before its inputs changed, plus the raw ids of the direct material and primer
+// inputs the step consumed at that point (consumption order). No molecule bytes
+// are stored here; the baseline reads its materials from current history or the
+// nodes still living in the project.
+message KeepInputBaseline {
+  uint32 sequenceId = 1;
+  string basisHistoryId = 2;
+  repeated uint32 basisSequenceIds = 3;
+  repeated uint32 basisPrimerIds = 4;
+  repeated string null_fields = 101;
+}
+
+message Strategy {
+  repeated MoleculeRecord sequences = 1;
+  repeated Source sources = 2;
+  repeated Primer primers = 3;
+  repeated FileReference files = 4;
+  string description = 5;
+  PrimerSettings globalPrimerSettings = 6;
+  repeated uint32 sourcesWithHiddenAncestors = 7;
+  string schema_version = 8;
+  string backend_version = 9;
+  string frontend_version = 10;
+  ExtensionMap appInfo = 11;
+  ExtensionMap extensions = 100;
+  repeated string null_fields = 101;
+}
+
+message MoleculeRecord {
+  // @molbench:required
+  Identifier id = 1;
+  // @molbench:required
+  string type = 2;
+  Molecule molecular_content = 13;
+  // @molbench:required
+  repeated PrimerBinding primerBindings = 14;
+  ExtensionMap extensions = 100;
+  repeated string null_fields = 101;
+}
+
+message Molecule {
+  Identifier id = 1;
+  string name = 2;
+  string sequence = 3;
+  // @molbench:nullable
+  string description = 4;
+  // @molbench:nullable
+  bool circular = 5;
+  string strandedness = 7;
+  bool isProtein = 8;
+  bool isRna = 9;
+  string proteinSequence = 11;
+  bool noSequence = 13;
+  // @molbench:nullable
+  Annotations features = 14;
+  // @molbench:nullable
+  Annotations primers = 15;
+  // @molbench:nullable
+  Annotations parts = 16;
+  // @molbench:nullable
+  Annotations warnings = 17;
+  // @molbench:nullable
+  Annotations assemblyPieces = 18;
+  // @molbench:nullable
+  Annotations lineageAnnotations = 19;
+  // @molbench:nullable
+  Annotations cutsites = 20;
+  // @molbench:nullable
+  Annotations orfs = 21;
+  // @molbench:nullable
+  Annotations translations = 22;
+  // @molbench:nullable
+  Annotations guides = 23;
+  // @molbench:nullable
+  sint32 overhang_crick_3prime = 24;
+  // @molbench:nullable
+  sint32 overhang_watson_3prime = 25;
+  EndChemistry endChemistry = 26;
+  Methylation methylation = 27;
+  LigationAssessment ligation = 28;
+  Duplex duplex = 29;
+  repeated string extraLines = 30;
+  Chromatogram chromatogramData = 31;
+  ExtensionMap extensions = 100;
+  repeated string null_fields = 101;
+}
+
+// Algorithm/file API DTOs share the same JSON field names and presence rules as Molecule.
+// The executing Biopython enzyme catalogue, returned by /restriction_enzyme_list.
+message EnzymeCut { sint32 top = 1; sint32 bottom = 2; }
+message EnzymeDefinition {
+  string name = 1;
+  string site = 2;
+  repeated EnzymeCut cuts = 3;
+  bool cutKnown = 4;
+  bool commercial = 5;
+  // Number of commercial supplier codes in the executing Biopython REBASE snapshot.
+  uint32 supplierCount = 6;
+}
+message EnzymeCatalogSource { string name = 1; string version = 2; }
+message EnzymeCatalog {
+  EnzymeCatalogSource source = 1;
+  repeated EnzymeDefinition enzymes = 2;
+}
+
+// Physical chain extents may be empty; they are not nonempty canonical Spans.
+message PhysicalStrandExtent {
+  // @molbench:required
+  sint32 start = 1;
+  // @molbench:required
+  sint32 end = 2;
+}
+message PhysicalEnd {
+  // @molbench:required
+  string polarity = 1;
+  // @molbench:required
+  string bases = 2;
+}
+message PhysicalDuplex {
+  // @molbench:required
+  string watson = 1;
+  // @molbench:required
+  string crick = 2;
+  // @molbench:required
+  string sequence = 3;
+  // @molbench:required
+  bool circular = 4;
+  // @molbench:required
+  string strand_coordinate_convention = 5;
+  // @molbench:required
+  PhysicalStrandExtent watsonSpan = 6;
+  // @molbench:required
+  PhysicalStrandExtent crickSpan = 7;
+  // @molbench:required
+  sint32 overhang_crick_3prime = 8;
+  // @molbench:required
+  sint32 overhang_watson_3prime = 9;
+  // @molbench:required
+  PhysicalEnd left = 10;
+  // @molbench:required
+  PhysicalEnd right = 11;
+}
+// Physical terminal-strand API requests use the existing lowercase JSON choices.
+enum TerminalSide { TERMINAL_SIDE_UNSPECIFIED = 0; left = 1; right = 2; }
+enum TerminalStrand { TERMINAL_STRAND_UNSPECIFIED = 0; watson = 1; crick = 2; }
+message TerminalEdit {
+  TerminalSide side = 1;
+  TerminalStrand strand = 2;
+  uint32 remove = 3;
+  string insert = 4;
+}
+message DuplexEndsRequest { Molecule sequence = 1; }
+message EditDuplexEndsRequest {
+  Molecule sequence = 1;
+  TerminalEdit edit = 2;
+  repeated string null_fields = 101;
+}
+
+message ThermodynamicCapabilities {
+  string implementation_version = 1;
+  uint32 max_alignment_length = 2;
+  uint32 max_sequence_length = 3;
+  uint32 max_loop = 4;
+  string parameter_set = 5;
+  ExtensionMap extensions = 100;
+  repeated string null_fields = 101;
+}
+message ThermodynamicImplementation {
+  string package = 1;
+  string version = 2;
+  ThermodynamicCapabilities capabilities = 3;
+  ExtensionMap extensions = 100;
+  repeated string null_fields = 101;
+}
+message ThermodynamicUnits {
+  string melting_temperature = 1;
+  string deltaG = 2;
+  string deltaH = 3;
+  string deltaS = 4;
+  ExtensionMap extensions = 100;
+  repeated string null_fields = 101;
+}
+message PrimerSequenceOffense {
+  string character = 1;
+  // Diagnostic positions are one-based, matching primer_sequence_issue.
+  uint32 position = 2;
+  ExtensionMap extensions = 100;
+  repeated string null_fields = 101;
+}
+message PrimerSequenceIssue {
+  string code = 1;
+  string primer = 2;
+  string operation = 3;
+  repeated PrimerSequenceOffense offending = 4;
+  bool empty = 5;
+  string limit = 6;
+  string message = 7;
+  ExtensionMap extensions = 100;
+  repeated string null_fields = 101;
+}
+// @molbench:cases status calculated:melting_temperature,deltaG,deltaH,deltaS,figure no-structure unsupported
+message ThermodynamicResult {
+  string status = 1;
+  // @molbench:nullable
+  double melting_temperature = 2;
+  // @molbench:nullable
+  double deltaG = 3;
+  // @molbench:nullable
+  double deltaH = 4;
+  // @molbench:nullable
+  double deltaS = 5;
+  // @molbench:nullable
+  string figure = 6;
+  // @molbench:nullable
+  string reason = 7;
+  // @molbench:nullable
+  PrimerSequenceIssue reason_details = 8;
+  string method = 9;
+  ThermodynamicImplementation implementation = 10;
+  string input_scope = 11;
+  repeated uint32 input_lengths = 12;
+  ExtensionMap effective_settings = 13;
+  string model = 14;
+  repeated string limitations = 15;
+  ThermodynamicUnits units = 16;
+  repeated string null_fields = 101;
+  ExtensionMap extensions = 100;
+}
+message ConcreteAnnealingTm {
+  string sequence = 1;
+  Span primer_span = 2;
+  double melting_temperature = 3;
+  string melting_temperature_method = 4;
+  ExtensionMap effective_settings = 5;
+  ExtensionMap extensions = 100;
+  repeated string null_fields = 101;
+}
+message VersionResponse {
+  // @molbench:required
+  string backend_version = 1;
+  // @molbench:required
+  string schema_version = 2;
+  // @molbench:nullable
+  string opencloning_version = 3;
+  // @molbench:nullable
+  sint32 opencloning_version_int = 4;
+  repeated string null_fields = 101;
+}
+// @molbench:cases melting_temperature_status calculated:melting_temperature,melting_temperature_method unsupported:melting_temperature_reason,concrete_3prime_ideal_complement
+message PrimerDetailsResponse {
+  // @molbench:nullable
+  double melting_temperature = 1;
+  string melting_temperature_status = 2;
+  // @molbench:nullable
+  string melting_temperature_method = 3;
+  string melting_temperature_basis = 4;
+  ThermodynamicImplementation implementation = 5;
+  ExtensionMap melting_temperature_effective_settings = 6;
+  // @molbench:nullable
+  string melting_temperature_reason = 7;
+  // @molbench:nullable
+  PrimerSequenceIssue melting_temperature_reason_details = 8;
+  // @molbench:nullable
+  ConcreteAnnealingTm concrete_3prime_ideal_complement = 9;
+  double gc_content = 10;
+  ThermodynamicResult homodimer = 11;
+  ThermodynamicResult hairpin = 12;
+  repeated string null_fields = 101;
+  ExtensionMap extensions = 100;
+}
+
+// Nullable logical values are projected to T | null, never {value: T} JSON wrappers.
+// @molbench:nullable
+message NullablePrimer { oneof kind { Primer value = 1; bool null_value = 2; } }
+message PrimerDesignBinding {
+  // @molbench:required
+  uint32 primer_index = 1;
+  // @molbench:required
+  uint32 template_index = 2;
+  // @molbench:required
+  uint32 template_sequence_id = 3;
+  // @molbench:required
+  sint32 template_strand = 4;
+  // @molbench:required
+  string annealing_sequence = 5;
+  // @molbench:required
+  string tail = 6;
+}
+message PrimerDesignResponse {
+  repeated NullablePrimer primers = 1;
+  repeated PrimerDesignBinding bindings = 2;
+}
+message GatewaySiteMatch {
+  // @molbench:required
+  string name = 1;
+  // @molbench:required
+  Location location = 2;
+  // @molbench:required
+  sint32 strand = 3;
+}
+message GatewaySitesResponse {
+  repeated GatewaySiteMatch sites = 1;
+}
+// @molbench:cases status hits nohit unsupported:reason
+message PrimerBindingsResponse {
+  string status = 1;
+  // @molbench:required
+  string primer = 2;
+  uint32 template_sequence_id = 3;
+  repeated sint32 template_overhangs = 4;
+  string coordinate_convention = 5;
+  // @molbench:required
+  BindingAlgorithm algorithm = 6;
+  // @molbench:nullable
+  string reason = 7;
+  // @molbench:nullable
+  ExtensionMap reason_details = 8;
+  repeated BindingCandidate candidates = 9;
+  repeated string null_fields = 101;
+}
+message PrimerBindingsBatchResponse { repeated PrimerBindingsResponse results = 1; }
+message AlignSangerRequest { Molecule sequence = 1; repeated string traces = 2; }
+// A single repeated values field denotes a bare logical array, not {values: ...} JSON.
+// @molbench:list
+message AlignSangerResponse { repeated string values = 1; }
+message BindingThermodynamicUnits {
+  string tm_c = 1;
+  string dg_cal_mol = 2;
+  string dh_cal_mol = 3;
+  string ds_cal_mol_k = 4;
+  ExtensionMap extensions = 100;
+  repeated string null_fields = 101;
+}
+
+message MetadataLoss {
+  string code = 1;
+  Identifier sequenceId = 2;
+  string collection = 3;
+  Identifier annotationId = 4;
+  string annotationName = 5;
+  repeated uint32 partIndices = 6;
+  repeated string fields = 7;
+  bool omittedFeature = 8;
+}
+message ExportOmission {
+  string collection = 1;
+  Identifier id = 2;
+  string name = 3;
+  uint32 omittedParts = 4;
+  bool omittedFeature = 5;
+  repeated string omittedQualifiers = 6;
+  bool strandUnrepresented = 7;
+}
+message SequenceExportRequest {
+  Molecule sequence = 1;
+  string format = 2;
+}
+message SequenceExportResponse {
+  string text = 1;
+  repeated ExportOmission omissions = 2;
+}
+message SequenceReadResponse {
+  repeated Molecule sequences = 1;
+  repeated MetadataLoss metadataLosses = 2;
+}
+message MoleculeProductsResponse {
+  repeated Source sources = 1;
+  repeated Molecule sequences = 2;
+  repeated MetadataLoss metadataLosses = 3;
+}
+message DuplexEndsResponse {
+  // @molbench:required
+  Molecule sequence = 1;
+  // @molbench:required
+  PhysicalDuplex duplex = 2;
+  repeated MetadataLoss metadataLosses = 3;
+}
+
+message Annotation {
+  Identifier id = 1;
+  // @molbench:nullable
+  string name = 2;
+  string type = 3;
+  // @molbench:nullable
+  Location location = 4;
+  string color = 8;
+  string labelColor = 9;
+  string annotationTypePlural = 10;
+  // @molbench:nullable
+  ExtensionMap notes = 13;
+  string bases = 14;
+  uint32 primerId = 15;
+  string primerEditKey = 16;
+  uint32 bindingCandidateIndex = 17;
+  BindingEvidence bindingSearch = 18;
+  string provenance = 19;
+  bool useLinkedOligo = 20;
+  string primerDisplayMode = 21;
+  string snapgenePrimerRef = 22;
+  Annotations oligoFeatures = 24;
+  string primerBindsOn = 25;
+  bool molbench_hidden = 26;
+  bool bindingStale = 27;
+  ExtensionMap extensions = 100;
+  repeated string null_fields = 101;
+}
+
+// Canonical coordinates: exclusive unrolled end; no OVE sentinel or implicit full turn.
+message Span { sint32 start = 1; sint32 end = 2; }
+message Boundary { sint32 position = 1; }
+message LocationPart {
+  oneof geometry { Span span = 1; Boundary boundary = 2; }
+  sint32 strand = 3; // 1, -1 or explicitly unknown 0
+  string name = 4;
+  string color = 5;
+  string type = 6;
+  ExtensionMap extensions = 100;
+  repeated string null_fields = 101;
+}
+message Location {
+  string operator = 1; // join or order; parts retain biological reading order
+  repeated LocationPart parts = 2;
+  ExtensionMap extensions = 100;
+  repeated string null_fields = 101;
+}
+
+message Primer {
+  uint32 id = 1;
+  string type = 2;
+  string name = 3;
+  string sequence = 4;
+  // @molbench:nullable
+  ExtensionMap notes = 5;
+  Annotations oligoFeatures = 6;
+  EndChemistry endChemistry = 7;
+  BindingEvidence bindingSearch = 8;
+  repeated PrimerBinding bindings = 9;
+  ExtensionMap extensions = 100;
+  repeated string null_fields = 101;
+}
+
+message PrimerFootprint {
+  Location location = 1;
+  string sequence = 3;
+  ExtensionMap extensions = 100;
+  repeated string null_fields = 101;
+}
+
+message PrimerBinding {
+  uint32 primerId = 1;
+  Identifier annotationId = 2;
+  string editKey = 3;
+  string name = 4;
+  string sequence = 5;
+  // @molbench:required
+  Location location = 6;
+  BindingCandidate bindingCandidate = 9;
+  uint32 siteIndex = 10;
+  string searchStatus = 11;
+  TemplateBasis templateBasis = 12;
+  BindingAlgorithm algorithm = 13;
+  string coordinateConvention = 14;
+  string provenance = 15;
+  Annotations oligoFeatures = 16;
+  string primerBindsOn = 17;
+  bool stale = 18;
+  ExtensionMap extensions = 100;
+  repeated string null_fields = 101;
+}
+
+message EndChemistry {
+  string watson5Prime = 1;
+  string crick5Prime = 2;
+  ExtensionMap extensions = 100;
+  repeated string null_fields = 101;
+}
+
+message Methylation {
+  bool dam = 1;
+  bool dcm = 2;
+  bool ecoKI = 3;
+  repeated ModifiedBase positions = 4;
+  ExtensionMap extensions = 100;
+  repeated string null_fields = 101;
+}
+
+message ModifiedBase {
+  uint32 position = 1;
+  sint32 strand = 2;
+  string modification = 3;
+  ExtensionMap extensions = 100;
+  repeated string null_fields = 101;
+}
+
+message LigationAssessment {
+  // @molbench:required
+  string status = 1;
+  bool ligatable = 2;
+  bool sealed = 3;
+  string reason = 4;
+  repeated Nick nicks = 5;
+  repeated InputCut inputCuts = 6;
+  repeated LigationJunction junctions = 7;
+  ExtensionMap extensions = 100;
+  repeated string null_fields = 101;
+}
+
+// Physical-strand values recorded by the ligation assessment, not DNA sequences.
+message LigationStrands {
+  string watson = 1;
+  string crick = 2;
+  ExtensionMap extensions = 100;
+  repeated string null_fields = 101;
+}
+message LigationJunction {
+  uint32 leftInputIndex = 1;
+  uint32 rightInputIndex = 2;
+  // Match SourceInput.sequence and InputCut.sequenceId graph identifiers.
+  uint32 leftSequenceId = 3;
+  uint32 rightSequenceId = 4;
+  LigationStrands fivePrime = 5;
+  // @molbench:required
+  LigationStrands seals = 6;
+  string status = 7;
+  string reason = 8;
+  ExtensionMap extensions = 100;
+  repeated string null_fields = 101;
+}
+
+message Nick {
+  Boundary boundary = 1;
+  sint32 strand = 2;
+  string chemistry = 3;
+  string reason = 4;
+  ExtensionMap extensions = 100;
+  repeated string null_fields = 101;
+}
+
+// @molbench:cases status hits nohit unsupported:reason
+message BindingEvidence {
+  string status = 1;
+  string primer = 2;
+  uint32 template_sequence_id = 3;
+  TemplateBasis templateBasis = 4;
+  bool stale = 5;
+  string coordinate_convention = 6;
+  // @molbench:required
+  BindingAlgorithm algorithm = 7;
+  repeated BindingCandidate candidates = 8;
+  // @molbench:nullable
+  string reason = 9;
+  repeated sint32 template_overhangs = 10;
+  // @molbench:nullable
+  ExtensionMap reason_details = 11;
+  ExtensionMap extensions = 100;
+  repeated string null_fields = 101;
+}
+
+message TemplateBasis {
+  uint32 sequenceId = 1;
+  uint32 templateVersion = 2;
+  string sequence = 3;
+  bool circular = 4;
+  sint32 overhang_crick_3prime = 5;
+  sint32 overhang_watson_3prime = 6;
+  string documentKey = 7;
+  ExtensionMap extensions = 100;
+  repeated string null_fields = 101;
+}
+
+message BindingAlgorithm {
+  string name = 1;
+  string version = 2;
+  double min_tm = 3;
+  uint32 minimum_3prime_match = 4;
+  // @molbench:required nullable
+  uint32 minimum_5prime_match = 5;
+  bool allow_isolated_mismatch = 6;
+  PrimerSettings settings = 7;
+  ThermodynamicImplementation implementation = 8;
+  repeated string limitations = 9;
+  ExtensionMap extensions = 100;
+  repeated string null_fields = 101;
+}
+
+message BindingCandidate {
+  // @molbench:required
+  sint32 strand = 1;
+  bool renderable = 2;
+  // @molbench:required
+  Location templateLocation = 3;
+  // @molbench:nullable
+  Span primerSpan = 4;
+  // @molbench:required
+  Duplex duplex = 5;
+  // @molbench:required
+  Thermodynamics thermodynamics = 6;
+  // @molbench:required
+  TerminalMatch three_prime = 7;
+  // @molbench:nullable
+  string limitation = 8;
+  BindingDiscovery discovery = 9;
+  ExtensionMap extensions = 100;
+  repeated string null_fields = 101;
+}
+
+message BindingDiscovery {
+  string route = 1;
+  Location templateLocation = 2;
+  Span primerSpan = 3;
+  ExtensionMap extensions = 100;
+  repeated string null_fields = 101;
+}
+
+message Duplex {
+  repeated DuplexColumn columns = 1;
+  string watson = 2;
+  string crick = 3;
+  sint32 offset = 4;
+  sint32 overhang = 5;
+  string structure_source = 6;
+  // @molbench:nullable
+  string raw_structure = 7;
+  ExtensionMap extensions = 100;
+  repeated string null_fields = 101;
+}
+
+message DuplexColumn {
+  // @molbench:nullable
+  sint32 primer_index = 1;
+  // @molbench:nullable
+  string primer_base = 2;
+  // @molbench:nullable
+  sint32 template_position = 3;
+  // @molbench:nullable
+  string template_base = 4;
+  bool paired = 5;
+  string state = 6;
+  ExtensionMap extensions = 100;
+  repeated string null_fields = 101;
+}
+
+// @molbench:cases status calculated:tm_c no-structure unsupported
+message Thermodynamics {
+  string status = 1;
+  // @molbench:nullable
+  double tm_c = 2;
+  double delta_g_kcal_mol = 3;
+  double delta_h_kcal_mol = 4;
+  double delta_s_cal_mol_k = 5;
+  // @molbench:nullable
+  string reason = 6;
+  string algorithm = 7;
+  PrimerSettings settings = 8;
+  // @molbench:nullable
+  double dg_cal_mol = 9;
+  // @molbench:nullable
+  double dh_cal_mol = 10;
+  // @molbench:nullable
+  double ds_cal_mol_k = 11;
+  string method = 12;
+  ThermodynamicImplementation implementation = 13;
+  string input_scope = 14;
+  // @molbench:nullable
+  Span primer_span = 15;
+  repeated uint32 input_lengths = 16;
+  string model = 17;
+  repeated string limitations = 18;
+  BindingThermodynamicUnits units = 19;
+  ExtensionMap effective_settings = 20;
+  ExtensionMap extensions = 100;
+  repeated string null_fields = 101;
+}
+
+message TerminalMatch {
+  uint32 paired_run_length = 1;
+  bool terminal_mismatch = 2;
+  repeated uint32 unpaired_indices = 3;
+  ExtensionMap extensions = 100;
+  repeated string null_fields = 101;
+}
+
+message PrimerSettings {
+  double primer_dna_conc = 1;
+  double primer_salt_monovalent = 2;
+  double primer_salt_divalent = 3;
+  double primer_dntp_conc = 4;
+  double monovalent_mM = 5;
+  double divalent_mM = 6;
+  double dntp_mM = 7;
+  double dna_nM = 8;
+  ExtensionMap extensions = 100;
+  repeated string null_fields = 101;
+}
+
+message Source {
+  uint32 id = 1;
+  // @molbench:nullable
+  string type = 2;
+  repeated SourceInput input = 3;
+  // @molbench:nullable
+  string output_name = 4;
+  string file_name = 5;
+  string sequence_file_format = 6;
+  // GenBank import writing convention: standard, ape, or benchling.
+  string sequence_file_dialect = 27;
+  uint32 index_in_file = 7;
+  bool circularize = 8;
+  // @molbench:nullable
+  string coordinates = 9;
+  uint32 forward_primer = 10;
+  uint32 reverse_primer = 11;
+  // Signed Crick 3prime overhang of a completed oligo hybridization.
+  sint32 overhang_crick_3prime = 24;
+  // Whether PCR products include primer binding annotations.
+  bool add_primer_features = 25;
+  // Optional final amplification of a linear overlap-PCR assembly.
+  OverlapPCRAmplification overlap_pcr = 26;
+
+  repeated string restriction_enzymes = 12;
+  string enzyme = 13;
+  uint32 minimal_homology = 14;
+  repeated AssemblyFragment assembly = 15;
+  // @molbench:nullable
+  Cut left_edge = 16;
+  // @molbench:nullable
+  Cut right_edge = 17;
+  string repository_id = 18;
+  string sequence_file_url = 19;
+  // @molbench:nullable
+  string database_id = 20;
+  SourceProvenance provenance = 21;
+  repeated RecombinaseDefinition recombinases = 22;
+  repeated CollectionOption options = 23;
+  ProjectReference project_reference = 28; // ProjectReferenceSource, with no inputs and a local snapshot
+  ExtensionMap extensions = 100;
+  repeated string null_fields = 101;
+}
+
+enum ProjectReferenceKind {
+  PROJECT_REFERENCE_KIND_UNSPECIFIED = 0;
+  PROJECT_TARGET = 1;
+  MOLECULE_ROOT = 2;
+}
+
+message ProjectReference {
+  string relative_path = 1; // optional hint, relative to the containing file's directory
+  // @molbench:required
+  RootedPath rooted = 2;
+  uint32 accepted_target_id = 3; // diagnostic only
+  // @molbench:required
+  string material_digest = 4; // SHA-256 of the canonical material payload for digest_version
+  // @molbench:required
+  uint32 digest_version = 5;
+  repeated PrimerIdMap carried_primers = 6;
+  // @molbench:required
+  ProjectReferenceKind kind = 7; // must agree with the referenced Archive.kind, regardless of suffix
+}
+
+// JSON stored in a mounted directory's .molbench-root file.
+message RootMarker {
+  // @molbench:required
+  string format = 1;
+  // @molbench:required
+  uint32 version = 2;
+  // @molbench:required
+  string rootId = 3;
+  // @molbench:required
+  string token = 4;
+}
+
+message RootedPath {
+  // @molbench:required
+  string root_id = 1;
+  // @molbench:required
+  string rel_path = 2; // '/'-separated, relative to the named root
+  // @molbench:required
+  string root_label = 3; // display only
+}
+
+// Session command input only; never embedded in an Archive or journal.
+message ReferencePosition {
+  // @molbench:required
+  string rootId = 1;
+  // @molbench:required
+  string path = 2; // normalized '/'-separated root-relative file path
+  string rootLabel = 3;
+}
+
+message ReferenceReadPackage {
+  ReferencePosition holder = 1; // omitted when the containing file is outside mounted roots
+  string bindingId = 3;
+  repeated ReferenceReadEntry entries = 4;
+  repeated ReferenceHints hints = 5;
+}
+
+message ReferenceHintQuery {
+  // @molbench:required
+  string rootId = 1;
+  // @molbench:required
+  string path = 2;
+  ProjectReferenceKind kind = 3; // omitted for a digest of any saved material
+  // @molbench:required
+  uint32 digestVersion = 4;
+  // @molbench:required
+  string digest = 5;
+}
+
+message ReferenceHints {
+  // @molbench:required
+  ReferenceHintQuery query = 1;
+  ReferencePosition moved = 2;
+  repeated ReferencePosition matching = 3;
+}
+
+message ReferenceReadEntry {
+  // @molbench:required
+  ReferencePosition location = 1;
+  // @molbench:required
+  uint32 identity = 2; // request-local identity shared by aliases, never a host path
+  oneof outcome {
+    bytes archive = 3;
+    string missingReason = 4;
+    string inaccessibleReason = 5;
+  }
+  // No outcome is needed at a cycle, depth boundary, or alias of an already read file.
+}
+
+message PrimerIdMap {
+  // @molbench:required
+  uint32 referenced_primer_id = 1;
+  // @molbench:required
+  uint32 local_primer_id = 2;
+}
+
+message CollectionOption {
+  string optionId = 1;
+  string name = 2;
+  Source source = 3;
+  ExtensionValue info = 4;
+  ExtensionMap extensions = 100;
+  repeated string null_fields = 101;
+}
+
+message RecombinaseDefinition {
+  string site1 = 1;
+  string site2 = 2;
+  string site1_name = 3;
+  string site2_name = 4;
+  // @molbench:nullable
+  string name = 5;
+  ExtensionMap extensions = 100;
+  repeated string null_fields = 101;
+}
+
+// Explicit outer primers; absent for fusion-only overlap-PCR steps.
+// Completed bindings are INSDC spans in the assembly-oriented first/last input,
+// like AssemblyFragment locations (reverse-complemented when its flag is true).
+// Display projection transforms them once to the input molecule's coordinates.
+message OverlapPCRAmplification {
+  // @molbench:required
+  string forward_binding = 1;
+  // @molbench:required
+  string reverse_binding = 2;
+  ExtensionMap extensions = 100;
+  repeated string null_fields = 101;
+}
+
+message SourceInput {
+  uint32 sequence = 1;
+  string type = 2;
+  // @molbench:nullable
+  string left_location = 3;
+  // @molbench:nullable
+  string right_location = 4;
+  bool reverse_complemented = 5;
+  ExtensionMap extensions = 100;
+  repeated string null_fields = 101;
+}
+
+message AssemblyFragment {
+  uint32 sequence = 1;
+  bool reverse_complemented = 2;
+  string left_location = 3;
+  string right_location = 4;
+  ExtensionMap extensions = 100;
+  repeated string null_fields = 101;
+}
+
+message Cut {
+  // @molbench:nullable
+  string enzyme = 1;
+  Boundary boundary = 2;
+  sint32 overhang = 3;
+  ExtensionMap extensions = 100;
+  repeated string null_fields = 101;
+}
+
+message InputCut {
+  uint32 inputIndex = 1;
+  uint32 sequenceId = 2;
+  // @molbench:nullable
+  Cut left = 3;
+  // @molbench:nullable
+  Cut right = 4;
+  ExtensionMap extensions = 100;
+  repeated string null_fields = 101;
+}
+
+message SourceProvenance {
+  string name = 1;
+  string path = 2;
+  uint32 recordIndex = 3;
+  string method = 4;
+  string algorithm = 5;
+  string version = 6;
+  repeated uint32 parents = 7;
+  ExtensionMap extensions = 100;
+  repeated string null_fields = 101;
+}
+
+message FileReference {
+  string attachmentId = 1;
+  uint32 sequenceId = 2;
+  uint32 legacy_sequence_id = 3; // DTO sequence_id; distinct JSON name from sequenceId
+  string name = 4;
+  string file_name = 5;
+  string mediaType = 6;
+  string type = 7;
+  string kind = 8;
+  Alignment alignment = 9;
+  ExtensionMap extensions = 100;
+  repeated string null_fields = 101;
+}
+
+// @molbench:list-variant rows row_list
+message Alignment {
+  string method = 1;
+  string reference = 2;
+  repeated AlignedRead reads = 3;
+  repeated string rows = 4;
+  bool row_list = 5;
+  ExtensionMap extensions = 100;
+  repeated string null_fields = 101;
+}
+
+message AlignedRead {
+  string attachmentId = 1;
+  string sequence = 2;
+  sint32 strand = 3;
+  sint32 start = 4;
+  string cigar = 5;
+  Chromatogram chromatogramData = 6;
+  ExtensionMap extensions = 100;
+  repeated string null_fields = 101;
+}
+
+message Chromatogram {
+  repeated double aTrace = 1;
+  repeated double cTrace = 2;
+  repeated double gTrace = 3;
+  repeated double tTrace = 4;
+  repeated uint32 basePos = 5;
+  repeated string baseCalls = 6;
+  repeated double qualNums = 7;
+  repeated ChromatogramTrace baseTraces = 8;
+  ExtensionMap extensions = 100;
+  repeated string null_fields = 101;
+}
+
+message ChromatogramTrace {
+  repeated double aTrace = 1;
+  repeated double cTrace = 2;
+  repeated double gTrace = 3;
+  repeated double tTrace = 4;
+}
+
+message PrimerDesign {
+  Identifier id = 1;
+  string status = 2;
+  string name = 3;
+  string method = 4;
+  repeated uint32 sequenceIds = 5;
+  repeated uint32 primerIds = 6;
+  ExtensionMap params = 7;
+  repeated PrimerDesignTemplate templates = 8;
+  repeated PrimerDesignPair pairs = 9;
+  repeated PrimerCheck bindings = 10;
+  repeated PrimerPairCheck pairChecks = 11;
+  ExtensionMap extensions = 100;
+  repeated string null_fields = 101;
+}
+
+// Persisted design inputs and results, produced by the core design/check commands.
+message PrimerDesignTemplate {
+  uint32 sequenceId = 1;
+  Span span = 2;
+  Location location = 3;
+  sint32 strand = 4;
+  bool amplify = 5;
+  uint32 sourceId = 6;
+  ExtensionMap extensions = 100;
+  repeated string null_fields = 101;
+}
+message PrimerDesignPair {
+  uint32 templateId = 1;
+  Span span = 2;
+  Location location = 3;
+  sint32 strand = 4;
+  // @molbench:required
+  uint32 forwardPrimerId = 5;
+  // @molbench:required
+  uint32 reversePrimerId = 6;
+  uint32 sourceId = 7;
+  ExtensionMap extensions = 100;
+  repeated string null_fields = 101;
+}
+message PrimerPairCheck {
+  repeated uint32 primerIds = 1;
+  repeated string names = 2;
+  ThermodynamicResult heterodimer = 3;
+  ExtensionMap extensions = 100;
+  repeated string null_fields = 101;
+}
+message PrimerBindingCoordinateContext {
+  uint32 length = 1;
+  bool circular = 2;
+  ExtensionMap extensions = 100;
+  repeated string null_fields = 101;
+}
+message PrimerBindingLocation {
+  Location location = 1;
+  PrimerBindingCoordinateContext coordinateContext = 2;
+  uint32 length = 3;
+  ExtensionMap extensions = 100;
+  repeated string null_fields = 101;
+}
+message PrimerTemplateRange {
+  // @molbench:nullable
+  string left = 1;
+  // @molbench:nullable
+  string right = 2;
+  ExtensionMap extensions = 100;
+  repeated string null_fields = 101;
+}
+// A check may aggregate several known footprints; it is not a physical PrimerBinding annotation.
+message PrimerCheck {
+  uint32 primerId = 1;
+  string name = 2;
+  string sequence = 3;
+  // @molbench:nullable
+  string annealingSequence = 4;
+  // @molbench:nullable
+  string tail = 5;
+  string extension3Prime = 6;
+  // @molbench:nullable
+  uint32 templateId = 7;
+  // @molbench:nullable
+  sint32 templateStrand = 8;
+  // @molbench:nullable
+  Location templateLocation = 9;
+  repeated PrimerBindingLocation locations = 10;
+  string bindingStatus = 11;
+  string explanation = 12;
+  string provenance = 13;
+  // @molbench:nullable
+  PrimerDetailsResponse annealingRegion = 14;
+  PrimerDetailsResponse fullPrimer = 15;
+  repeated PrimerCheck bindings = 16;
+  repeated PrimerCheck historicalBindings = 17;
+  BindingEvidence bindingSearch = 18;
+  string bindingSource = 19;
+  Identifier designId = 20;
+  uint32 sourceId = 21;
+  PrimerTemplateRange templateRange = 22;
+  Identifier annotationId = 28;
+  string editKey = 29;
+  Location location = 30;
+  BindingCandidate bindingCandidate = 31;
+  uint32 siteIndex = 32;
+  string searchStatus = 33;
+  TemplateBasis templateBasis = 34;
+  BindingAlgorithm algorithm = 35;
+  string coordinateConvention = 36;
+  Annotations oligoFeatures = 37;
+  string primerBindsOn = 38;
+  ExtensionMap extensions = 100;
+  repeated string null_fields = 101;
+}
+
+message Draft {
+  uint32 targetId = 1;
+  string originEntryId = 2;
+  string actor = 3;
+  uint32 templateVersion = 4;
+  uint32 version = 5;
+  Molecule baseSequenceData = 6;
+  Molecule sequenceData = 7;
+  Molecule historyBaseSequenceData = 8;
+  repeated EditStep events = 9;
+  repeated PrimerChange primerChanges = 10;
+  repeated Identifier explicitPrimerWindows = 11;
+  ExtensionMap extensions = 100;
+  repeated string null_fields = 101;
+}
+
+message PrimerChange {
+  string editKey = 1;
+  uint32 primerId = 2;
+  Identifier originalLocalAnnotationId = 3;
+  string name = 4;
+  string sequence = 5;
+  string attachmentMode = 6;
+  EndChemistry endChemistry = 7;
+  // @molbench:nullable
+  ExtensionMap notes = 8;
+  Annotations oligoFeatures = 9;
+  BindingEvidence bindingSearch = 10;
+  ExtensionMap extensions = 100;
+  repeated string null_fields = 101;
+}
+
+enum AnnotationCollection {
+  ANNOTATION_COLLECTION_UNSPECIFIED = 0;
+  features = 1; parts = 2; primers = 3; translations = 4; warnings = 5;
+  assemblyPieces = 6; lineageAnnotations = 7; guides = 8; orfs = 9; cutsites = 10; oligoFeatures = 11;
+}
+message ExtractionOptions {
+  repeated AnnotationCollection excludeCollections = 1;
+  repeated AnnotationCollection excludePartialAnnotations = 2;
+  ExtensionMap extensions = 100;
+  repeated string null_fields = 101;
+}
+
+// Exactly one primitive edit. A fine step carries an ordered nonempty group below.
+message EditEvent {
+  string kind = 1;
+  // @molbench:nullable
+  Span span = 2;
+  // @molbench:nullable
+  Boundary boundary = 3;
+  // @molbench:nullable
+  Location location = 4;
+  string collection = 5;
+  repeated Annotation add = 6;
+  repeated Annotation update = 7;
+  repeated Identifier remove = 8;
+  oneof insertion { string inserted_bases = 9; Molecule inserted_molecule = 15; }
+  sint32 strand = 10;
+  bool circular = 11;
+  sint32 overhang_crick_3prime = 12;
+  sint32 overhang_watson_3prime = 13;
+  EndChemistry endChemistry = 14;
+  ExtractionOptions options = 16;
+  string description = 17;
+  string name = 18;
+  ExtensionMap extensions = 100;
+  repeated string null_fields = 101;
+}
+message EditStep {
+  string type = 1;
+  string title = 2;
+  string actor = 3;
+  double timestamp = 4;
+  oneof body { SequenceEdit sequence = 5; PrimerEdit primer = 6; }
+  sint32 lengthDelta = 7;
+  string coordinateConvention = 8;
+  string featurePolicy = 9;
+  Molecule before = 11;
+  Molecule after = 12;
+  ExtensionMap extensions = 100;
+  repeated string null_fields = 101;
+}
+
+message SequenceEdit {
+  repeated EditEvent events = 1;
+  ExtensionMap extensions = 100;
+  repeated string null_fields = 101;
+}
+message PrimerEdit {
+  repeated PrimerChange beforePrimerChanges = 1;
+  repeated PrimerChange afterPrimerChanges = 2;
+  ExtensionMap extensions = 100;
+  repeated string null_fields = 101;
+}
+
+message State {
+  Project project = 1;
+  // @molbench:nullable
+  Draft draft = 2;
+  ExtensionMap extensions = 100;
+  repeated string null_fields = 101;
+}
+
+message SystemTitle {
+  string code = 1;
+  ExtensionMap params = 2;
+  ExtensionMap extensions = 100;
+  repeated string null_fields = 101;
+}
+
+message Entry {
+  string id = 1;
+  oneof label {
+    string title = 2;
+    SystemTitle system_title = 13;
+  }
+  string actor = 3;
+  // @molbench:nullable
+  uint32 targetId = 4;
+  string groupId = 5;
+  double timestamp = 6;
+  bool hasDraft = 7;
+  Operation operation = 8;
+  repeated uint32 products = 9;
+  Change change = 10;
+  Change inverse = 11;
+  string editType = 12;
+  ExtensionMap extensions = 100;
+  repeated string null_fields = 101;
+}
+
+message Operation {
+  string candidateId = 1;
+  string kind = 2;
+  string previewId = 3;
+  Revision previewBaseState = 4;
+  string method = 5;
+  string sourceType = 6;
+  repeated uint32 outputIds = 7;
+  ExtensionMap extensions = 100;
+  repeated string null_fields = 101;
+}
+
+message Revision {
+  uint32 revision = 1;
+  uint32 cursor = 2;
+  uint32 draftVersion = 3;
+  uint32 stateEpoch = 4;
+  ExtensionMap extensions = 100;
+  repeated string null_fields = 101;
+}
+
+message Checkpoint {
+  uint32 index = 1;
+  State state = 2;
+  ExtensionMap extensions = 100;
+  repeated string null_fields = 101;
+}
+
+message Baseline {
+  Entry entry = 1;
+  State state = 2;
+  ExtensionMap extensions = 100;
+  repeated string null_fields = 101;
+}
+
+message History {
+  uint32 cursor = 1;
+  uint32 limit = 2;
+  Baseline baseline = 3;
+  repeated Checkpoint checkpoints = 4;
+  repeated Entry entries = 5;
+  uint32 trimmedCount = 6;
+  repeated RetainedHistoryState retainedStates = 7;
+  ExtensionMap extensions = 100;
+  repeated string null_fields = 101;
+}
+
+// Shared history states pinned by pending recipes after leaving the navigation window.
+message RetainedHistoryState {
+  string entryId = 1;
+  State state = 2;
+}
+
+message Document {
+  string kind = 1;
+  uint32 rootMoleculeId = 2;
+  ExtensionMap extensions = 100;
+  repeated string null_fields = 101;
+}
+
+message Attachment {
+  string id = 1;
+  // @molbench:nullable
+  string name = 2;
+  // @molbench:nullable
+  string mediaType = 3;
+  CompressedSegment content = 4;
+  ExtensionMap extensions = 100;
+  repeated string null_fields = 101;
+}
+
+message Envelope {
+  uint32 schemaVersion = 1;
+  Project project = 2;
+  CompressedSegment historyContent = 3;
+  repeated Attachment attachments = 4;
+  // @molbench:nullable
+  Document document = 5;
+  ExtensionMap extensions = 100;
+  repeated string null_fields = 101;
+  HistoryHeader historyHeader = 7;
+  RecoveryState recovery = 8; // Browser session snapshots only, not disk-save receipts.
+}
+
+
+// One independently verifiable zstd frame per segment. CRC-32/ISO-HDLC.
+message CompressedSegment {
+  string algorithm = 1;
+  uint32 rawSize = 2;
+  fixed32 checksum = 3;
+  fixed32 storedChecksum = 4;
+  bytes data = 5;
+}
+message HistoryHeader {
+  uint32 cursor = 1;
+  uint32 limit = 2;
+  uint32 trimmedCount = 3;
+  Entry baselineEntry = 4;
+  repeated Entry entries = 5;
+  State currentState = 6; // project omitted; derive from current project + currentProjectChange
+  Change currentProjectChange = 7;
+  ExtensionMap extensions = 100;
+  repeated string null_fields = 101;
+}
+
+// Unconfirmed operation input owned by one document session, not graph/history.
+message TaskDraft {
+  string method = 1;
+  // @molbench:nullable
+  uint32 targetSourceId = 2;
+  repeated uint32 inputIds = 3;
+  ExtensionMap parameters = 4;
+  // @molbench:nullable
+  string previewId = 5;
+  ExtensionMap extensions = 100;
+  repeated string null_fields = 101;
+}
+
+message RecoveryState {
+  uint32 version = 1;
+  // @molbench:nullable
+  Draft draft = 2;
+  // @molbench:nullable
+  RecoveryDraftBase draftBase = 3;
+  repeated RecoveryStep pending = 4;
+  sint32 pendingCursor = 5;
+  uint32 revision = 6;
+  uint32 draftVersion = 7;
+  uint32 stateEpoch = 8;
+  bool dirty = 9;
+  // @molbench:nullable
+  uint32 savedRevision = 10;
+  // @molbench:nullable
+  Revision savedBaseState = 11;
+  uint32 serial = 12;
+  bool boundary = 13;
+  Revision baseState = 14;
+  // @molbench:nullable
+  string savedHistoryEntryId = 15;
+  // @molbench:nullable
+  string descriptionDraft = 16;
+  // @molbench:nullable
+  TaskDraft taskDraft = 17;
+  // Last successfully written material content; retained independently of bounded history.
+  // @molbench:nullable
+  State savedMaterialState = 18;
+  // Advances only when project or effective shared-draft content changes.
+  uint32 contentVersion = 19;
+  ExtensionMap extensions = 100;
+  repeated string null_fields = 101;
+}
+message RecoveryDraftBase {
+  Project project = 1;
+  uint32 cursor = 2;
+  bool dirty = 3;
+  ExtensionMap extensions = 100;
+  repeated string null_fields = 101;
+}
+message RecoveryStep {
+  Entry entry = 1;
+  Change change = 2;
+  Change inverse = 3;
+  ExtensionMap extensions = 100;
+  repeated string null_fields = 101;
+}

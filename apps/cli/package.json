@@ -1,0 +1,17 @@
+{
+  "name": "molbench-cli",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Command line client for the local MolBench Agent bridge.",
+  "bin": {
+    "molbench": "./bin/molbench.ts"
+  },
+  "dependencies": {
+    "@molbench/config": "workspace:*",
+    "@molbench/core": "workspace:*",
+    "@molbench/i18n": "workspace:*",
+    "@molbench/protocol": "workspace:*",
+    "@molbench/utils": "workspace:*"
+  }
+}

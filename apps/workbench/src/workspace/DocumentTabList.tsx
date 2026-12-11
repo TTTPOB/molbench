@@ -1,0 +1,93 @@
+import React from 'react';
+import { Box, IconButton, List, ListItemButton, Popover, TextField, Tooltip, Typography } from '@mui/material';
+import Check from '@mui/icons-material/Check';
+import ListAltOutlined from '@mui/icons-material/ListAltOutlined';
+import useAutocomplete from '@mui/material/useAutocomplete';
+import { t } from '@molbench/i18n';
+import EntityTypeIcon from '@molbench/ui/components/EntityTypeIcon';
+import DocumentTabStatus from './DocumentTabStatus.tsx';
+import type { TabEntry } from './DocumentTabs.tsx';
+
+type Props = {
+  documents: readonly TabEntry[];
+  activeDocument?: string | null;
+  onSelect(key: string): unknown;
+  disabled?: boolean;
+};
+
+function TabSearch({ documents, activeDocument, onSelect, onClose }: Omit<Props, 'disabled'> & { onClose(): void }) {
+  const { getRootProps, getInputProps, getInputLabelProps, getListboxProps, getOptionProps, groupedOptions } = useAutocomplete<TabEntry>({
+    options: documents,
+    open: true,
+    autoHighlight: true,
+    clearOnBlur: false,
+    getOptionKey: document => document.key,
+    getOptionLabel: document => document.name,
+    filterOptions: (options, { inputValue }) => {
+      const query = inputValue.trim().toLowerCase();
+      return options.filter(document => document.name.toLowerCase().includes(query) || document.path?.toLowerCase().includes(query));
+    },
+    onClose: (_event, reason) => { if (reason === 'escape') onClose(); },
+    onChange: (_event, document) => { if (document) onSelect(document.key); },
+  });
+  const { ref: inputRef, id: inputId, ...inputProps } = getInputProps();
+  // The hook's result type also includes groups, but no groupBy is supplied.
+  const matches = groupedOptions as TabEntry[];
+  return <Box {...getRootProps()}>
+    <Box sx={{ px: 1.5, pt: 1.5, pb: .5 }}>
+      <TextField autoFocus fullWidth size="small" id={inputId} inputRef={inputRef}
+        label={t('collab:documentTabs.search')} InputLabelProps={getInputLabelProps()} inputProps={inputProps} />
+    </Box>
+    {matches.length ? <List {...getListboxProps()} sx={{ position: 'relative', maxHeight: 'min(360px, 60vh)', overflowY: 'auto' }}>
+      {matches.map((document, index) => {
+        const { key, ...optionProps } = getOptionProps({ option: document, index });
+        const current = document.key === activeDocument;
+        return <ListItemButton component="li" key={key} {...optionProps} aria-current={current || undefined}
+          sx={{ gap: 1, alignItems: 'flex-start', py: .6, '&.Mui-focused': { bgcolor: 'action.hover' } }}>
+          <Box component="span" sx={{ display: 'inline-flex', flex: 'none', color: 'text.secondary', mt: .2 }}>
+            <EntityTypeIcon type={document.kind === 'project' ? 'project' : 'dna'} circular={document.circular} />
+          </Box>
+          <Box sx={{ minWidth: 0, flex: 1 }}>
+            <Box sx={{ display: 'flex', alignItems: 'baseline', flexWrap: 'wrap', columnGap: .75 }}>
+              <Typography component="span" variant="body2" noWrap title={document.name} sx={{ maxWidth: '100%', fontWeight: current ? 600 : undefined }}>
+                {document.name}
+              </Typography>
+              {(document.dirty || document.hasDraft || document.agentModified) && <Typography component="span" variant="caption" color="text.secondary">
+                <DocumentTabStatus document={document} />
+              </Typography>}
+            </Box>
+            {document.path && <Typography component="div" variant="caption" color="text.secondary" noWrap dir="rtl" title={document.path} sx={{ textAlign: 'left' }}>
+              <bdi dir="ltr">{document.shortPath ?? document.path}</bdi>
+            </Typography>}
+          </Box>
+          {current && <Check fontSize="small" color="primary" />}
+        </ListItemButton>;
+      })}
+    </List> : <Typography role="status" variant="body2" color="text.secondary" sx={{ px: 1.5, py: 1.5 }}>
+      {t('collab:documentTabs.noMatches')}
+    </Typography>}
+  </Box>;
+}
+
+export default function DocumentTabList({ documents, activeDocument, onSelect, disabled }: Props) {
+  const [anchor, setAnchor] = React.useState<HTMLButtonElement | null>(null);
+  const id = React.useId();
+  const open = anchor !== null;
+  const label = t('collab:documentTabs.allTabs');
+  const close = () => setAnchor(null);
+  return <>
+    <Tooltip title={open ? '' : label}>
+      <Box component="span" sx={{ display: 'flex', flexShrink: 0, mx: .5 }}>
+        <IconButton size="small" disabled={disabled} aria-label={label} aria-haspopup="dialog" aria-expanded={open}
+          aria-controls={open ? id : undefined} onClick={event => setAnchor(event.currentTarget)}>
+          <ListAltOutlined fontSize="small" />
+        </IconButton>
+      </Box>
+    </Tooltip>
+    <Popover open={open} anchorEl={anchor} onClose={close}
+      anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }} transformOrigin={{ vertical: 'top', horizontal: 'right' }}
+      slotProps={{ paper: { role: 'dialog', 'aria-modal': true, 'aria-label': label, id, sx: { width: 400, maxWidth: 'calc(100vw - 32px)' } } }}>
+      {open && <TabSearch documents={documents} activeDocument={activeDocument} onClose={close} onSelect={key => { close(); onSelect(key); }} />}
+    </Popover>
+  </>;
+}

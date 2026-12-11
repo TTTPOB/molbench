@@ -1,0 +1,68 @@
+import React from 'react';
+import { createCutsiteAnalysis, cutsiteCounts } from '@molbench/core/editor/cutsites';
+import { Box, Button, MenuItem, Stack, TextField, Tooltip, Typography } from '@mui/material';
+import { useTranslation } from '@molbench/i18n';
+import { useEnzymeCatalog } from "../../providers/EnzymeCatalogContext";
+import { useEnzymeGroups } from '@molbench/utils/enzymeGroups';
+import { enzymeDisplayPresets, enzymeDisplayCountModes as countModes, selectEnzymeNames } from '@molbench/utils/enzymeDisplayFilter';
+import EnzymeSelect from '../form/EnzymeSelect';
+
+import { useWorkbenchView } from '../WorkbenchViewContext';
+import type { EnzymeDisplayFilter } from '@molbench/utils/enzymeDisplayFilter';
+import type usePrimerComparisonCounts from './usePrimerComparisonCounts';
+
+interface Props {
+  value: string[]; onChange: (names: string[]) => void;
+  filter: EnzymeDisplayFilter; onFilterChange: (filter: EnzymeDisplayFilter) => void;
+  countsByName: Record<string, number>; comparison?: ReturnType<typeof usePrimerComparisonCounts>; disabled?: boolean;
+}
+
+export default function PrimerEnzymeSelector({ value, onChange, filter, onFilterChange, countsByName, comparison, disabled = false }: Props) {
+  const { t } = useTranslation('ui');
+  const { catalog, phase } = useEnzymeCatalog();
+  disabled ||= phase !== 'ready';
+  const groups = useEnzymeGroups();
+  const view = useWorkbenchView();
+  const source = view.getCurrentEditorSource();
+  const mainFilter = view.getDocumentViewState()?.read('display').restrictionEnzymes?.enzymeDisplayFilter;
+  const hasMainSelection = !!source && !source.molecule.isProtein && !!mainFilter;
+  const copyMainCollection = () => {
+    // Resolve the current effective DNA and display choice only when the user copies.
+    const current = view.getCurrentEditorSource();
+    const selected = view.getDocumentViewState()?.read('display').restrictionEnzymes?.enzymeDisplayFilter;
+    if (!current || current.molecule.isProtein || !selected) return;
+    const sites = createCutsiteAnalysis()({ molecule: current.molecule, catalog: catalog.byName });
+    onChange(selectEnzymeNames(catalog.byName, cutsiteCounts(sites), selected, groups).map(name => catalog.byName[name].name));
+  };
+  const options = React.useMemo(() => {
+    const priority = (enzyme: typeof catalog.entries[number]) => enzyme.cutKnown && [1, 2].includes(countsByName[enzyme.name.toLowerCase()]) ? 0 : 1;
+    return [...catalog.entries].sort((a, b) => priority(a) - priority(b)).map(enzyme => enzyme.name);
+  }, [catalog, countsByName]);
+  const text = (key: string) => t('ove:enzymeDisplay.' + key);
+  const countMode = Object.entries(countModes).find(([, count]) => count.min === filter.count.min && count.max === filter.count.max)?.[0] || 'any';
+  return <Stack spacing={1.25}>
+    <Typography variant="body2">{t('primer_enzymes_count_scope')}</Typography>
+    <Box role="group" aria-label={text('presets')} sx={{ display: 'flex', gap: .5, flexWrap: 'wrap' }}>
+      {Object.entries(enzymeDisplayPresets).map(([key, preset]) => <Button key={key} size="small" disabled={disabled} onClick={() => onFilterChange(preset)}>{text(key)}</Button>)}
+      {Object.keys(groups).map(name => <Button key={name} size="small" disabled={disabled} onClick={() => onFilterChange({ ...enzymeDisplayPresets.all, source: 'group', groupName: name })}>{name}</Button>)}
+    </Box>
+    <Stack direction="row" spacing={1}>
+      <TextField select fullWidth size="small" label={text('source')} value={filter.source} onChange={event => event.target.value === 'specified' ? onChange(value) : onFilterChange({ ...filter, source: event.target.value })} disabled={disabled}>
+        {['all', 'commercial', 'nondegenerate6plus', 'typeIIS', 'group', 'specified'].map(key => <MenuItem key={key} value={key}>{text(key)}</MenuItem>)}
+      </TextField>
+      <TextField select fullWidth size="small" label={text('counts')} value={countMode} onChange={event => { const count = Object.entries(countModes).find(([key]) => key === event.target.value)?.[1]; if (count) onFilterChange({ ...filter, count }); }} disabled={disabled}>
+        {Object.keys(countModes).map(key => <MenuItem key={key} value={key}>{text(key)}</MenuItem>)}
+      </TextField>
+    </Stack>
+    {filter.source === 'group' && <TextField select size="small" label={text('groupName')} value={filter.groupName} onChange={event => onFilterChange({ ...filter, groupName: event.target.value })} disabled={disabled}>
+      <MenuItem value="">{text('chooseGroup')}</MenuItem>{Object.keys(groups).map(name => <MenuItem key={name} value={name}>{name}</MenuItem>)}
+    </TextField>}
+    <Tooltip title={hasMainSelection ? '' : t('primer_enzymes_main_unavailable')}><span>
+      <Button size="small" disabled={disabled || !hasMainSelection} onClick={copyMainCollection}>{t('primer_enzymes_use_main')}</Button>
+    </span></Tooltip>
+    <Typography variant="body2" sx={{ textAlign: 'right' }}>{t('primer_count_oligo')} / {t(comparison?.scope === 'product' ? 'primer_count_product' : 'primer_count_template')}</Typography>
+    <Typography variant="caption" color="text.secondary">{comparison?.scope === 'product' ? t('primer_count_product_ready') : comparison?.pending ? t('primer_count_pending') : comparison?.error ? t('primer_count_template_error', { message: comparison.error }) : t('primer_count_template_fallback')}</Typography>
+    <EnzymeSelect comparisonCountsByName={comparison?.counts ?? undefined} comparisonLabel={t(comparison?.scope === 'product' ? 'primer_count_product' : 'primer_count_template')} value={value} disabled={disabled} onChange={onChange} label={t('choose_enzymes_to_display')} placeholder={t('search_enzyme_names')} options={options} countsByName={countsByName} />
+    <Typography variant="caption" color="text.secondary">{t('primer_enzymes_priority_help')}</Typography>
+  </Stack>;
+}

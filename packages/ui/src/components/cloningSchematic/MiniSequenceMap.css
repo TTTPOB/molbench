@@ -1,0 +1,30 @@
+/* Small read-only map of one material. Sizing comes from the parent container. */
+.mini-sequence-map {
+  position: relative;
+  min-width: 0;
+  max-width: 100%;
+  line-height: 0;
+  overflow: hidden;
+}
+
+.cs-map-canvas {
+  position: relative;
+  display: inline-block;
+  max-width: 100%;
+}
+
+.mini-sequence-map .tg-simple-dna-view {
+  max-width: 100%;
+}
+
+/* The map's own title would overlap the feature labels and repeat the name the
+   schematic already states beside the map. */
+.mini-sequence-map .sequenceNameText,
+.mini-sequence-map .veSequenceNameText {
+  display: none;
+}
+
+.mini-sequence-map[data-compact] [data-canonical-row],
+.mini-sequence-map[data-compact] .veCircularView {
+  pointer-events: none;
+}

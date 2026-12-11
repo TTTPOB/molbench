@@ -1,0 +1,168 @@
+button {
+    cursor: pointer;
+}
+
+button:disabled {
+    cursor: default;
+}
+
+.app-container {
+    display: flex;
+    flex-direction: column;
+    background-color: white;
+}
+
+.main-sequence-editor {
+    width: 70%;
+    margin: auto;
+}
+
+
+.overhang-representation {
+    display: inline-block;
+    margin-top: 10px;
+    font-family: monospace;
+    font-size: small;
+    /* Prevent the removal of spaces that make sequences align correctly */
+    white-space: pre;
+    max-width: 300px;
+    overflow-x: auto;
+}
+
+button.github-icon svg {
+    padding: 0;
+    color: white;
+    font-size: 30px;
+}
+
+div.collapsed div {
+    margin: auto
+}
+
+div.collapsed button {
+    margin-bottom: 0px;
+    margin-top: 0px;
+}
+
+body {
+    margin: 0px;
+    padding: 0px;
+    height: 100%;
+    overflow: auto;
+    display: flex;
+    flex-direction: column;
+}
+
+html {
+    overflow: auto;
+}
+
+div.select-source div.MuiFormControl-root {
+    margin-top: 5px;
+    margin-bottom: 5px;
+}
+
+div.select-source h2 {
+    margin-bottom: 5px;
+    font-size: x-large;
+}
+
+
+div.select-source {
+    width: 275px;
+}
+
+.fragment-picker {
+    margin-top: 5px;
+    margin-bottom: 10px;
+    text-align: center;
+}
+
+div.description-container {
+    margin: 0 0 2em;
+    max-width: 600px;
+}
+
+div.description-container p {
+    /* Show line breaks */
+    white-space: pre-line;
+    text-align: left;
+}
+
+a.button-hyperlink {
+    text-decoration: none;
+    color: white;
+}
+
+div.dragging-file {
+    text-align: center;
+}
+
+.drag-file-wrapper {
+    border: 5px dashed;
+    border-color: darkgray;
+    width: 40%;
+    height: 400px;
+    padding: 10px;
+    margin: auto;
+    text-align: center;
+    border-radius: 40px;
+}
+
+.drag-file-container {
+    padding: 10px;
+}
+
+.drag-file-container .drag-file-close {
+    text-align: right;
+    color: red;
+    cursor: pointer;
+}
+
+.drag-file-container .drag-file-close svg {
+    font-size: 40px;
+}
+
+.drag-file-container .drag-file-close:hover {
+    /* 70% brightness */
+    filter: brightness(70%);
+}
+
+div.pcr-unit.MuiAccordion-root:first-of-type {
+    border-radius: 1.2em;
+    overflow: clip;
+}
+
+div.pcr-unit.MuiAccordion-root {
+    border-radius: 1.2em;
+    overflow: clip;
+    margin-bottom: .5em;
+}
+
+.pcr-unit div.MuiAccordionSummary-root.MuiAccordionSummary-root {
+    min-height: 0;
+}
+
+.pcr-unit div.MuiAccordionSummary-content {
+    margin-top: .35em;
+    margin-bottom: .35em;
+}
+
+div#global-error-message-wrapper {
+    position: relative;
+    top: 0;
+    z-index: 999;
+    max-width: 25em;
+}
+
+div#global-error-message-wrapper > div {
+    margin-left: 10px;
+    margin-bottom: 10px;
+    /* Allow line breaks in very long strings only when necessary */
+    word-break: break-word;
+}
+
+.finished-source {
+    /* Allow line breaks in very long strings only when necessary */
+    word-break: break-word;
+}

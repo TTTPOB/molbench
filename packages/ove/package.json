@@ -1,0 +1,32 @@
+{
+  "name": "@molbench/ove",
+  "version": "0.8.42",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "exports": {
+    "./drawing": "./src/drawing/index.tsx",
+    "./utils/canvasTextWidth": "./src/utils/canvasTextWidth.ts",
+    "./ove.css": "./src/style.css",
+    "./package.json": "./package.json"
+  },
+  "dependencies": {
+    "@molbench/core": "workspace:*",
+    "@molbench/i18n": "workspace:*",
+    "@molbench/protocol": "workspace:*",
+    "@molbench/utils": "workspace:*",
+    "@teselagen/sequence-utils": "0.3.42",
+    "classnames": "^2.3.2",
+    "color": "^3.2.1",
+    "lodash": "4.17.21",
+    "lodash-es": "^4.17.21",
+    "node-interval-tree": "^1.3.3",
+    "paths-js": "^0.4.11",
+    "react": "^18.3.1"
+  },
+  "devDependencies": {
+    "@types/color": "^3.0.7",
+    "@types/lodash-es": "^4.17.12",
+    "@types/react": "^18.3.1"
+  }
+}

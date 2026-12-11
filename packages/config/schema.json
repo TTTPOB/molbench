@@ -1,0 +1,175 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "workbench": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "url": {
+          "type": "string",
+          "minLength": 1,
+          "default": "http://127.0.0.1:18080",
+          "x-service-url": true
+        },
+        "allowed_external_url_prefixes": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "default": [
+            "https://assets.opencloning.org/OpenCloning-submission",
+            "https://assets.opencloning.org/annotated-igem-distribution",
+            "https://assets.opencloning.org/seva_plasmids_index",
+            "https://assets.opencloning.org/SnapGene_crawler",
+            "https://assets.opencloning.org/open-dna-collections",
+            "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi",
+            "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esummary.fcgi",
+            "https://api.ncbi.nlm.nih.gov/datasets/v2alpha/taxonomy/taxon_suggest",
+            "https://api.ncbi.nlm.nih.gov/datasets/v2alpha/genome/taxon",
+            "https://api.ncbi.nlm.nih.gov/datasets/v2alpha/genome/accession"
+          ]
+        },
+        "excluded_directory_names": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1, "pattern": "^[^/\\\\]+$" },
+          "default": ["node_modules", "bower_components", "venv", "__pycache__", "site-packages"]
+        },
+        "extra_excluded_directory_names": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1, "pattern": "^[^/\\\\]+$" },
+          "default": []
+        },
+        "defer_enzyme_counts": {
+          "type": "boolean",
+          "default": true
+        }
+      }
+    },
+    "algorithm_api": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "url": {
+          "type": "string",
+          "minLength": 1,
+          "default": "http://127.0.0.1:18081",
+          "x-service-url": true
+        },
+        "allowed_origins": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "upstream_version": {
+          "type": "string",
+          "minLength": 1
+        },
+        "cpu_workers": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 4
+        },
+        "timeout_keep_alive": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 30
+        }
+      }
+    },
+    "bridge": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "url": {
+          "type": "string",
+          "minLength": 1,
+          "default": "http://127.0.0.1:18082",
+          "x-service-url": true
+        },
+        "state_dir": {
+          "type": "string",
+          "minLength": 1,
+          "x-path": true,
+          "x-default": "state-dir"
+        }
+      }
+    },
+    "external": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "default": true
+        },
+        "allowed_url_prefixes": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "default": [
+            "https://www.addgene.org/",
+            "https://media.addgene.org/",
+            "https://sequences.addgene.org/",
+            "https://seva-plasmids.com/",
+            "https://api.ncbi.nlm.nih.gov/datasets/v2alpha/",
+            "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/",
+            "https://www.snapgene.com/local/fetch.php",
+            "https://benchling.com/",
+            "https://assets.opencloning.org/annotated-igem-distribution",
+            "http://www.euroscarf.de/",
+            "https://wekwikgene.wllsb.edu.cn",
+            "http://bahlerweb.cs.ucl.ac.uk",
+            "https://assets.opencloning.org/open-dna-collections",
+            "https://goldenbraidpro.com/do/"
+          ]
+        },
+        "proxy_url": {
+          "type": "string",
+          "minLength": 1,
+          "x-url": true,
+          "x-sensitive-userinfo": true
+        },
+        "proxy_cert_file": {
+          "type": "string",
+          "minLength": 1,
+          "x-path": true,
+          "x-readable": true
+        },
+        "ncbi_max_sequence_length": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991,
+          "default": 500000
+        }
+      }
+    },
+    "secrets": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "ncbi_api_key": {
+          "type": "string",
+          "minLength": 1,
+          "x-env-only": true
+        },
+        "addgene_username": {
+          "type": "string",
+          "minLength": 1,
+          "x-env-only": true
+        },
+        "addgene_password": {
+          "type": "string",
+          "minLength": 1,
+          "x-env-only": true
+        }
+      }
+    }
+  }
+}

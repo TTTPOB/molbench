@@ -1,0 +1,12 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "customConditions": [],
+    "lib": ["ES2024"],
+    "types": ["node"]
+  },
+  "include": ["apps/bridge/**/*", "apps/cli/**/*", "packages/config/**/*", "packages/protocol/**/*", "packages/core/src/**/*", "scripts/**/*", "tests/**/*", "vitest.config.ts"],
+  "exclude": ["**/node_modules/**", "**/build/**", "**/*.browser.ts"]
+}

@@ -1,0 +1,15 @@
+.candidate-graph {
+  min-width: 0;
+}
+
+.candidate-graph > .cloning-graph-root {
+  /* Grow to the real layout (including zoom); only overflow the available result body. */
+  height: auto;
+  max-height: 100cqh;
+  min-height: 0;
+}
+
+/* The shared graph's narrow-pane status layout reserves 100px; candidates have no status pane. */
+.candidate-graph .cloning-graph-body > .cloning-graph-stage {
+  min-height: 0;
+}

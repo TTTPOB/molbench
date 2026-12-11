@@ -1,0 +1,25 @@
+[build-system]
+requires = ["setuptools>=65.6.3", "wheel", "Cython~=3.1.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "primer3-py"
+version = "2.3.0+opencloning.1"
+description = "Maintained Primer3-py 2.3.0: bounded full-input DNA NN/THAL"
+readme = "README.md"
+requires-python = ">=3.8"
+license = { text = "GPL-2.0-or-later" }
+authors = [
+  { name = "Ben Pruitt", email = "bpruittvt@gmail.com" },
+  { name = "Nick Conway", email = "a.grinner@gmail.com" },
+]
+
+[project.urls]
+Upstream = "https://github.com/libnano/primer3-py/tree/v2.3.0"
+
+[tool.setuptools]
+packages = ["primer3"]
+include-package-data = true
+
+[tool.setuptools.package-data]
+primer3 = ["*.h", "*.pxd", "*.pxi", "*.pyx", "src/libprimer3/*.h", "src/libprimer3/*.c", "src/libprimer3/*.txt", "src/libprimer3/klib/*.h", "src/libprimer3/klib/*.md", "src/libprimer3/primer3_config/*.ds", "src/libprimer3/primer3_config/*.dh"]

@@ -1,0 +1,49 @@
+{
+  "name": "@molbench/protocol",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./index.ts",
+    "./operations": "./operations.ts",
+    "./revisions": "./revisions.ts",
+    "./deletionImpact": "./deletionImpact.ts",
+    "./primerBindingDefaults": "./primerBindingDefaults.ts",
+    "./ebicPrimerDefaults": "./ebicPrimerDefaults.ts",
+    "./primerBindingRecords": "./primerBindingRecords.ts",
+    "./session": "./session.ts",
+    "./library": "./library.ts",
+    "./deepLinks": "./deepLinks.ts",
+    "./fragmentSelection": "./fragmentSelection.ts",
+    "./bytes": "./bytes.ts",
+    "./content": "./content.ts",
+    "./browserConfig": "./browserConfig.ts",
+    "./errors": "./errors.ts",
+    "./fingerprint": "./fingerprint.ts",
+    "./coordinates": "./coordinates.ts",
+    "./molbench.proto": "./molbench.proto",
+    "./schema-source": {
+      "types": "./schema-source.d.ts",
+      "browser": "./schema-source.browser.ts",
+      "default": "./schema-source.cts"
+    },
+    "./schema": "./schema.generated.ts",
+    "./messageCodec": "./messageCodec.ts"
+  },
+  "imports": {
+    "#protobuf-runtime": {
+      "types": "protobufjs",
+      "browser": "protobufjs/dist/protobuf.js",
+      "default": "protobufjs"
+    }
+  },
+  "dependencies": {
+    "protobufjs": "^7.5.4"
+  },
+  "files": [
+    "*.js",
+    "*.ts",
+    "*.cts",
+    "*.proto"
+  ]
+}

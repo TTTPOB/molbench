@@ -1,0 +1,135 @@
+/* The document scope keeps the drag cursor locked outside the editor.
+   Rotating bearings stay on the interaction root, not inherited by peer views.
+   The final selector outranks OVE's important non-clickable caret rule. */
+html[data-workbench-drag-cursor],
+html[data-workbench-drag-cursor] body,
+html[data-workbench-drag-cursor] body *,
+html[data-workbench-drag-cursor] .cloning-workbench .veRowItem .veRowViewCaret.notClickable {
+  cursor: var(--workbench-radial-drag-cursor, var(--workbench-locked-cursor)) !important;
+}
+/* An intrinsic-size SVG stays sharp on high-DPI displays. Its stem centre is (12, 16). */
+.cloning-workbench {
+  --workbench-canvas-cursor: url('./assets/insertion-cursor.svg') 12 16, text;
+}
+/* A pan surface (the alignment overview's viewport window) shows grab for the canvas inside it. */
+.cloning-workbench [data-pan-surface] {
+  --workbench-canvas-cursor: grab;
+  cursor: grab;
+}
+.cloning-workbench [data-canonical-row],
+.cloning-workbench [data-canonical-row] [data-sequence-strand],
+.cloning-workbench .veVectorInteractionWrapper,
+.cloning-workbench [data-editor-interaction-root],
+.cloning-workbench .veRowView,
+.cloning-workbench .veRowItemSpacer,
+.cloning-workbench .veRowItemSequenceContainer,
+.cloning-workbench .veRowItemSequenceContainer .rowViewTextContainer,
+.cloning-workbench .veRowItemSequenceContainer text,
+.cloning-workbench .veRowItem .veRowViewSelectionLayer,
+.cloning-workbench .veRowItem .veRowViewCaret {
+  cursor: var(--workbench-canvas-cursor);
+}
+/* Native non-clickable caret styling is important; keep its selection delegation intact. */
+.cloning-workbench .veRowItem .veRowViewCaret.notClickable {
+  cursor: var(--workbench-canvas-cursor) !important;
+}
+/* Canonical hit regions keep annotation actions distinct from DNA insertion. */
+.cloning-workbench [data-canonical-row] [data-annotation-id] {
+  cursor: pointer;
+}
+/* Controls retain platform cursors even if a consumer places them within the canvas. */
+.cloning-workbench :is(.veVectorInteractionWrapper, [data-editor-interaction-root]) :is(input, textarea, select, [contenteditable="true"]) {
+  cursor: auto;
+}
+
+/* Keep interactive resources out of the print portal's computed styles.
+   Square radial cursors retain a centred hotspot at every quantized bearing. */
+.cloning-workbench {
+  --workbench-radial-cursor-0: url('./assets/insertion-cursor-radial-0.svg') 16 16, text;
+  --workbench-radial-cursor-15: url('./assets/insertion-cursor-radial-15.svg') 16 16, text;
+  --workbench-radial-cursor-30: url('./assets/insertion-cursor-radial-30.svg') 16 16, text;
+  --workbench-radial-cursor-45: url('./assets/insertion-cursor-radial-45.svg') 16 16, text;
+  --workbench-radial-cursor-60: url('./assets/insertion-cursor-radial-60.svg') 16 16, text;
+  --workbench-radial-cursor-75: url('./assets/insertion-cursor-radial-75.svg') 16 16, text;
+  --workbench-radial-cursor-90: url('./assets/insertion-cursor-radial-90.svg') 16 16, text;
+  --workbench-radial-cursor-105: url('./assets/insertion-cursor-radial-105.svg') 16 16, text;
+  --workbench-radial-cursor-120: url('./assets/insertion-cursor-radial-120.svg') 16 16, text;
+  --workbench-radial-cursor-135: url('./assets/insertion-cursor-radial-135.svg') 16 16, text;
+  --workbench-radial-cursor-150: url('./assets/insertion-cursor-radial-150.svg') 16 16, text;
+  --workbench-radial-cursor-165: url('./assets/insertion-cursor-radial-165.svg') 16 16, text;
+}
+.cloning-workbench .veCircularView svg[data-ve-radial-cursor-angle] {
+  cursor: var(--workbench-radial-cursor);
+}
+.cloning-workbench .veCircularView svg[data-ve-radial-cursor-angle="0"] {
+  --workbench-radial-cursor: var(--workbench-radial-cursor-0);
+}
+.cloning-workbench :is([data-editor-interaction-root], .veVectorInteractionWrapper)[data-workbench-radial-drag-angle="0"] {
+  --workbench-radial-drag-cursor: var(--workbench-radial-cursor-0);
+}
+.cloning-workbench .veCircularView svg[data-ve-radial-cursor-angle="15"] {
+  --workbench-radial-cursor: var(--workbench-radial-cursor-15);
+}
+.cloning-workbench :is([data-editor-interaction-root], .veVectorInteractionWrapper)[data-workbench-radial-drag-angle="15"] {
+  --workbench-radial-drag-cursor: var(--workbench-radial-cursor-15);
+}
+.cloning-workbench .veCircularView svg[data-ve-radial-cursor-angle="30"] {
+  --workbench-radial-cursor: var(--workbench-radial-cursor-30);
+}
+.cloning-workbench :is([data-editor-interaction-root], .veVectorInteractionWrapper)[data-workbench-radial-drag-angle="30"] {
+  --workbench-radial-drag-cursor: var(--workbench-radial-cursor-30);
+}
+.cloning-workbench .veCircularView svg[data-ve-radial-cursor-angle="45"] {
+  --workbench-radial-cursor: var(--workbench-radial-cursor-45);
+}
+.cloning-workbench :is([data-editor-interaction-root], .veVectorInteractionWrapper)[data-workbench-radial-drag-angle="45"] {
+  --workbench-radial-drag-cursor: var(--workbench-radial-cursor-45);
+}
+.cloning-workbench .veCircularView svg[data-ve-radial-cursor-angle="60"] {
+  --workbench-radial-cursor: var(--workbench-radial-cursor-60);
+}
+.cloning-workbench :is([data-editor-interaction-root], .veVectorInteractionWrapper)[data-workbench-radial-drag-angle="60"] {
+  --workbench-radial-drag-cursor: var(--workbench-radial-cursor-60);
+}
+.cloning-workbench .veCircularView svg[data-ve-radial-cursor-angle="75"] {
+  --workbench-radial-cursor: var(--workbench-radial-cursor-75);
+}
+.cloning-workbench :is([data-editor-interaction-root], .veVectorInteractionWrapper)[data-workbench-radial-drag-angle="75"] {
+  --workbench-radial-drag-cursor: var(--workbench-radial-cursor-75);
+}
+.cloning-workbench .veCircularView svg[data-ve-radial-cursor-angle="90"] {
+  --workbench-radial-cursor: var(--workbench-radial-cursor-90);
+}
+.cloning-workbench :is([data-editor-interaction-root], .veVectorInteractionWrapper)[data-workbench-radial-drag-angle="90"] {
+  --workbench-radial-drag-cursor: var(--workbench-radial-cursor-90);
+}
+.cloning-workbench .veCircularView svg[data-ve-radial-cursor-angle="105"] {
+  --workbench-radial-cursor: var(--workbench-radial-cursor-105);
+}
+.cloning-workbench :is([data-editor-interaction-root], .veVectorInteractionWrapper)[data-workbench-radial-drag-angle="105"] {
+  --workbench-radial-drag-cursor: var(--workbench-radial-cursor-105);
+}
+.cloning-workbench .veCircularView svg[data-ve-radial-cursor-angle="120"] {
+  --workbench-radial-cursor: var(--workbench-radial-cursor-120);
+}
+.cloning-workbench :is([data-editor-interaction-root], .veVectorInteractionWrapper)[data-workbench-radial-drag-angle="120"] {
+  --workbench-radial-drag-cursor: var(--workbench-radial-cursor-120);
+}
+.cloning-workbench .veCircularView svg[data-ve-radial-cursor-angle="135"] {
+  --workbench-radial-cursor: var(--workbench-radial-cursor-135);
+}
+.cloning-workbench :is([data-editor-interaction-root], .veVectorInteractionWrapper)[data-workbench-radial-drag-angle="135"] {
+  --workbench-radial-drag-cursor: var(--workbench-radial-cursor-135);
+}
+.cloning-workbench .veCircularView svg[data-ve-radial-cursor-angle="150"] {
+  --workbench-radial-cursor: var(--workbench-radial-cursor-150);
+}
+.cloning-workbench :is([data-editor-interaction-root], .veVectorInteractionWrapper)[data-workbench-radial-drag-angle="150"] {
+  --workbench-radial-drag-cursor: var(--workbench-radial-cursor-150);
+}
+.cloning-workbench .veCircularView svg[data-ve-radial-cursor-angle="165"] {
+  --workbench-radial-cursor: var(--workbench-radial-cursor-165);
+}
+.cloning-workbench :is([data-editor-interaction-root], .veVectorInteractionWrapper)[data-workbench-radial-drag-angle="165"] {
+  --workbench-radial-drag-cursor: var(--workbench-radial-cursor-165);
+}

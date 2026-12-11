@@ -1,0 +1,352 @@
+/* Deduplicated process graph. The graph structure carries the build flow:
+   layered down, one card per material, arrows from inputs to the consuming step. */
+
+.workbench-graph-viewport > .cloning-history,
+.workbench-graph-viewport > .cloning-graph-root,
+.cloning-history > .cloning-graph-root {
+  height: 100%;
+  min-height: 0;
+}
+
+.cloning-graph-root {
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  color: var(--workbench-ink, #1F2933);
+  background: var(--workbench-paper, #FFFFFF);
+}
+
+.cloning-graph-toolbar {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 3px 10px;
+  border-bottom: 1px solid var(--workbench-border, #D8DEE5);
+  background: var(--workbench-chrome, #F3F5F7);
+  font-size: 12px;
+  color: var(--workbench-muted, #64748B);
+}
+
+.cloning-graph-toolbar .MuiIconButton-root {
+  padding: 4px;
+}
+
+.cloning-graph-hint {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cloning-graph-zoom-controls {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+  margin-left: auto;
+}
+
+.cloning-graph-zoom-level {
+  min-width: 40px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.cloning-graph-viewport {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  /* Keep the clamped pan when inspector resizing changes the scroll range. */
+  overflow-anchor: none;
+  cursor: grab;
+  background: var(--workbench-paper, #FFFFFF);
+}
+
+.cloning-graph-viewport[data-graph-empty="true"] {
+  display: grid;
+  place-items: center;
+}
+
+.cloning-graph-empty {
+  max-width: 42ch;
+  padding: 24px;
+  color: var(--workbench-muted, #64748B);
+  text-align: center;
+  line-height: 1.5;
+}
+
+.cloning-graph-sizer {
+  position: relative;
+  overflow: hidden;
+}
+
+.cloning-graph-canvas {
+  position: absolute;
+  top: 0;
+  left: 0;
+  transform-origin: top left;
+}
+
+.cloning-graph-edges {
+  position: absolute;
+  top: 0;
+  left: 0;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.cloning-graph-edge {
+  fill: none;
+  stroke: #8A97A5;
+  stroke-width: 1.4;
+}
+
+.cloning-graph-arrow {
+  fill: #8A97A5;
+}
+
+.cloning-graph-slot {
+  position: absolute;
+  cursor: auto;
+}
+
+/* Dragging empty canvas pans; cards keep their own pointer behaviour. */
+.cloning-graph-viewport[data-panning="true"] {
+  cursor: grabbing;
+  user-select: none;
+}
+
+/* Upstream/downstream highlight is an overlay: only emphasis changes, cards and
+   edges keep their position, size and pointer behaviour. */
+.cloning-graph-canvas[data-highlight="active"] .cloning-graph-slot[data-highlight="dim"] {
+  opacity: 0.3;
+}
+
+.cloning-graph-canvas[data-highlight="active"] .cloning-graph-edge[data-highlight="dim"] {
+  opacity: 0.2;
+}
+
+/* A wire from a direct input of the focused step takes that input's schematic
+   colour; every other related wire keeps the uniform accent. */
+.cloning-graph-canvas[data-highlight="active"] .cloning-graph-edge[data-highlight="related"] {
+  stroke: var(--cloning-edge-color, var(--workbench-accent, #1769AA));
+  stroke-width: 1.8;
+}
+
+.cloning-graph-canvas[data-highlight="active"] .cloning-graph-slot[data-highlight="focus"] .cloning-node {
+  border-color: var(--workbench-accent, #1769AA);
+}
+
+.cloning-node {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  width: 100%;
+  height: 100%;
+  padding: 7px 9px 6px;
+  border: 1px solid var(--workbench-border, #D8DEE5);
+  border-radius: 4px;
+  /* An input card of the hovered step is tinted with that input's schematic
+     colour; the light mix keeps the dark card text readable, and every other
+     card keeps the plain white card. */
+  background: color-mix(in srgb, var(--cloning-node-color, #FFFFFF) 12%, #FFFFFF);
+  text-align: left;
+  cursor: pointer;
+}
+
+.cloning-node:hover {
+  border-color: var(--workbench-accent, #1769AA);
+}
+
+.cloning-node:focus-visible {
+  outline: 2px solid var(--workbench-accent, #1769AA);
+  outline-offset: 2px;
+}
+
+.cloning-node[data-target="true"] {
+  border-color: var(--workbench-accent, #1769AA);
+  box-shadow: inset 3px 0 0 var(--workbench-accent, #1769AA);
+}
+
+.cloning-node[data-pending="true"] {
+  border-color: var(--workbench-warning, #9A6700);
+}
+
+.cloning-node[data-unfinished="true"] {
+  border-style: dashed;
+}
+
+.cloning-node[data-replay-failed="true"] {
+  border-color: #D32F2F;
+}
+
+/* The reserved map band also consumes unused title/method allowance, rather than
+   leaving it between the map and footer. Card and ELK heights stay in agreement. */
+.cloning-node-schematic {
+  flex: 1 0 auto;
+  width: 100%;
+  overflow: hidden;
+}
+
+.cloning-node-schematic > * {
+  width: 100%;
+  height: 100% !important;
+}
+
+/* Two clamped lines: long names and long method+length strings wrap, and the
+   full text stays available through the card tooltips. */
+.cloning-node-name {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  min-height: 18px;
+  max-height: 36px;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 18px;
+  white-space: normal;
+}
+
+.cloning-node-meta {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  min-height: 15px;
+  max-height: 30px;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  color: var(--workbench-muted, #64748B);
+  font-size: 11px;
+  line-height: 15px;
+  white-space: normal;
+}
+
+/* Recorded enzyme names make the method line longer. It stays one line so the fixed
+   card height still holds, and the enzyme names win the space: the method name
+   truncates first (it may shrink to nothing), the enzyme list only truncates when it
+   alone cannot fit, and the length is never cut. The full sentence stays in title. */
+.cloning-node-meta[data-enzymes="true"] {
+  display: flex;
+  gap: 0.2em;
+  max-height: 15px;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.cloning-node-meta[data-enzymes="true"] > * {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cloning-node-meta[data-enzymes="true"] > .cloning-node-meta-method {
+  flex: 0 1000 auto;
+}
+
+.cloning-node-meta[data-enzymes="true"] > .cloning-node-meta-enzymes {
+  flex: 0 1 auto;
+}
+
+.cloning-node-meta[data-enzymes="true"] > .cloning-node-meta-length {
+  flex: none;
+}
+
+.cloning-node-meta-length::before {
+  content: ' · ';
+}
+
+/* A card that later steps build from the hovered material is outlined with the
+   colour that material has inside that step, so the background tint ("input of the
+   hovered step") and the outline ("product that uses the hovered material") stay
+   distinct when one card carries both roles. */
+.cloning-node[data-downstream-highlight="true"] {
+  outline: 2px solid var(--cloning-node-outline);
+  outline-offset: -2px;
+}
+
+.cloning-node-meta[role="alert"] {
+  color: #D32F2F;
+}
+
+.cloning-node-footer {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 24px;
+  margin-top: auto;
+}
+
+.cloning-node-status {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 5px;
+  max-height: 24px;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--workbench-muted, #64748B);
+  font-size: 11px;
+  line-height: 12px;
+}
+
+.cloning-node-status > span[data-tone="target"] {
+  color: var(--workbench-accent, #1769AA);
+  font-weight: 600;
+}
+
+.cloning-node-status > span[data-tone="pending"] {
+  color: var(--workbench-warning, #9A6700);
+  font-weight: 600;
+}
+
+.cloning-node-status > span[data-tone="kept"] {
+  color: var(--workbench-muted, #64748B);
+}
+
+.cloning-node-status > span { white-space: nowrap; }
+
+.cloning-node-actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  margin-left: auto;
+}
+
+.cloning-node-actions .MuiIconButton-root {
+  padding: 2px;
+}
+
+.cloning-node-actions .MuiSvgIcon-root {
+  font-size: 16px;
+}
+.cloning-graph-body { display: flex; flex: 1; min-height: 0; min-width: 0; }
+.cloning-graph-stage { flex: 1; min-width: 0; }
+.cloning-graph-pending-count { margin-left: 7px; color: var(--workbench-warning, #9A6700); font-variant-numeric: tabular-nums; }
+.cloning-graph-complete { margin-left: 5px; color: var(--workbench-success, #28744A); }
+.cloning-graph-starting-material { position: absolute; }
+.cloning-graph-starting-material .cloning-graph-ghost-button { width: 100%; height: 100%; border: 1px dashed var(--workbench-border, #D8DEE5); gap: 5px; }
+/* The bridge belongs to the card, so the pointer can cross the gap to the button. */
+.cloning-node-extend { position: absolute; top: 100%; left: calc(50% - 18px); width: 36px; height: 40px; display: flex; align-items: flex-end; opacity: 0; pointer-events: none; z-index: 2; }
+.cloning-node-extend .MuiIconButton-root { width: 32px; height: 32px; margin: 0 2px; color: var(--workbench-accent, #1769AA); background: var(--workbench-paper, #FFFFFF); box-shadow: 0 1px 4px #1f293326; }
+.cloning-graph-slot:hover .cloning-node-extend, .cloning-graph-slot:focus-within .cloning-node-extend { opacity: 1; pointer-events: auto; }
+.cloning-node-extend .MuiIconButton-root:focus-visible { outline: 2px solid var(--workbench-accent, #1769AA); outline-offset: 2px; }
+.cloning-node-extend .MuiIconButton-root:hover { background: var(--workbench-chrome, #F3F5F7); }
+/* Stack in a short lower pane instead of squeezing or covering a narrow canvas. */
+@container (max-width: 600px) {
+  .cloning-graph-body { flex-direction: column; }
+  .cloning-graph-body > .cloning-graph-stage { flex: 1 1 55%; min-height: 100px; }
+  .cloning-graph-body > .scheme-status-panel { flex: 0 1 45%; max-height: 45%; border-left: 0; border-top: 1px solid var(--workbench-border, #D8DEE5); }
+}
+
+

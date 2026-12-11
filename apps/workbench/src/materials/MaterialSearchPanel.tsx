@@ -1,0 +1,212 @@
+import { t, useTranslation } from '@molbench/i18n';
+import { analysisInputKey } from '@molbench/utils/annotatedSequence';
+import { businessErrorData } from '@molbench/protocol/errors';
+import { errorDisplayMessage } from '@molbench/i18n';
+import { toDisplay } from '@molbench/protocol/coordinates';
+import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { Alert, Box, Button, Checkbox, Chip, FormControlLabel, IconButton, InputLabel, MenuItem, Stack, TextField, Tooltip, Typography } from '@mui/material';
+import { searchRecords, searchSummary, searchesSequence } from '@molbench/core/materialSearch/search';
+import LibrarySearchResults, { LibraryCoverage } from './search/LibrarySearchResults.tsx';
+import LocalSearchResults from './search/LocalSearchResults.tsx';
+import type { LibraryLocatedHit, LibraryProgress, LibraryFileIdentity } from './search/LibrarySearchResults.tsx';
+import type { LibraryRoot, RootCoverage, LibrarySearchParams, LibrarySearchResult } from '@molbench/protocol';
+import { prepareExternalBlast } from './search/external.ts';
+import { locateLibraryFile } from '../library/browserRoots.ts';
+import { useLibraryCoverage, type LibraryProgressSource } from '../library/useLibraryProgress.ts';
+import ToolPanel from '@molbench/ui/components/ToolPanel';
+import LoadingState from '@molbench/ui/components/LoadingState';
+import Cancel from '@mui/icons-material/Cancel';
+import ContentCopy from '@mui/icons-material/ContentCopy';
+import HelpOutline from '@mui/icons-material/HelpOutline';
+
+import type { Location } from '@molbench/protocol/schema';
+import type { CoordinateContext } from '@molbench/protocol/coordinates';
+
+type SearchRecord = Parameters<typeof searchRecords>[0][number];
+type SearchResult = ReturnType<typeof searchRecords>;
+export type SearchHit = SearchResult['hits'][number] | LibraryLocatedHit;
+type PanelProps = { titleProvidedBy?: string; hasDocuments?: boolean; currentRecord?: SearchRecord | null; openedRecords?: readonly SearchRecord[]; projectRecords?: readonly SearchRecord[]; roots?: readonly LibraryRoot[]; libraryCoverage?: readonly RootCoverage[]; libraryProgress?: LibraryProgress; libraryProgressSource?: LibraryProgressSource; openedHandles?: readonly FileSystemFileHandle[]; onSearchLibrary?: (options: LibrarySearchParams, signal: AbortSignal) => Promise<LibrarySearchResult>; onResolveLibraryFile?: (rootId: string, relPath: string) => Promise<FileSystemFileHandle>; initialScope?: keyof ReturnType<typeof scopes>; scopeRequest?: { scope?: keyof ReturnType<typeof scopes>; roots?: string[]; folder?: string } | null; onLocateHit?: (hit: SearchHit) => unknown; onOpenAccession?: () => unknown; onFindCurrent?: () => unknown; externalRequestsEnabled?: boolean; externalLocation?: Location | null; onResult?: (result: SearchResult | LibrarySearchResult) => unknown; onClose?: React.ComponentProps<typeof ToolPanel>['onClose'] };
+
+const emptyList: readonly never[] = [];
+const scopes = () => ({ current: t('collab:shared.currentDna'), opened: t('collab:materialSearch.scope.opened'), project: t('collab:materialSearch.scope.project'), library: t('collab:library.search.scope'), external: t('collab:materialSearch.scope.external') });
+const isScope = (value: string): value is keyof ReturnType<typeof scopes> => Object.hasOwn(scopes(), value);
+const rangeLabel = (location: Location, context: CoordinateContext) => location.parts.map(part => { const display = toDisplay(part.span ?? part.boundary, context); return 'position' in display ? String(display.position) : `${display.start}–${display.end}`; }).join(' + ');
+
+// Lives in the existing context slot; handles and results are session-local, never project state.
+export default function MaterialSearchPanel({ titleProvidedBy, hasDocuments = true, currentRecord, openedRecords = [], projectRecords = [], roots = emptyList, libraryCoverage = [], libraryProgress = {}, libraryProgressSource, openedHandles = emptyList, onSearchLibrary, onResolveLibraryFile, initialScope = 'current', scopeRequest, onLocateHit, onOpenAccession, onFindCurrent, externalRequestsEnabled = true, externalLocation, onResult, onClose }: PanelProps) {
+  useTranslation('collab');
+  const currentCoverage = useLibraryCoverage(libraryProgressSource, libraryCoverage);
+  const [scope, setScope] = useState(hasDocuments ? initialScope : 'library');
+  const [selectedRoots, setSelectedRoots] = useState<string[]>(scopeRequest?.roots ?? []);
+  const [folder, setFolder] = useState(scopeRequest?.folder);
+  const [libraryResult, setLibraryResult] = useState<LibrarySearchResult | null>(null);
+  const displayedLibraryResult = libraryResult && { ...libraryResult, coverage: libraryResult.coverage.map(coverage => ({ ...coverage,
+    label: roots.find(root => root.rootId === coverage.rootId)?.label ?? coverage.label })) };
+  const container = useRef<HTMLDivElement>(null);
+  const scopeLabelId = useId();
+  const [wide, setWide] = useState(false);
+  const [openedLibraryFiles, setOpenedLibraryFiles] = useState<LibraryFileIdentity[]>([]);
+  useEffect(() => {
+    let active = true;
+    if (!openedHandles.length) { setOpenedLibraryFiles(previous => previous.length ? [] : previous); return; }
+    void Promise.all(openedHandles.map(handle => locateLibraryFile(handle))).then(files => { if (active) setOpenedLibraryFiles(files.filter((file): file is LibraryFileIdentity => !!file)); }).catch(cause => { if (active) setError(businessErrorData(cause)); });
+    return () => { active = false; };
+  }, [openedHandles, roots]);
+  useEffect(() => {
+    const element = container.current;
+    if (!element || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(entries => setWide(entries[0].contentRect.width >= 520));
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+  const [query, setQuery] = useState('');
+  const [mode, setMode] = useState('auto');
+  const sequenceSearch = searchesSequence(mode, query);
+  const [mismatches, setMismatches] = useState<number | string>(0);
+  const [strands, setStrands] = useState('both');
+  const [ambiguous, setAmbiguous] = useState(false);
+  const [result, setResult] = useState<SearchResult | null>(null);
+  const [error, setError] = useState<string | ReturnType<typeof businessErrorData> | { key: string; detail: string }>('');
+  const [busy, setBusy] = useState(false);
+  const [externalStrand, setExternalStrand] = useState(1);
+  const [useSelection, setUseSelection] = useState(true);
+  const [copied, setCopied] = useState(false);
+  const searchableOpenedRecords = currentRecord && !openedRecords.some(record => record.key === currentRecord.key) ? [currentRecord, ...openedRecords] : openedRecords;
+  const visibleRecords = scope === 'opened' ? searchableOpenedRecords : scope === 'project' ? projectRecords : [];
+  const recordBasis = analysisInputKey(visibleRecords.map(record => [record.key, record.sequenceId, record.path, record.recordIndex, record.recordName, (record.data || record.sequenceData)?.sequence, (record.data || record.sequenceData)?.circular, mode !== 'motif' ? (record.data || record.sequenceData)?.features : null, record.text]));
+  useEffect(() => { setResult(null); }, [recordBasis, scope]);
+  const abortRef = useRef<AbortController | null>(null);
+  const autoSearchTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const mounted = useRef(true);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; abortRef.current?.abort(); }; }, []);
+  const externalQuery = useMemo(() => {
+    if (scope !== 'external' || !currentRecord) return {};
+    try {
+      const blast = prepareExternalBlast({ record: currentRecord, location: useSelection ? externalLocation : undefined, strand: externalStrand, externalRequestsEnabled });
+      const selectionLabel = useSelection && externalLocation ? rangeLabel(externalLocation, blast.coordinateContext) : null;
+      return { selectionLabel, blast };
+    } catch (cause) { return { error: businessErrorData(cause) }; }
+  }, [scope, currentRecord, externalLocation, externalStrand, useSelection, externalRequestsEnabled]);
+  const { blast } = externalQuery;
+  useEffect(() => { setCopied(false); setError(''); }, [externalQuery]);
+  const invalidate = (action?: () => void) => {
+    abortRef.current?.abort(); abortRef.current = null; setBusy(false);
+    setResult(null); setLibraryResult(null); setCopied(false); setError(''); action?.();
+  };
+  // Repeated explicit entry requests select roots without discarding query settings.
+  useEffect(() => { if (scopeRequest) invalidate(() => { setScope(hasDocuments ? scopeRequest.scope || 'current' : 'library'); setSelectedRoots(scopeRequest.roots ?? []); setFolder(scopeRequest.folder); }); }, [scopeRequest, hasDocuments]);
+  const rootBasis = roots.map(root => root.rootId).join(':');
+  const hasDetachedRoots = selectedRoots.some(id => !rootBasis.split(':').includes(id));
+  useEffect(() => { invalidate(); if (hasDetachedRoots) setFolder(undefined); setSelectedRoots(previous => previous.filter(id => rootBasis.split(':').includes(id))); }, [rootBasis, hasDetachedRoots]);
+  const run = async () => {
+    if (autoSearchTimer.current) clearTimeout(autoSearchTimer.current);
+    abortRef.current?.abort();
+    setError(''); setResult(null); setLibraryResult(null); setBusy(true);
+    const controller = new AbortController(); abortRef.current = controller;
+    try {
+      const options = { query, mode, ...(sequenceSearch ? { mismatches: Number(mismatches) } : {}), strands, ambiguous };
+      if (scope === 'library') {
+        if (!onSearchLibrary) throw new Error(t('collab:library.search.unavailable'));
+        const value = await onSearchLibrary({ ...options, mode: mode as 'auto' | 'text' | 'motif', strands: strands as 'both' | 'forward' | 'reverse', roots: selectedRoots.length ? selectedRoots : undefined, folder, includeMap: true }, controller.signal);
+        if (mounted.current && abortRef.current === controller && !controller.signal.aborted) { setLibraryResult(value); onResult?.(value); }
+      } else {
+        const value = searchRecords(visibleRecords, options, { scopeLabel: scopes()[scope] });
+        if (mounted.current && abortRef.current === controller && !controller.signal.aborted) { setResult(value); onResult?.(value); }
+      }
+    } catch (cause) { if (mounted.current && abortRef.current === controller) setError(businessErrorData(cause)); }
+    finally { if (mounted.current && abortRef.current === controller) setBusy(false); }
+  };
+  const runLatest = useRef(run);
+  runLatest.current = run;
+  const selectedRootBasis = selectedRoots.join(':');
+  useEffect(() => {
+    if (scope === 'external' || scope === 'current' || !query.trim() || scope === 'library' && !rootBasis) return;
+    const timer = setTimeout(() => { autoSearchTimer.current = null; void runLatest.current(); }, 300);
+    autoSearchTimer.current = timer;
+    return () => { clearTimeout(timer); };
+  }, [query, mode, mismatches, strands, ambiguous, scope, selectedRootBasis, folder, recordBasis, rootBasis]);
+  const locate = async (hit: SearchHit) => {
+    try { setError(''); await onLocateHit?.(hit); }
+    catch (cause) { setError(businessErrorData(cause)); }
+  };
+  const action = scope === 'current' ? <Button variant="contained" disabled={!currentRecord || !onFindCurrent} onClick={onFindCurrent}>{t('collab:materialSearch.nativeFind')}</Button> : scope !== 'external' ? <>
+    {busy && <Button variant="text" onClick={() => invalidate()}>{t('collab:materialSearch.stop')}</Button>}
+    <Button variant="contained" disabled={busy || !query.trim() || scope === 'library' && (!roots.length || !onSearchLibrary)} onClick={run}>{t('collab:materialSearch.search')}</Button>
+  </> : blast && blast.networkAllowed && blast.url ? <Button component="a" href={blast.url} target="_blank" rel="noopener noreferrer" variant="contained">{t(blast.prefilled ? 'collab:materialSearch.submitQuery' : 'collab:materialSearch.openQuery')}</Button> : null;
+  // The actions follow the form instead of the panel footer, which an empty tall panel would push hundreds of pixels away.
+  const actions = action && <Stack direction="row" spacing={1} justifyContent="flex-end">{action}</Stack>;
+  return <ToolPanel titleProvidedBy={titleProvidedBy} title={t('collab:shared.materialSearch')} onClose={onClose} aria-label={t('collab:materialSearch.label')}>
+    <Stack spacing={1.5} ref={container}>
+      {!hasDocuments && <Typography variant="body2" color="text.secondary">{t('collab:library.search.openDocumentHint')}</Typography>}
+      {/* The help icon shares the label line, so the select keeps the full column width of the fields below it. */}
+      <Stack spacing={0.5}>
+        <Stack direction="row" spacing={0.5} alignItems="center" sx={{ minHeight: 30 }}>
+          <InputLabel id={scopeLabelId}>{t('collab:materialSearch.scopeLabel')}</InputLabel>
+          {!['current', 'external'].includes(scope) && <Tooltip disableInteractive={false} title={t(scope === 'library' ? 'collab:library.search.limits' : 'collab:materialSearch.limits')}><IconButton size="small" aria-label={t('collab:materialSearch.limitsHelp')}><HelpOutline fontSize="small" /></IconButton></Tooltip>}
+        </Stack>
+        <TextField select fullWidth size="small" SelectProps={{ labelId: scopeLabelId }} value={scope} onChange={event => { const next = event.target.value; if (isScope(next)) invalidate(() => setScope(next)); }}>
+          {Object.entries(scopes()).map(([value, label]) => <MenuItem key={value} value={value} disabled={!hasDocuments && ['current', 'opened', 'project'].includes(value)}>{label}</MenuItem>)}
+        </TextField>
+      </Stack>
+      {scope === 'current' ? <>
+        <Typography variant="body2" color="text.secondary">{t(currentRecord ? 'collab:materialSearch.currentFindHint' : 'collab:materialSearch.noDna')}</Typography>
+        <Button variant="text" onClick={() => invalidate(() => setScope('opened'))}>{t('collab:materialSearch.searchTextOrList')}</Button>
+        {actions}
+      </> : scope !== 'external' ? <>
+        {scope === 'library' && <>
+          {!roots.length ? <Alert severity="info">{t('collab:library.search.noRoots')}</Alert> : <>
+            <TextField select SelectProps={{ multiple: true }} size="small" label={t('collab:library.search.roots')} value={selectedRoots.length ? selectedRoots : ['all']} onChange={event => { const values = typeof event.target.value === 'string' ? event.target.value.split(',') : event.target.value as string[]; invalidate(() => { setSelectedRoots(values.at(-1) === 'all' ? [] : values.filter(value => value !== 'all')); setFolder(undefined); }); }}>
+              <MenuItem value="all">{t('collab:library.search.allRoots')}</MenuItem>
+              {roots.map(root => <MenuItem key={root.rootId} value={root.rootId}>{root.label}</MenuItem>)}
+            </TextField>
+            {folder && <Chip label={t('collab:library.search.folder', { path: folder })} onDelete={() => invalidate(() => setFolder(undefined))} deleteIcon={<Cancel aria-label={t('collab:library.search.clearFolder')} />} sx={{ alignSelf: 'flex-start', maxWidth: '100%' }} />}
+            <LibraryCoverage coverage={(displayedLibraryResult?.coverage ?? (folder ? [] : currentCoverage)).filter(root => !selectedRoots.length || selectedRoots.includes(root.rootId))} progress={libraryProgress} progressSource={libraryProgressSource} />
+          </>}
+        </>}
+        <TextField label={t(mode === 'motif' ? 'collab:materialSearch.motifQuery' : mode === 'text' ? 'collab:materialSearch.textQuery' : 'collab:library.search.query')} value={query} size="small" onChange={event => invalidate(() => setQuery(event.target.value))} />
+        <details><summary>{t('collab:library.search.advanced')}</summary><Stack spacing={1.5} sx={{ mt: 1 }}>
+        <TextField select size="small" label={t('collab:materialSearch.content')} value={mode} onChange={event => invalidate(() => setMode(event.target.value))}>
+          <MenuItem value="auto">{t('collab:library.search.auto')}</MenuItem><MenuItem value="motif">{t('collab:materialSearch.motifMode')}</MenuItem><MenuItem value="text">{t('collab:materialSearch.textMode')}</MenuItem>
+        </TextField>
+        {sequenceSearch && <>
+          <Stack direction="row" spacing={1}>
+            <TextField size="small" type="number" label={t('collab:materialSearch.mismatches')} value={mismatches} disabled={ambiguous} helperText={ambiguous ? t('collab:materialSearch.iupacMismatchReason') : undefined} inputProps={{ min: 0, max: scope === 'library' ? 3 : 10 }} onChange={event => invalidate(() => setMismatches(event.target.value))} />
+            <TextField select size="small" label={t('collab:materialSearch.direction')} value={strands} onChange={event => invalidate(() => setStrands(event.target.value))} sx={{ minWidth: 110 }}><MenuItem value="both">{t('collab:materialSearch.bothStrands')}</MenuItem><MenuItem value="forward">{t('collab:materialSearch.forwardStrand')}</MenuItem><MenuItem value="reverse">{t('collab:materialSearch.reverseStrand')}</MenuItem></TextField>
+          </Stack>
+          <FormControlLabel control={<Checkbox checked={ambiguous} onChange={event => invalidate(() => { setAmbiguous(event.target.checked); if (event.target.checked) setMismatches(0); })} />} label={t('collab:materialSearch.iupac')} />
+          <Typography variant="caption">{t('collab:materialSearch.mismatchHint')}</Typography>
+        </>}
+        </Stack></details>
+        {actions}
+        {busy && <LoadingState label={t('collab:materialSearch.searching')} />}
+        {displayedLibraryResult && <LibrarySearchResults result={displayedLibraryResult} wide={wide} openedFiles={openedLibraryFiles} onLocate={onLocateHit && onResolveLibraryFile ? async (file, record, hit) => {
+          try { setError(''); const handle = await onResolveLibraryFile(file.rootId, file.relPath); await locate({ kind: 'library', handle, path: file.relPath, recordIndex: record.recordIndex, location: hit.source === 'primerSequence' ? undefined : hit.location }); }
+          catch (cause) { setError(businessErrorData(cause)); }
+        } : undefined} />}
+        {result && <>
+          <Typography role="status" variant="body2">{searchSummary({ ...result, scopeLabel: scopes()[scope] })}</Typography>
+          <LocalSearchResults hits={result.hits} scope={scope} onLocate={onLocateHit ? locate : undefined} />
+          {!!result.errors.length && <details><summary>{t('collab:materialSearch.diagnostics')}</summary>{result.errors.map((item, i) => <Typography key={i} variant="body2">{item.path}{t('collab:shared.colon')}{item.message}</Typography>)}</details>}
+        </>}
+      </> : <>
+        {!externalRequestsEnabled && <Alert severity="warning">{t('collab:materialSearch.externalDisabled')}</Alert>}
+        <Typography variant="body2">{t('collab:materialSearch.externalHint')}</Typography>
+        {externalRequestsEnabled && onOpenAccession && <Button onClick={onOpenAccession}>{t('collab:materialSearch.importAccession')}</Button>}
+        <Typography variant="body2">{t('collab:materialSearch.source', { v1: currentRecord?.recordName || currentRecord?.data?.name || currentRecord?.name || t('collab:materialSearch.noDna') })}</Typography>
+        {externalLocation ? <FormControlLabel control={<Checkbox checked={useSelection} onChange={event => setUseSelection(event.target.checked)} />} label={t('collab:materialSearch.sendSelection', { v1: externalQuery.selectionLabel ?? '' })} /> : <Typography variant="body2">{t('collab:materialSearch.sendFullDna')}</Typography>}
+        <TextField select size="small" label={t('collab:materialSearch.queryDirection')} value={externalStrand} onChange={event => setExternalStrand(Number(event.target.value))}><MenuItem value={1}>{t('collab:shared.forward5to3')}</MenuItem><MenuItem value={-1}>{t('collab:shared.reverseComplement5to3')}</MenuItem></TextField>
+        {externalQuery.error && <Alert severity="error">{errorDisplayMessage(externalQuery.error)}</Alert>}
+        {!currentRecord && <Typography variant="body2">{t('collab:materialSearch.noDna')}</Typography>}
+        {blast && <>
+          <Typography variant="body2">{blast.service} / {blast.database} · {blast.sourceName} · {rangeLabel(blast.location, blast.coordinateContext)} · {blast.strand === 1 ? t('collab:shared.forward') : t('collab:shared.reverseComplement')} · {blast.length} nt</Typography>
+          <TextField label={t('collab:materialSearch.actualQuery')} multiline minRows={3} maxRows={8} value={blast.sequence} InputProps={{ readOnly: true }} />
+          {blast.networkAllowed && <Typography variant="body2">{t(blast.prefilled ? 'collab:materialSearch.externalDisclosure' : 'collab:materialSearch.longQueryHint')}</Typography>}
+          <Box><Tooltip title={t('collab:materialSearch.copySequence')}><IconButton aria-label={t('collab:materialSearch.copySequence')} onClick={async () => { try { await navigator.clipboard.writeText(blast.sequence); setCopied(true); } catch (cause) { setError({ key: 'collab:materialSearch.copyFailed', detail: errorDisplayMessage(cause) }); } }}><ContentCopy fontSize="small" /></IconButton></Tooltip></Box>
+          {copied && <Typography role="status">{t('collab:materialSearch.copied')}</Typography>}
+        </>}
+        {actions}
+      </>}
+      {error && <Alert severity="error">{typeof error === 'object' && 'key' in error && error.key ? t(error.key) + error.detail : errorDisplayMessage(error)}</Alert>}
+    </Stack>
+  </ToolPanel>;
+}

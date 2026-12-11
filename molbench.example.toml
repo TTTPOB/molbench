@@ -1,0 +1,32 @@
+# Copy to molbench.toml in the entry working directory; do not commit per-instance files.
+# Built-in defaults and the complete key contract live in packages/config/schema.json.
+[workbench]
+url = "http://127.0.0.1:19300"
+defer_enzyme_counts = true
+# Replace the default dependency/environment directory exclusions (names, any depth):
+# Dot-prefixed entries are always skipped, independently of this list.
+# excluded_directory_names = ["node_modules", "venv"]
+# Or add names without replacing the default list:
+# extra_excluded_directory_names = ["local_packages"]
+# allowed_external_url_prefixes = ["https://example.org/catalogue/"]
+
+[algorithm_api]
+url = "http://127.0.0.1:19301"
+# allowed_origins = [] # Omit to derive workbench origins; [] disables cross-origin requests.
+# upstream_version = "local"
+
+[bridge]
+url = "http://127.0.0.1:19302"
+state_dir = ".agent-work/session" # Relative to this TOML, not the child process cwd.
+
+[external]
+enabled = true
+# allowed_url_prefixes = ["https://example.org/"]
+# proxy_url = "http://127.0.0.1:7890" # Authenticated proxy URLs are environment-only.
+# proxy_cert_file = "certificates/proxy.pem"
+# ncbi_max_sequence_length = 500000
+
+# Credentials must not appear in TOML, even as empty strings or placeholders.
+# MOLBENCH_SECRETS__NCBI_API_KEY: environment only
+# MOLBENCH_SECRETS__ADDGENE_USERNAME: environment only
+# MOLBENCH_SECRETS__ADDGENE_PASSWORD: environment only
