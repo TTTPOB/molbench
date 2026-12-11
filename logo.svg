@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 512 512" width="512" height="512">
+  <title>MolBench</title>
+  <g id="pair" fill="#2575D8">
+    <path d="M 29 252 L 105 159 Q 108 155 112 155 H 155 L 82 250 Q 77 256 82 262 L 122 313 L 101 356 L 29 263 Q 25 258 29 252 Z"/>
+    <path d="M 356 104 C 331 115 298 110 266 125 C 217 147 194 199 215 240 L 244 233 C 224 199 238 163 274 147 C 313 130 347 140 356 104 Z"/>
+    <g fill="#334870">
+      <path d="M 264 162 H 334 L 326 182 H 249 Q 254 171 264 162 Z"/>
+      <path d="M 243 202 H 311 Q 303 213 293 221 H 247 Q 243 212 243 202 Z"/>
+    </g>
+  </g>
+  <use xlink:href="#pair" transform="rotate(180 256 256)"/>
+  <!-- Opposite edges use control points related by (x, y) -> (512-x, 512-y). -->
+  <path fill="#8B3DFF" d="M 369 73
+    C 396 108 373 189 334 231 C 310 257 286 264 260 270
+    C 234 276 208 281 187 310 C 159 348 150 402 143 439
+    C 116 404 139 323 178 281 C 202 255 226 248 252 242
+    C 278 236 304 231 325 202 C 353 164 362 110 369 73 Z"/>
+</svg>
