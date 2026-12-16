@@ -23,7 +23,7 @@ interface CloningSchematicProps {
   sourceId: CloningSchematicModel['product']['sequenceId'];
   className?: string;
   detailsContext?: boolean;
-  inputProps?: (sequenceId: SchematicInput['sequenceId'], name: string, compact: boolean) => React.HTMLAttributes<HTMLDivElement>;
+  inputAction?: (sequenceId: SchematicInput['sequenceId']) => ((target: HTMLElement) => void) | undefined;
 }
 const noPrimers: Primer[] = [];
 const noSources: Source[] = [];
@@ -49,13 +49,13 @@ function useSchematicModel(sourceId: CloningSchematicModel['product']['sequenceI
     [sourceId, confirmed, primers, nameOf, getConfirmedSequenceData]);
 }
 
-// OVE keeps room for a map's outside labels inside the same square, so the drawn
+// OVE keeps room for a map's outside labels inside the same canvas, so the drawn
 // circle only takes part of its container. That circle is a fixed size in the view's
 // own units and the label room depends on the material, so the container width is what
 // sets the drawn diameter: these are the widths that keep the measured circle at about
 // 200 px for a product, 160 px or more for one or two inputs and 130 px or more for
 // more of them. A row that no longer fits moves below instead of shrinking its circles.
-const circularSizes = { product: 380, input: (count: number) => (count <= 2 ? 380 : 280) };
+const circularSizes = { product: 560, input: (count: number) => (count <= 2 ? 380 : 280) };
 const linearBranchWidth = 300;
 
 // The direct inputs are laid out in bus rows: an input never squeezes its own ring
@@ -207,7 +207,7 @@ function useBranchLabels(t: Translate, model: CloningSchematicModel | null) {
 
 // Recorded inputs flow downward into the product; each branch states its used
 // region, with recorded method and junction facts beneath the material maps.
-function CloningSchematic({ sourceId, className, detailsContext = false, inputProps }: CloningSchematicProps) {
+function CloningSchematic({ sourceId, className, detailsContext = false, inputAction }: CloningSchematicProps) {
   const { getConfirmedSequenceData } = useWorkbenchView();
   const model = useSchematicModel(sourceId);
   const mapUsage = useSelector((state: { cloning: ProjectSnapshotData }) => recordedStepMapUsage(state.cloning, sourceId, getConfirmedSequenceData(sourceId)?.ligation), isEqual);
@@ -216,11 +216,11 @@ function CloningSchematic({ sourceId, className, detailsContext = false, inputPr
     return sourceDisplayName(source?.type, { source, readMolecule: getConfirmedSequenceData });
   });
   return <CloningSchematicView model={model} method={method} className={className} detailsContext={detailsContext}
-    inputProps={inputProps} renderMap={props => <MiniSequenceMap {...props} usage={mapUsage} />} />;
+    inputAction={inputAction} renderMap={props => <MiniSequenceMap {...props} usage={mapUsage} />} />;
 }
 
 /** Recorded and proposed steps share the same map layout and source-coordinate captions. */
-export function CloningSchematicView({ model, method, className, detailsContext = false, inputProps, renderMap }: Omit<CloningSchematicProps, 'sourceId'> & {
+export function CloningSchematicView({ model, method, className, detailsContext = false, inputAction, renderMap }: Omit<CloningSchematicProps, 'sourceId'> & {
   model: CloningSchematicModel | null;
   method: ReturnType<typeof sourceDisplayName>;
   renderMap: (props: React.ComponentProps<typeof MiniSequenceMap>) => React.ReactNode;
@@ -232,12 +232,24 @@ export function CloningSchematicView({ model, method, className, detailsContext 
   const visibleLines = detailsContext ? lines.filter(line => line.key.startsWith('seam-') || ['filled', 'paired'].includes(line.key)) : lines;
   const labels = useBranchLabels(t, model);
   const figureRef = React.useRef<HTMLElement>(null);
-  const productRef = React.useRef<HTMLDivElement>(null), inputsRef = React.useRef(new Map<number, HTMLDivElement>());
-  const inputKeys = React.useMemo(() => (model?.inputs || []).map(input => input.index), [model]);
+  const productRef = React.useRef<HTMLDivElement>(null);
   const size = useSettledSize(figureRef, 'width');
   const figureWidth = size.width || 1200;
-  const mapInputs = (model?.inputs || []).filter(input => input.sequenceId !== null && input.sequenceId !== undefined);
-  const inputRing = circularSizes.input(mapInputs.length);
+  const mapInputs = React.useMemo(() => (model?.inputs || []).filter(input => input.sequenceId != null), [model]);
+  // Moving a branch to another row remounts it. Transfer focus only if the
+  // branch itself still owned it when React detached the old node.
+  const branchRefs = React.useMemo(() => new Map(mapInputs.map(input => {
+    let branch: HTMLDivElement | null = null;
+    let focused = false;
+    return [input, (node: HTMLDivElement | null) => {
+      if (!node) focused = branch === document.activeElement;
+      else if (focused) node.focus({ preventScroll: true });
+      branch = node;
+    }];
+  })), [mapInputs]);
+  const inputRing = Math.max(40, Math.min(circularSizes.input(mapInputs.length), figureWidth - 56));
+  // A product has the row to itself. Spend extra width on labels, not a taller ring.
+  const productWidth = Math.min(figureWidth, circularSizes.product);
   const branchRows = React.useMemo(() => {
     const budget = Math.max(1, figureWidth - 48);
     const rows: CloningSchematicModel['inputs'][] = [];
@@ -253,36 +265,50 @@ export function CloningSchematicView({ model, method, className, detailsContext 
   if (!model) return null;
   const pcr = model.kind === 'pcr' ? model.pcr : null;
   const primerIds = pcr ? pcr.primers.map(primer => primer.id) : [];
-  const figureStyle: React.CSSProperties & { '--cs-connector-gap': string } = {
-    position: 'relative',
-
-    '--cs-connector-gap': mapInputs.length ? Math.max(32, 20 + mapInputs.length * 4) + 'px' : '0px',
-  };
   // Showing which input contributed which part only says something when several
   // inputs contributed; with one input the whole product highlight would just sit
   // over the feature names without naming a segment.
   const productArcs = productHighlightRanges(model);
+  const inputProps = (input: SchematicInput): React.HTMLAttributes<HTMLDivElement> => {
+    const open = inputAction?.(input.sequenceId);
+    if (!open) return {};
+    return {
+      role: 'group', tabIndex: 0, 'aria-label': t('ui:stepFacts.openInputDetails', { name: input.name }),
+      onClick: event => {
+        // Annotation controls and their portalled menus own their own clicks.
+        if (!(event.target instanceof Element) || !event.currentTarget.contains(event.target)
+          || event.target.closest('button, a, [role="button"]')) return;
+        event.stopPropagation(); open(event.currentTarget);
+      },
+      onKeyDown: event => {
+        if (event.target !== event.currentTarget || (event.key !== 'Enter' && event.key !== ' ')) return;
+        event.preventDefault(); event.stopPropagation(); open(event.currentTarget);
+      },
+    };
+  };
   return (
     <figure ref={figureRef} className={['cloning-schematic', className].filter(Boolean).join(' ')} role="group"
-      style={figureStyle}
       aria-label={t('ui:cloningSchematic.diagramLabel', { method, product: model.product.name })}>
       <LayoutSkeleton shape="block" visible={size.pending} />
-      <SchematicConnections figureRef={figureRef} productRef={productRef} inputsRef={inputsRef} inputKeys={inputKeys} />
+      <SchematicConnections figureRef={figureRef} productRef={productRef} rows={branchRows} />
       {branchRows.length ? (
         <div className="cs-bus" data-rows={branchRows.length > 1 ? 'multi' : 'single'}>
           <div className="cs-branches">
             {branchRows.map((row, rowIndex) => (
               <div className="cs-branch-row" key={rowIndex}>
                 {row.map(input => (
-                  <div data-testid={'schematic-input-' + input.index} className="cs-branch" key={input.index} ref={node => { if (node) inputsRef.current.set(input.index, node); else inputsRef.current.delete(input.index); }} data-linear={input.circular ? undefined : 'true'}
-                    {...inputProps?.(input.sequenceId, input.name, true)}
+                  <div data-testid={'schematic-input-' + input.index} className="cs-branch" key={input.index} data-linear={input.circular ? undefined : 'true'}
+                    ref={branchRefs.get(input)} {...inputProps(input)}
                     style={input.circular ? { flex: '0 0 auto', width: (inputRing + 16) + 'px' } : undefined}>
                     <span data-testid={'schematic-input-usage-' + input.index} className="cs-branch-label" title={labels.get(input.index)}>{labels.get(input.index)}</span>
-                    {renderMap({ sequenceId: input.sequenceId, width: input.circular ? inputRing : undefined,
+                    {renderMap({ overviewLabels: true, sequenceId: input.sequenceId, width: input.circular ? inputRing : undefined,
                       arcs: colored(input.highlightRanges || rangesOf(input.usedSpan, input.length, input.index)),
                       markers: inputMarkers(input) })}
                     <span className="cs-map-caption">
-                      {input.name}
+                      <span className="cs-map-name">
+                        {detailsContext && input.sequenceId != null && input.name !== '#' + input.sequenceId && <span>#{input.sequenceId} </span>}
+                        <span>{input.name}</span>
+                      </span>
                       <span className="cs-map-caption-meta">
                         {input.length === null ? null : t('ui:cloningSchematic.lengthBp', { length: input.length })}
                         {input.reverseComplemented ? ' · ' + t('ui:cloningSchematic.reverse') : ''}
@@ -295,9 +321,7 @@ export function CloningSchematicView({ model, method, className, detailsContext 
           </div>
         </div>
       ) : null}
-      <div data-testid="schematic-product" className="cs-product" ref={productRef} style={model.product.circular ? { width: circularSizes.product } : undefined}>
-        {renderMap({ sequenceId: model.product.sequenceId, width: model.product.circular ? circularSizes.product : undefined,
-          arcs: productArcs })}
+      <div data-testid="schematic-product" className="cs-product" ref={productRef} style={model.product.circular ? { width: productWidth } : undefined}>
         <span className="cs-map-caption">
           {model.product.name}
           <span className="cs-map-caption-meta">
@@ -313,6 +337,9 @@ export function CloningSchematicView({ model, method, className, detailsContext 
             </span>
           ) : null}
         </span>
+        {renderMap({ overviewLabels: true, sequenceId: model.product.sequenceId, width: model.product.circular ? productWidth : undefined,
+          height: model.product.circular ? Math.min(productWidth, 320) : undefined,
+          arcs: productArcs })}
       </div>
       {model.missingCutRecords ? (
         <p data-testid="schematic-cut-record-note" className="cs-cut-record-note">{t('ui:cloningSchematic.missingCutRecords')}</p>

@@ -90,16 +90,27 @@ export function connectBridge<View extends ConnectionView>({ w, error, setView }
     window.removeEventListener('pagehide', suspend); window.removeEventListener('pageshow', restore);
     rejectStartup(sessionError({ code: 'SESSION_RECEIPT_INTERRUPTED' }));
   };
+  let receivedState = false;
   const reconnect = () => { clearTimeout(retry); retry = setTimeout(connect, 1000); };
   const connect = () => {
     if (closed || suspended || w.disposed || w.disconnected) return;
-    const url = '/collab' + bridgePath('events', { sessionId: getSessionId() }) + '?' + new URLSearchParams({ viewport: 'browser', browserId: w.browserId });
+    const params = new URLSearchParams({ viewport: 'browser', browserId: w.browserId });
+    if (receivedState) params.set('resume', '1');
+    const url = '/collab' + bridgePath('events', { sessionId: getSessionId() }) + '?' + params;
     const current = source = sessionTransport ? sessionTransport.open(url) : nativeStream(url);
     const listen = <Name extends keyof SessionBridgeEvents>(name: Name, handle: (value: SessionBridgeEvents[Name]) => unknown) => current.addEventListener(name, event => {
       Promise.resolve().then(() => handle(parseSessionWire(event.data))).catch(error);
     });
-    listen('state', state => w.receiveState(state));
-    current.onopen = () => w.openState().then(adopted => {
+    // HTTP opens even for a retired page. Only a state frame grants this viewport.
+    let awaitingState = true;
+    current.onopen = () => { awaitingState = true; };
+    listen('state', state => {
+      if (!awaitingState) return w.receiveState(state);
+      awaitingState = false;
+      receivedState = true;
+      return openBaseline();
+    });
+    const openBaseline = () => w.openState().then(adopted => {
       const shown = openFailure; openFailure = undefined;
       if (shown) setView(value => value.error === shown ? { ...value, error: '' } : value);
       resolveStartup(adopted);

@@ -1,7 +1,7 @@
 import type { Span } from '@molbench/protocol/schema';
 import { layoutMapPrimerSide, type MapPrimerInput } from './primerGeometry/mapPrimerLayout.ts';
 import { projectMapPrimerSymbols } from './primerGeometry/mapPrimerMarker.ts';
-import { annotationDisclosureSize } from './annotationLabelLayout.ts';
+import { annotationDisclosureSize, foldAnnotationLabels } from './annotationLabelLayout.ts';
 import { primerLocationText } from './primerPresentation.ts';
 import type { GlyphEnv } from './rowGlyphs.ts';
 import type { RowGlyph, RowMapLabel, RowModel } from './rowLayout.ts';
@@ -138,6 +138,42 @@ export function placeMapSide(
   }));
 }
 
+/** Share a stack's existing name disclosure, or reserve a single band for otherwise unlisted features. */
+export function placeFeatureOverflow(labels: RowMapLabel[], hidden: RowGlyph[], metrics: GlyphEnv['metrics'],
+  sourceSpan: Span, rowWidth: number, top: number) {
+  const chip = annotationDisclosureSize(metrics, hidden.length);
+  const width = Math.min(rowWidth, chip.width + 4);
+  // A name menu can already cover several stacks. Match each stack before folding nearby chips.
+  const byAnchor = new Map<number, RowMapLabel>();
+  for (const label of labels) {
+    if (!label.disclosure) continue;
+    for (const { glyph, anchorX } of label.items) {
+      if (glyph.ref.collection === 'features') byAnchor.set(anchorX, label);
+    }
+  }
+  const footprints = hidden.flatMap(glyph => {
+    const anchorX = featureAnchor(glyph, sourceSpan, metrics.charWidth);
+    const menu = byAnchor.get(anchorX);
+    if (menu) {
+      const last = menu.items.findLastIndex(item => item.anchorX === anchorX && item.glyph.ref.collection === 'features');
+      menu.items.splice(last + 1, 0, { glyph, anchorX, anchorY: null });
+      return [];
+    }
+    return [{ glyph, anchorX, width, left: Math.max(0, Math.min(rowWidth - width, anchorX - width / 2)) }];
+  });
+  const disclosures = labels.filter(label => label.disclosure && label.items[0].glyph.ref.collection === 'features');
+  let added = 0;
+  for (const bucket of foldAnnotationLabels(footprints, { width: rowWidth, limit: 0, lanes: 1 })) {
+    const nearby = disclosures.find(label => Math.abs(label.items[0].anchorX - bucket.items[0].anchorX) < width / 2);
+    const items = bucket.items.map(({ glyph, anchorX }) => ({ glyph, anchorX, anchorY: null }));
+    if (nearby) nearby.items.push(...items);
+    else {
+      added = chip.height + 4;
+      labels.push({ left: bucket.left, top, width, height: chip.height, showName: false, disclosure: true, items });
+    }
+  }
+  return added;
+}
 /** Wrapped text lines naming every primer whose map name was replaced by a disclosure marker. */
 export function buildMapLegend(
   mapLabels: RowMapLabel[], env: GlyphEnv, sourceSpan: Span, top: number

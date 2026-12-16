@@ -53,7 +53,7 @@ export function PrimerInfoDialog({ primerDetails, open, onClose, pcrDetails = []
   </WorkbenchDialog>;
 }
 
-export default function PrimerInfoIcon({ primerDetails, pcrDetails = [] }: Props) {
+export default function PrimerInfoIcon({ primerDetails, pcrDetails = [], size = 'medium' }: Props & { size?: 'small' | 'medium' }) {
   const { t } = useTranslation('ui');
   const [open, setOpen] = React.useState(false);
   const details = 'melting_temperature_status' in primerDetails ? primerDetails : undefined;
@@ -63,8 +63,8 @@ export default function PrimerInfoIcon({ primerDetails, pcrDetails = [] }: Props
   const warning = predicted.length > 0 || unsupported;
   const tooltip = disabled ? t('ui:thermodynamic_details_have_not_been_calculated') : unsupported ? t('ui:some_thermodynamic_calculations_are_unsupported_this_is_not_an_absence_of_detected_st') : predicted.length ? t('ui:predicted_structures', { structures: predicted.map(key => t(`ui:${key}`)).join(' / ') }) : t('ui:view_primer_thermodynamic_sources_and_details');
   return <>
-    <Tooltip title={tooltip} placement="top" arrow><span><IconButton aria-label={t('ui:primer_thermodynamic_and_structure_details')} disabled={disabled} onClick={() => setOpen(true)}>
-      {warning ? <WarningIcon color="warning" /> : <InfoIcon />}
+    <Tooltip title={tooltip} placement="top" arrow><span><IconButton size={size} aria-label={t('ui:primer_thermodynamic_and_structure_details')} disabled={disabled} onClick={() => setOpen(true)}>
+      {warning ? <WarningIcon fontSize={size} color="warning" /> : <InfoIcon fontSize={size} />}
     </IconButton></span></Tooltip>
     {open && <PrimerInfoDialog primerDetails={primerDetails} pcrDetails={pcrDetails} open={open} onClose={() => setOpen(false)} />}
   </>;

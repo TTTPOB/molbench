@@ -91,11 +91,11 @@ export function operationPreviewCandidate<C extends Awaited<ReturnType<typeof co
   return { ...candidate, candidateId: `${previewId}:${candidate.candidateId}`, ...sequenceSummary(candidate.sequence, recordMolecule(candidate.sequence)), order: candidate.source.input, junctions: candidate.source.input, warnings };
 }
 
-export function withCandidateHistory<C extends Parameters<typeof historyImpact>[1] & { deletionImpact?: ReturnType<typeof normalizeDeletionImpact> }>(candidate: C, history: Parameters<typeof historyImpact>[0], documentKey: string, historySteps?: number) {
+export function withCandidateHistory<C extends Parameters<typeof historyImpact>[1] & { deletionImpact?: ReturnType<typeof normalizeDeletionImpact> }>(candidate: C, history: Parameters<typeof historyImpact>[0], documentKey: string) {
   return {
     ...candidate,
     ...(candidate.deletionImpact ? { deletionImpact: { ...candidate.deletionImpact, documentKey } } : {}),
-    historyImpact: historyImpact(history, historySteps === undefined ? candidate : { kind: candidate.kind, steps: historySteps }),
+    historyImpact: historyImpact(history, 'destination' in candidate && candidate.destination === 'new-molecule' ? { kind: candidate.kind, steps: 0 } : candidate),
   };
 }
 
@@ -184,9 +184,11 @@ export function createDocumentCommandExecutors({ record: r, command, workspace, 
   // belongs to and what committing it does to history. Filling them here keeps each
   // preview from repeating the bookkeeping.
   const acceptPreview = (preview: Parameters<Controller['acceptPreview']>[0]) => {
+    const impact = <C extends (typeof preview.candidates)[number]>(candidate: C) =>
+      withCandidateHistory(candidate, c.getState().history, r.key);
     const accepted = preview.request === undefined
-      ? c.acceptPreview({ ...preview, candidates: preview.candidates.map(candidate => withCandidateHistory(candidate, c.getState().history, r.key, preview.method === 'selection_material' && (r.kind === 'molecule' || preview.params?.span !== undefined) ? 0 : undefined)) })
-      : c.acceptPreview({ ...preview, candidates: preview.candidates.map(candidate => withCandidateHistory(candidate, c.getState().history, r.key, preview.method === 'selection_material' && (r.kind === 'molecule' || preview.params?.span !== undefined) ? 0 : undefined)) });
+      ? c.acceptPreview({ ...preview, candidates: preview.candidates.map(impact) })
+      : c.acceptPreview({ ...preview, candidates: preview.candidates.map(impact) });
     // A newly accepted preview supersedes the previous calculation outcome even
     // when it does not change the project revision.
     r.replayResult = null; r.replayBaseState = null;
@@ -299,6 +301,8 @@ export function createDocumentCommandExecutors({ record: r, command, workspace, 
         sequence: { id }, nativeData: selectedData(id),
         span: command.span, strand: command.strand, content: command.content, annotationIds: command.annotationIds, documentKey: r.key
       }),
+      verificationFiles: s.project.strategy.files.filter(file => file.sequence_id === id)
+        .map(file => ({ fileName: file.file_name, attachmentId: file.attachmentId })),
       superseded: superseded.has(id), selections: selections(), mode: s.draft ? 'draft' : 'committed', coordinateConvention: '0-based half-open', coordinateSystem
     });
     if (command.all && (command.sequenceId !== undefined || command.sequenceIds !== undefined)) throw businessError('INSPECT_SEQUENCE_IDS_INVALID', {}, { path: 'all' });
@@ -523,7 +527,8 @@ export function createDocumentCommandExecutors({ record: r, command, workspace, 
     const p = c.getState().preview;
     if (p?.method === 'replay_project') throw businessError('REPLAY_EXPORT_SEPARATE_FILE');
     if (!p || p.status === 'stale' || (command.baseState && JSON.stringify(command.baseState) !== JSON.stringify(c.getState().baseState))) throw businessError('WORKBENCH_COMMANDS_STALE_CANDIDATES');
-    if (c.getCandidate({ candidateId: command.candidateId, baseState: command.baseState }).canCommit === false) throw businessError('MATERIAL_RECORD_REQUIRED');
+    const candidate = c.getCandidate({ candidateId: command.candidateId, baseState: command.baseState });
+    if (candidate.canCommit === false) throw businessError('MATERIAL_RECORD_REQUIRED');
     if (r.kind === 'molecule' && s.taskDraft?.previewId === p.previewId) {
       const destination = createCollabController({ envelope: createProjectEnvelope(c.exportProject()) });
       const retained = c.captureRecovery({ includePreview: true }).recovery.preview;
@@ -536,20 +541,18 @@ export function createDocumentCommandExecutors({ record: r, command, workspace, 
       dispatch({ type: 'discardTaskDraft' });
       return { newDocumentEnvelope: destination.exportProject(), outputIds, candidateId: command.candidateId, kind: 'operation-task' as const };
     }
-    if (p.method === 'selection_material' && (r.kind === 'molecule' || p.params?.span !== undefined)) {
-      const selected = c.getCandidate({ candidateId: command.candidateId, baseState: command.baseState });
-      if (selected.kind !== 'project' || selected.outputId == null) throw businessError('INVALID_CANDIDATE_KIND');
-      const envelope = createMoleculeEnvelope({ ...c.exportProject(), project: selected.project, history: createTimeline(selected.project, { timestamp: Date.now() }) }, selected.outputId);
+    if (candidate.destination === 'new-molecule') {
+      if (candidate.kind !== 'project' || candidate.outputId == null) throw businessError('INVALID_CANDIDATE_KIND');
+      const envelope = createMoleculeEnvelope({ ...c.exportProject(), project: candidate.project, history: createTimeline(candidate.project, { timestamp: Date.now() }) }, candidate.outputId);
       clearReplayPreview();
-      return { newDocumentEnvelope: envelope, outputIds: [selected.outputId], candidateId: selected.candidateId, kind: 'selection-material' as const };
+      return { newDocumentEnvelope: envelope, outputIds: [candidate.outputId], candidateId: candidate.candidateId, kind: 'selection-material' as const };
     }
     // History consent is data for an Agent: the page's confirm dialog is only for humans.
-    const consent = actor === 'human' ? {} : agentHistoryConsent(command);
+    const consent = actor === 'human' ? {} : agentHistoryConsent(command, historyImpact(s.history, candidate));
     const commit = (dispatchCommand: Parameters<Controller['commitCandidate']>[0]) => c.commitCandidate({ ...dispatchCommand, confirmAffectedSteps: command.confirmAffectedSteps, allowTruncate: command.allowTruncate, allowTrim: command.allowTrim, ...consent });
-    const candidate = c.getCandidate({ candidateId: command.candidateId, baseState: command.baseState });
     const { state, outputIds } = await commit({ candidateId: command.candidateId, actor, baseState: command.baseState });
     const omitted = outputIds.length ? [omittedContent('sequences', outputIds.map(id => selectedSequenceData(c, id)), { operation: 'inspectSequence', params: { documentKey: r.key, sequenceIds: outputIds, content: 'full' } })] : [];
-    return { baseState: state.baseState, outputIds, candidateId: candidate.candidateId, kind: candidate.kind, label: candidate.label ?? null,
+    return { documentKey: r.key, baseState: state.baseState, outputIds, candidateId: candidate.candidateId, kind: candidate.kind, label: candidate.label ?? null,
       warnings: candidate.warnings ?? [], historyImpact: candidate.historyImpact, ...(candidate.deletionImpact ? { deletionImpact: candidate.deletionImpact } : {}),
       ...(omitted.length ? { omitted } : {}) };
   };
@@ -752,7 +755,7 @@ export function createDocumentCommandExecutors({ record: r, command, workspace, 
     previewRecompute: handlePreviewRecompute,
     previewSelectionMaterial: async (command: CommandFor<'previewSelectionMaterial'>) => {
       if (s.draft) throw businessError('WORKBENCH_COMMANDS_RESOLVE_DRAFT_BEFORE_PREVIEW');
-      const candidate = await prepareSelectionMaterial(s.project, command, httpRequest, actor);
+      const candidate = await prepareSelectionMaterial(s.project, command, httpRequest, r.kind === 'molecule' ? 'molecule' : 'project');
       acceptPreview({ baseState: command.baseState || s.baseState, method: 'selection_material', params: command.span ? { span: command.span } : {}, candidates: [{ ...candidate, candidateId: crypto.randomUUID() }] });
       return c.getState().preview;
     },

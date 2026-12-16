@@ -16,8 +16,8 @@ export default function SequenceCommandShortcuts({ definitions, owner, onError }
       Promise.resolve(result).catch(onError);
     } catch (cause) { onError(cause); }
   }, (event: KeyboardEvent) => {
-    const editor = owner.current?.closest('.workbench-workspace')?.querySelector('.main-sequence-editor .veEditor') || owner.current?.closest('.veEditor');
+    const editor = owner.current?.closest('.veEditor') ?? owner.current?.closest('.cloning-workbench')?.querySelector('.main-sequence-editor .veEditor');
     return (editor?.contains(event.target instanceof Node ? event.target : null) || owner.current?.contains(event.target instanceof Node ? event.target : null)) && acceptsSequenceShortcut(event);
-  });
+  }, id => !definitions.current[id].isDisabled());
   return null;
 }

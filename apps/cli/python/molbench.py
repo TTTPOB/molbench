@@ -88,7 +88,9 @@ class _Client:
             self._lock.release()
 
     def command(self, operation, *, doc=None, **params):
-        return self._call(operation, params, self._doc if doc is None else doc)
+        if doc is None and operation != "inspectWorkspace":
+            doc = self._doc
+        return self._call(operation, params, doc)
 
     def help(self, operation, *, doc=None):
         return self._call(operation, {}, doc, help_request=True).result

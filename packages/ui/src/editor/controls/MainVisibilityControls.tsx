@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Accordion, AccordionDetails, AccordionSummary, Alert, Box, Button, Checkbox, FormControlLabel, IconButton, Popover, Slider, Stack, TextField, Tooltip, Typography } from '@mui/material';
+import { Accordion, AccordionDetails, AccordionSummary, Alert, Box, Button, Checkbox, FormControlLabel, IconButton, Popover, Stack, TextField, Tooltip, Typography } from '@mui/material';
 import Close from '@mui/icons-material/Close';
 import ExpandMore from '@mui/icons-material/ExpandMore';
 import SettingsOutlined from '@mui/icons-material/SettingsOutlined';
@@ -9,10 +9,13 @@ import type { RowDisplay } from '@molbench/core/editor/types';
 import { useWorkbenchView } from '../../components/WorkbenchViewContext';
 import { useSequenceAnalysis } from '../SequenceAnalysisContext';
 import type { MapDisplay } from '../maps/oveDrawingAdapter';
-import { MAIN_CHAR_WIDTH } from '../row/mainRowMetrics';
+import { CharacterSpacing, LabelIntensity, LabelSize } from './DisplayFields';
 import { annotationPropertyId } from '../properties/annotationPropertyData';
 import AnalysisDisplayControls from './AnalysisDisplayControls';
 import AnnotationVisibilityChoices from './AnnotationVisibilityChoices';
+
+const settingsTriggerSx = { width: 34, height: 34, borderRadius: 1, color: 'text.secondary',
+  '&[aria-expanded="true"]': { color: 'primary.main', bgcolor: 'action.selected' } } as const;
 
 /** The shared frame and document port own settings and facts; only popup state lives here. */
 export default function MainVisibilityControls({ readOnly }: { readOnly: boolean }) {
@@ -27,7 +30,7 @@ export default function MainVisibilityControls({ readOnly }: { readOnly: boolean
     if (previous?.isConnected) previous.focus({ preventScroll: true });
   }, [anchor]);
   const label = t('editorControls:displaySettings');
-  if (frame.phase !== 'ready' || !owner) return <Tooltip title={label}><span><IconButton disabled aria-label={label}><SettingsOutlined /></IconButton></span></Tooltip>;
+  if (frame.phase !== 'ready' || !owner) return <Tooltip title={label} placement="right"><span><IconButton disabled aria-label={label} sx={settingsTriggerSx}><SettingsOutlined /></IconButton></span></Tooltip>;
   const { rowDisplay, analysis } = frame;
   const display: MapDisplay = frame.display;
   const context = { length: analysis.content.sequence.length, circular: analysis.content.circular };
@@ -42,7 +45,7 @@ export default function MainVisibilityControls({ readOnly }: { readOnly: boolean
     }, 'user');
   };
   const persistentChoices = (entries: readonly Annotation[], name: string) => <AnnotationVisibilityChoices entries={entries} context={context}
-    hiddenIds={entries.filter(annotation => annotation.molbench_hidden === true).map(annotationPropertyId)} disabled={readOnly || busy}
+    hiddenIds={entries.filter(annotation => annotation.molbench_hidden === true).map(annotationPropertyId)} disabled={readOnly || busy || !view.setAnnotationsHidden}
     label={t('editorControls:hideIndividually', { kind: name })} onChange={hidden => {
       const changes = entries.filter(annotation => hidden.includes(annotationPropertyId(annotation)) !== (annotation.molbench_hidden === true));
       if (!changes.length) return;
@@ -51,7 +54,7 @@ export default function MainVisibilityControls({ readOnly }: { readOnly: boolean
         try {
           for (const next of [true, false]) {
             const ids = changes.filter(annotation => hidden.includes(annotationPropertyId(annotation)) === next).flatMap(annotation => annotation.id == null ? [] : [annotation.id]);
-            if (ids.length) await view.setAnnotationsHidden(ids, next);
+            if (ids.length) await view.setAnnotationsHidden?.(ids, next);
           }
         } catch (cause) { setError(errorDisplayMessage(cause)); }
         finally { setBusy(false); }
@@ -67,7 +70,7 @@ export default function MainVisibilityControls({ readOnly }: { readOnly: boolean
   const changeLabels = (patch: NonNullable<RowDisplay['annotationLabelVisibility']>) => owner.write('display', { annotationLabelVisibility: { ...labels, ...patch } }, 'user');
   return <>
     <Tooltip title={label} placement="right"><IconButton aria-label={label} aria-haspopup="dialog" aria-expanded={!!anchor} onPointerDownCapture={captureFocus}
-      onMouseDown={event => event.preventDefault()} sx={{ width: 36, height: 36, borderRadius: 1 }}
+      onMouseDown={event => event.preventDefault()} sx={settingsTriggerSx}
       onClick={event => { if (event.detail === 0 || !origin.current) captureFocus(); setAnchor(event.currentTarget); }}><SettingsOutlined /></IconButton></Tooltip>
     <Popover open={!!anchor} anchorEl={anchor} onClose={() => setAnchor(null)} disableRestoreFocus anchorOrigin={{ vertical: 'top', horizontal: 'right' }} transformOrigin={{ vertical: 'top', horizontal: 'left' }}>
       <Box role="dialog" aria-label={label} sx={{ p: 1, width: 430, maxWidth: 'calc(100vw - 32px)', maxHeight: '75vh', overflow: 'auto' }}>
@@ -90,23 +93,15 @@ export default function MainVisibilityControls({ readOnly }: { readOnly: boolean
           {persistentChoices(analysis.content.parts, t('editorControls:part'))}
         </Stack>)}
         {section(t('ove:sequence'), <Stack spacing={1}>
-          <Typography variant="body2" id="main-sequence-spacing-label">{t('ove:spacingInSequenceMap')}</Typography>
-          <Slider data-testid="main-sequence-spacing" aria-labelledby="main-sequence-spacing-label" min={8} max={16} step={.5} value={typeof display.charWidth === 'number' ? display.charWidth : MAIN_CHAR_WIDTH}
-            onChange={(_, value) => { if (typeof value === 'number') owner.write('display', { charWidth: value }, 'user'); }} valueLabelDisplay="auto" />
+          <CharacterSpacing value={typeof display.charWidth === 'number' ? display.charWidth : undefined} onChange={charWidth => owner.write('display', { charWidth }, 'user')} />
         </Stack>)}
         {section(t('ove:labels'), <Stack spacing={1}>
           <Stack direction="row"><Button onClick={() => changeLabels({ features: true, parts: true, primers: true, cutsites: true })}>{t('ove:showAll')}</Button>
             <Button onClick={() => changeLabels({ features: false, parts: false, primers: false, cutsites: false })}>{t('ove:hideAll')}</Button></Stack>
           {labelKeys.map(key => <FormControlLabel key={key} label={t('ove:' + (key === 'cutsites' ? 'cutSites' : key))}
             control={<Checkbox checked={labels?.[key] !== false} onChange={(_, visible) => changeLabels({ [key]: visible })} />} />)}
-          <TextField select size="small" label={t('ove:labelLineIntensity')} value={display.labelLineIntensity ?? ''} SelectProps={{ native: true }}
-            onChange={event => owner.write('display', { labelLineIntensity: Number(event.target.value) }, 'user')}>
-            <option value="" disabled>{t('editorControls:automatic')}</option><option value={.1}>{t('editorControls:low')}</option><option value={.4}>{t('editorControls:medium')}</option><option value={.9}>{t('editorControls:high')}</option>
-          </TextField>
-          <TextField select size="small" label={t('ove:circularLabelSize')} value={display.labelSize ?? ''} SelectProps={{ native: true }}
-            onChange={event => owner.write('display', { labelSize: Number(event.target.value) }, 'user')}>
-            <option value="" disabled>{t('editorControls:automatic')}</option>{[3, 4, 6, 8, 10, 12, 16].map((value, index) => <option key={value} value={value}>{[33, 50, 75, 100, 125, 150, 200][index]}%</option>)}
-          </TextField>
+          <LabelIntensity value={display.labelLineIntensity} onChange={labelLineIntensity => owner.write('display', { labelLineIntensity }, 'user')} />
+          <LabelSize value={display.labelSize} onChange={labelSize => owner.write('display', { labelSize }, 'user')} />
         </Stack>)}
       </Box>
     </Popover>

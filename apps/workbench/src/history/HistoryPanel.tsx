@@ -44,19 +44,19 @@ const errorText = errorDisplayMessage;
 
 // Descriptors are projected by historyDisplayRows; supplied string titles stay saved user data.
 const entryLabel = (entry: HistoryRow, position: number) => entry.label ?? historyEntryTitle(entry) ?? t('collab:history.step', { v1: position + 1 });
-const StepIcon = ({ entry, position }: { entry: HistoryRow; position: number }) => <OperationTypeIcon type={historyOperationType(entry, position === 0)} />;
 
 export function HistoryNavigation({ history, disabled = false, onJump }: NavigationProps) {
   useTranslation('collab');
   const reasonId = useId();
+  const enabled = (id: string) => !disabled && (id === 'undo' ? history.canUndo : history.canRedo);
   useCommandShortcuts(historyShortcuts, id => {
-    if (disabled || !(id === 'undo' ? history.canUndo : history.canRedo)) return;
+    if (!enabled(id)) return;
     onJump(Number(history.cursor) + (id === 'undo' ? -1 : 1));
-  }, acceptsSequenceShortcut);
+  }, acceptsSequenceShortcut, enabled);
   const showReason = history?.requiresDraftResolution && !history.canRedo;
   return <Stack direction="row" spacing={0.5} alignItems="center">
-    <Tooltip title={t('collab:workbenchShell.undo')}><span><IconButton size="small" aria-label={t('collab:workbenchShell.undo')} disabled={disabled || !history?.canUndo} aria-describedby={showReason ? reasonId : undefined} onClick={() => onJump(Number(history.cursor) - 1)}><Undo fontSize="small" /></IconButton></span></Tooltip>
-    <Tooltip title={showReason ? t('collab:historyTimeline.resolveDraft') : t('collab:workbenchShell.redo')}><span><IconButton size="small" aria-label={t('collab:workbenchShell.redo')} disabled={disabled || !history?.canRedo} aria-describedby={showReason ? reasonId : undefined} onClick={() => onJump(Number(history.cursor) + 1)}><Redo fontSize="small" /></IconButton></span></Tooltip>
+    <Tooltip title={t('collab:workbenchShell.undo')}><span><IconButton size="small" data-shortcut="undo" aria-label={t('collab:workbenchShell.undo')} disabled={disabled || !history?.canUndo} aria-describedby={showReason ? reasonId : undefined} onClick={() => onJump(Number(history.cursor) - 1)}><Undo fontSize="small" /></IconButton></span></Tooltip>
+    <Tooltip title={showReason ? t('collab:historyTimeline.resolveDraft') : t('collab:workbenchShell.redo')}><span><IconButton size="small" data-shortcut="redo" aria-label={t('collab:workbenchShell.redo')} disabled={disabled || !history?.canRedo} aria-describedby={showReason ? reasonId : undefined} onClick={() => onJump(Number(history.cursor) + 1)}><Redo fontSize="small" /></IconButton></span></Tooltip>
     {showReason && <span id={reasonId} hidden>{t('collab:historyTimeline.resolveDraft')}</span>}
   </Stack>;
 }
@@ -113,34 +113,38 @@ export default function HistoryPanel(props: PanelProps) {
     stepRefs.current[Math.max(0, Math.min(list.length - 1, next))]?.focus();
   };
 
-  const inspectionHints = <>{list.length > 0 && <span data-testid="history-earliest">{t('collab:history.earliest', { v1: entryLabel(list[0], 0) })}</span>}
+  const single = list.length === 1 && !!current;
+  const showEarliest = list.length > 1 && cursorIndex !== 0;
+  const inspectionHints = <>{showEarliest && <span data-testid="history-earliest">{t('collab:history.earliest', { v1: entryLabel(list[0], 0) })}</span>}
     {trimmedCount > 0 && <span data-testid="history-trimmed">{t('collab:history.trimmed', { v1: trimmedCount })}</span>}</>;
-  return <ToolPanel compact={compact} title={t('collab:history.title')} onClose={onClose} data-testid="history-panel" aria-label={t('collab:history.title')} actions={selected && <>{requiresDraftResolution && <Typography variant="caption" color="text.secondary">{t('collab:historyTimeline.resolveDraft')}</Typography>}<Button variant={draft && showDraftControls ? "text" : "contained"} data-testid="history-restore" disabled={disabled || pending || selectedIndex === cursorIndex || !onJump} onClick={onJump ? () => restore(selected, onJump) : undefined}>{t('collab:historyTimeline.restore')}</Button></>}>
-    <Stack direction="row" gap={1.5} flexWrap="wrap" color="text.secondary">
-      <span>{t('collab:history.stateCount', { v1: list.length })}</span>
+  return <ToolPanel compact={compact} title={t('collab:history.title')} onClose={onClose} data-testid="history-panel" aria-label={t('collab:history.title')} actions={selected && selectedIndex !== cursorIndex && <>{requiresDraftResolution && <Typography variant="caption" color="text.secondary">{t('collab:historyTimeline.resolveDraft')}</Typography>}<Button variant={draft && showDraftControls ? "text" : "contained"} data-testid="history-restore" disabled={disabled || pending || !onJump} onClick={onJump ? () => restore(selected, onJump) : undefined}>{t('collab:historyTimeline.restore')}</Button></>}>
+    {!single && list.length > 0 && <Stack direction="row" gap={1.5} flexWrap="wrap" color="text.secondary">
+      {list.length > 1 && <span>{t('collab:history.stateCount', { v1: list.length })}</span>}
       <span data-testid="history-current" title={current && entryLabel(current, cursorIndex)}>{t('collab:history.current', { v1: current ? entryLabel(current, cursorIndex) : t('collab:history.noPosition') })}</span>
-      {compact && list.length > 0 && inspectionHints}
-    </Stack>
+      {compact && inspectionHints}
+    </Stack>}
     {list.length === 0 ? <Typography variant="body2" color="text.secondary" data-testid="history-empty">{t('collab:history.empty')}</Typography> : <>
-      <Box component="ol" ref={stripRef} sx={{ display: 'flex', alignItems: 'center', gap: 0.5, listStyle: 'none', p: 0.5, m: 0, overflowX: 'auto', overflowY: 'hidden' }} aria-label={t('collab:historyTimeline.steps')} data-testid="history-timeline">
+      <Box component="ol" ref={stripRef} sx={{ display: 'flex', alignItems: 'center', gap: 0.5, overflowWrap: 'anywhere', listStyle: 'none', p: 0.5, m: 0, overflowX: 'auto', overflowY: 'hidden' }} aria-label={t('collab:historyTimeline.steps')} data-testid="history-timeline">
         {list.map((entry, position) => {
           const isCurrent = position === cursorIndex;
           const expanded = entry.id === selectedId;
           const label = entryLabel(entry, position);
-          const summary = [label, positionLabel(position), entry.actor, entry.targetName, formatTime(entry.at), entry.isDraft && t('collab:history.draftSnapshot'), entry.id, entry.operation?.kind, entry.operation?.method, entry.operation?.candidateId, entry.targetId].filter(Boolean).join(' · ');
-          return <Box component="li" key={entry.id} sx={{ flex: 'none', ml: position > 0 && entry.groupId !== list[position - 1].groupId ? 0.75 : 0 }} data-future={position > cursorIndex} data-group-start={position > 0 && entry.groupId !== list[position - 1].groupId}>
+          const operationType = historyOperationType(entry, position === 0);
+          const summary = [label, positionLabel(position), entry.isDraft && t('collab:history.draftSnapshot')].filter(Boolean).join(' · ');
+          return <Box component="li" key={entry.id} sx={{ flex: 'none', maxWidth: single ? '100%' : undefined, ml: position > 0 && entry.groupId !== list[position - 1].groupId ? 0.75 : 0 }} data-future={position > cursorIndex} data-group-start={position > 0 && entry.groupId !== list[position - 1].groupId}>
             <Tooltip title={summary} placement="top" arrow>
-              <Button type="button" variant="text" sx={{ display: 'flex', flexDirection: 'column', p: 0.5, minWidth: 0, borderStyle: position > cursorIndex ? 'dashed' : 'solid', color: isCurrent || expanded ? 'primary.main' : 'text.secondary', bgcolor: isCurrent || expanded ? 'action.selected' : 'background.paper' }} ref={element => { stepRefs.current[position] = element; }}
+              <Button type="button" variant="text" sx={{ display: 'flex', flexDirection: single ? 'row' : 'column', gap: single ? 1 : 0, p: 0.5, minWidth: 0, borderStyle: position > cursorIndex ? 'dashed' : 'solid', color: isCurrent || expanded ? 'primary.main' : 'text.secondary', bgcolor: isCurrent || expanded ? 'action.selected' : 'background.paper' }} ref={element => { stepRefs.current[position] = element; }}
                 data-testid={'history-entry-' + entry.id} aria-label={t('collab:historyTimeline.inspect', { number: position + 1, label, state: positionLabel(position) })}
+                aria-description={t('ui:operationTypes.' + operationType)}
                 aria-current={isCurrent ? 'step' : undefined} aria-expanded={expanded} aria-controls={detailsId}
                 onKeyDown={event => focusStep(event, position)} onClick={() => setSelectedId(expanded ? null : entry.id)}>
-                <StepIcon entry={entry} position={position} /><Typography component="span" variant="caption">{position + 1}</Typography>
+                <OperationTypeIcon type={operationType} decorative />{single ? <span data-testid="history-current">{label}</span> : <Typography component="span" variant="caption">{position + 1}</Typography>}
               </Button>
             </Tooltip>
           </Box>;
         })}
       </Box>
-      {!compact && <Stack direction="row" gap={1.5} justifyContent="space-between" flexWrap="wrap" color="text.secondary">{inspectionHints}</Stack>}
+      {(!compact || single) && (trimmedCount > 0 || showEarliest) && <Stack direction="row" gap={1.5} justifyContent="space-between" flexWrap="wrap" color="text.secondary">{inspectionHints}</Stack>}
     </>}
     {selected && <Box sx={{ borderTop: 1, borderColor: 'divider', pt: 1 }} id={detailsId} data-testid="history-step-details">
       <Stack direction="row" alignItems="center" gap={1}><strong>{entryLabel(selected, selectedIndex)}</strong><span className="history-position-tag">{positionLabel(selectedIndex)}</span>
@@ -148,7 +152,7 @@ export default function HistoryPanel(props: PanelProps) {
       </Stack>
       <Box component="dl" sx={{ display: 'flex', flexWrap: 'wrap', gap: 1.5, my: 1, '& > div': { display: 'flex', gap: 0.75 }, '& dt': { color: 'text.secondary' }, '& dd': { m: 0, overflowWrap: 'anywhere' } }}>
         <div><dt>{t('collab:historyTimeline.step')}</dt><dd>{selectedIndex + 1} / {list.length}</dd></div>
-        {selected.actor && <div><dt>{t('collab:historyTimeline.actor')}</dt><dd>{selected.actor}</dd></div>}
+        {selected.actor && <div><dt>{t('collab:historyTimeline.actor')}</dt><dd>{selected.actor === 'human' ? t('collab:historyTimeline.humanActor') : selected.actor === 'agent' ? t('collab:documentMenu.agentActor') : selected.actor}</dd></div>}
         {(selected.targetName || selected.targetId != null) && <div><dt>{t('collab:historyTimeline.material')}</dt><dd>{selected.targetName || '#' + selected.targetId}</dd></div>}
         {selected.at && <div><dt>{t('collab:historyTimeline.time')}</dt><dd>{formatTime(selected.at)}</dd></div>}
         {selected.groupLabel && <div><dt>{t('collab:historyTimeline.group')}</dt><dd>{selected.groupLabel}</dd></div>}

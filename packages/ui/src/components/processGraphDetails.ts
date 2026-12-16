@@ -47,15 +47,18 @@ type OperationParam =
   | { id: 'minimalAnnealing' | 'minimalHomology'; value: number }
   | { id: 'assemblyOrder'; value: Pick<CloningSchematicModel['inputs'][number], 'name' | 'reverseComplemented'>[] };
 
+export function recordedLength(source: Partial<Pick<Source, 'minimal_annealing' | 'minimal_homology'>>, recipe: DetailsOptions['recipe'], field: 'minimal_annealing' | 'minimal_homology') {
+  return toCount(source[field] ?? recipe?.params?.[field]);
+}
+
 function operationParams({ source, recipe, fragments }: Pick<DetailsOptions, 'source' | 'recipe'> & { fragments: readonly Pick<CloningSchematicModel['inputs'][number], 'name' | 'reverseComplemented'>[] }) {
   const params: OperationParam[] = [];
-  const recipeParams = recipe?.params || {};
   const enzymes = [...new Set([...source.restriction_enzymes,
     ...cutEnzymes(source)])];
   if (enzymes.length) params.push({ id: 'enzymes', value: enzymes.join(', ') });
-  const annealing = toCount(source?.minimal_annealing ?? recipeParams.minimal_annealing);
+  const annealing = recordedLength(source, recipe, 'minimal_annealing');
   if (annealing !== null) params.push({ id: 'minimalAnnealing', value: annealing });
-  const homology = toCount(source?.minimal_homology ?? recipeParams.minimal_homology);
+  const homology = recordedLength(source, recipe, 'minimal_homology');
   if (homology !== null) params.push({ id: 'minimalHomology', value: homology });
   if (source?.reaction_type) params.push({ id: 'reactionType', value: String(source.reaction_type) });
   const recombinases = source.recombinases

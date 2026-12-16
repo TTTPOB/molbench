@@ -13,9 +13,9 @@ import { CliError, EXIT, commandFailure } from './errors.ts';
 import type { ExecuteOptions } from './execute.ts';
 
 export type ConnectionInteraction = { isTTY?: boolean; prompt?: (question: string) => Promise<string> };
-export const setupHelp = () => [
-  'Usage',
-  '  molbench setup [--bridge URL] [--new [--label LABEL] | --session ID_OR_LINK | --keep] [--yes]',
+const setupUsage = 'molbench setup [--bridge URL] [--new [--label LABEL] | --session ID_OR_LINK | --keep] [--yes]';
+export const setupHelp = (compact = false) => compact ? setupUsage : [
+  'Usage', '  ' + setupUsage,
   '',
   'Choose the workspace this account\'s CLI uses by default and save it to',
   '$XDG_CONFIG_HOME/molbench/config.toml (default ~/.config/molbench/config.toml).',
@@ -35,11 +35,17 @@ export const setupHelp = () => [
   t('collab:cliSkill.entry'),
 ].join('\n');
 export const setupSkillHelp = () => t('collab:cliSkill.help');
-export const sessionHelp = () => [
-  'Usage',
-  '  molbench session show [--bridge URL]',
-  '  molbench session show-id',
-  '  molbench session delete [ID] [--bridge URL] [--yes]',
+export const sessionUsage: Record<string, string> = {
+  show: 'molbench session show [--bridge URL]',
+  'show-id': 'molbench session show-id',
+  delete: 'molbench session delete [ID] [--bridge URL] [--yes]',
+};
+export const sessionHelp = (compact = false, action?: string) => {
+  if (compact) return action ? sessionUsage[action] : Object.values(sessionUsage).join('\n');
+  return sessionReference;
+};
+const sessionReference = [
+  'Usage', ...Object.values(sessionUsage).map(line => '  ' + line),
   '',
   'show prints the workspace this CLI uses (--session, MOLBENCH_SESSION, then the',
   'saved workspace) with its browser link; its name and document count are added',

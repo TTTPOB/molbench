@@ -1,3 +1,4 @@
+import { operationChoices } from '../components/OperationTypeIcon';
 import { useContext, useEffect, useRef, useState } from 'react';
 import type { DeepLinkView } from '@molbench/protocol/deepLinks';
 import SequenceAnalysisContext from './SequenceAnalysisContext';
@@ -26,7 +27,7 @@ export function EditorCopyMenuItem({ copyVariant = 'copy', ...props }: MenuItemP
 }
 
 export interface SelectionAction {
-  readonly id: 'forwardPrimer' | 'reversePrimer' | 'annotation' | 'copy' | 'newMaterial';
+  readonly id: 'forwardPrimer' | 'reversePrimer' | 'annotation' | 'copy' | 'pinReference' | 'newMaterial';
   readonly label: string;
   readonly enabled: boolean;
   readonly invoke: () => void;
@@ -39,15 +40,6 @@ export interface SelectionOperationAction {
   readonly enabled: boolean;
   readonly invoke: () => void;
 }
-
-const selectionOperations = [
-  { method: 'pcr', label: 'pcr', icon: 'pcr' },
-  { method: 'restriction_ligation', label: 'restrictionLigation', icon: 'ligation' },
-  { method: 'restriction', label: 'restriction', icon: 'restriction' },
-  { method: 'gibson', label: 'gibson', icon: 'gibson' },
-  { method: 'overlap_pcr', label: 'overlapPcr', icon: 'overlapPcr' },
-  { method: 'golden_gate', label: 'goldenGate', icon: 'goldenGate' },
-] as const;
 
 export interface EditorAnnotationTarget {
   readonly ref: { readonly sequenceId: Identifier; readonly collection: string; readonly id: Identifier };
@@ -271,7 +263,7 @@ export function useEditorContextMenu(getSource: () => EditorContextSource, actio
         && sequenceAnalysis.source.molecule.sequence === source.molecule.sequence ? sequenceAnalysis.analysis : undefined;
       const selection = structuredClone(source.selection);
       const plans = selectionOperationPlans({ ...source, selection, sequenceId: source.sequenceId, analysis });
-      return selectionOperations.flatMap(operation => {
+      return operationChoices.flatMap(operation => {
         const plan = plans.find(plan => plan.method === operation.method);
         if (!plan) return [];
         const preparationLabel = (choice: SelectionPreparation) => {
@@ -297,12 +289,14 @@ export function useEditorContextMenu(getSource: () => EditorContextSource, actio
     },
     get selectionActions(): SelectionAction[] {
       const source = snapshot(), span = selectedSpan(source), canEdit = editable(source);
+      const pin = contextActions.pinReference;
       const primer = !!span && canEdit && !source.molecule.isProtein && !!source.actions.recordPrimerEdit;
       return [
         { id: 'forwardPrimer', label: t('ui:selectionToolbar.forwardPrimer'), enabled: primer, invoke: () => createPrimer(source, 1) },
         { id: 'reversePrimer', label: t('ui:selectionToolbar.reversePrimer'), enabled: primer, invoke: () => createPrimer(source, -1) },
         { id: 'annotation', label: t('ui:featureEditor.titleNew'), enabled: !!span && canEdit, invoke: () => createFeature(source) },
         { id: 'copy', label: t('ove:copy'), enabled: !!span, invoke: () => { copyFrom(source, 1); close(); } },
+        ...(!source.molecule.isProtein && pin ? [{ id: 'pinReference' as const, label: t('collab:sequenceTools.pin'), enabled: !!span, invoke: pin }] : []),
         { id: 'newMaterial', label: t('ove:newMaterialFromSelection'), enabled: !!span && !source.molecule.isProtein && typeof source.sequenceId === 'number', invoke: () => { void newMaterial(source); } },
       ];
     },

@@ -1,12 +1,22 @@
-/* Step details dialog: one recorded step laid out as a protocol sheet. The
-   schematic is the visual centre; the summary, the numbered role rows, the named
-   actions and the deletion zone stay quiet underneath it. Every label is at least
-   13px and body text 14px, matching the workbench reading floor. */
+/* A protocol sheet: diagram first, followed by compact facts and primer records. */
+.cloning-node-dialog-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 12px;
+  line-height: 1.25;
+}
+
+.cloning-node-dialog-name {
+  font-size: 18px;
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
 
 .cloning-node-dialog {
   display: flex;
   flex-direction: column;
-  gap: 20px;
+  gap: 8px;
   min-width: 0;
   color: var(--workbench-ink, #1F2933);
   font-size: 14px;
@@ -18,20 +28,13 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 8px 16px;
-  padding-bottom: 16px;
-  border-bottom: 1px solid var(--workbench-border, #D8DEE5);
 }
 
 .cloning-node-dialog-method {
-  flex: none;
-  padding: 1px 8px;
-  border: 1px solid var(--workbench-accent, #1769AA);
-  border-radius: 2px;
-  color: var(--workbench-accent, #1769AA);
+  color: var(--workbench-muted, #64748B);
   font-size: 13px;
   font-weight: 600;
   line-height: 18px;
-  letter-spacing: 0.02em;
 }
 
 .cloning-node-dialog-statuses {
@@ -88,38 +91,49 @@
 }
 
 .cloning-node-dialog-summary {
-  display: flex;
-  align-items: stretch;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 6px 24px;
+  padding-block: 8px;
+  border-block: 1px solid var(--workbench-border, #D8DEE5);
+}
+
+.cloning-node-dialog-fact-rows {
+  display: grid;
+  grid-template-columns: fit-content(35%) minmax(0, 1fr);
+  align-content: start;
+  gap: 6px 20px;
   min-width: 0;
 }
 
 .cloning-node-dialog-summary-column {
-  flex: 1 1 0;
-  min-width: 0;
-  padding: 10px 14px;
-  background: var(--workbench-chrome, #F3F5F7);
-  border-radius: 3px;
-}
-
-.cloning-node-dialog-summary-params {
-  flex-grow: 1.25;
-}
-
-.cloning-node-dialog-summary-arrow {
-  flex: none;
-  align-self: center;
-  padding: 0 12px;
-  color: var(--workbench-muted, #64748B);
-  font-size: 16px;
-  line-height: 20px;
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: baseline;
+  row-gap: 2px;
 }
 
 .cloning-node-dialog-summary-label {
-  margin-bottom: 6px;
-  color: var(--workbench-muted, #64748B);
   font-size: 13px;
-  font-weight: 600;
+  font-weight: 650;
   line-height: 18px;
+}
+
+.cloning-node-dialog-summary > .cloning-node-dialog-ends {
+  grid-column: 2;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 4px;
+  align-self: start;
+  padding-inline-start: 16px;
+  border-inline-start: 1px solid var(--workbench-border, #D8DEE5);
+  width: min(310px, 35vw);
+}
+
+.cloning-node-dialog-summary-column:not(.cloning-node-dialog-summary-params) > .cloning-node-dialog-summary-list {
+  justify-self: start;
+  max-width: 100%;
 }
 
 .cloning-node-dialog-summary-list {
@@ -131,24 +145,40 @@
   list-style: none;
 }
 
+.cloning-node-dialog-summary-product > .cloning-node-dialog-summary-list {
+  flex-direction: row;
+  flex-wrap: wrap;
+  gap: 2px 16px;
+}
+
 .cloning-node-dialog-summary-list > li {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
-  justify-content: space-between;
   gap: 2px 8px;
   min-width: 0;
 }
 
-.cloning-node-dialog-summary-list > .step-input-summary {
+.cloning-node-dialog-summary-list.step-input-table {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) max-content;
-  align-items: start;
-  gap: 0 8px;
-  margin-bottom: 6px;
+  grid-template-columns: minmax(0, max-content) max-content minmax(0, 1fr);
+  gap: 6px 12px;
 }
-.step-input-summary > .step-retained-range { grid-column: 1 / -1; }
 
+.step-input-table > .step-input-summary {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  column-gap: inherit;
+  align-items: baseline;
+}
+.step-input-summary > .cloning-node-dialog-value { justify-self: end; }
+.step-input-summary > .step-retained-range { grid-column: 3; }
+
+@media (max-width: 900px) {
+  .cloning-node-dialog-summary-list.step-input-table { grid-template-columns: minmax(0, 1fr) max-content; }
+  .step-input-summary > .step-retained-range { grid-column: 1 / -1; }
+}
 .cloning-node-dialog-summary-name {
   min-width: 0;
   overflow-wrap: anywhere;
@@ -165,7 +195,6 @@
 .cloning-node-dialog-param-value {
   max-width: 100%;
   overflow-wrap: anywhere;
-  text-align: right;
 }
 
 .cloning-node-dialog-section {
@@ -174,26 +203,26 @@
 
 .cloning-node-dialog-section-title {
   margin: 0 0 8px;
-  color: var(--workbench-muted, #64748B);
   font-size: 13px;
   font-weight: 600;
   line-height: 18px;
 }
 
 .cloning-node-dialog-inputs {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
+  gap: 12px 20px;
   margin: 0;
 }
 
 .cloning-node-dialog-input-row {
   display: grid;
-  grid-template-columns: 96px minmax(0, 1fr);
-  align-items: baseline;
-  gap: 4px 12px;
+  align-content: start;
+  gap: 4px;
+  min-width: 0;
+  border-top: 1px solid var(--workbench-border, #D8DEE5);
+  padding-top: 8px;
 }
-
 .cloning-node-dialog-role {
   color: var(--workbench-muted, #64748B);
   font-size: 13px;
@@ -203,7 +232,7 @@
 .cloning-node-dialog-materials {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 10px;
   min-width: 0;
   margin: 0;
 }
@@ -221,7 +250,7 @@
 }
 
 .cloning-node-dialog-summary-list > .step-product-ends { display: block; min-width: 0; }
-.step-product-ends pre { margin: 6px 0; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 14px; line-height: 19px; white-space: pre; overflow-x: auto; max-width: 100%; color: var(--workbench-ink, #1F2933); }
+.step-product-ends pre { margin: 0 0 4px; padding: 3px 10px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 14px; line-height: 19px; white-space: pre; overflow-x: auto; max-width: 100%; color: var(--workbench-ink, #1F2933); }
 .step-end-descriptions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 12px; }
 .step-end-descriptions > :last-child { text-align: right; }
 .step-end-descriptions, .step-end-legend { font-size: 13px; color: var(--workbench-muted, #64748B); }
@@ -229,16 +258,22 @@
 .cloning-node-dialog-summary-name .MuiButton-root { justify-content: flex-start; padding-left: 0; text-align: left; overflow-wrap: anywhere; }
 
 .cloning-node-dialog-primer {
-  display: flex;
-  flex-direction: column;
-  gap: 0;
+  display: grid;
+  grid-template-columns: minmax(0, auto) max-content;
+  justify-content: start;
+  align-items: baseline;
+  gap: 2px 8px;
   min-width: 0;
 }
 
 .cloning-node-dialog-material-name {
+  font-weight: 550;
   overflow-wrap: anywhere;
 }
 
+.cloning-node-dialog-primer > :nth-child(n + 3) {
+  grid-column: 1 / -1;
+}
 .cloning-node-dialog-sequence {
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: 13px;
@@ -247,6 +282,7 @@
 }
 
 .cloning-node-dialog-binding {
+  overflow-wrap: anywhere;
   color: var(--workbench-muted, #64748B);
   font-size: 13px;
   line-height: 18px;
@@ -257,8 +293,27 @@
 }
 
 .step-input-detail-name { display: inline-block; padding: 0; border: 0; background: none; font: inherit; text-align: left; overflow-wrap: anywhere; color: var(--workbench-accent, #1769AA); cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
-.step-input-detail-name:focus-visible, .cloning-node-dialog .cs-branch[tabindex="0"]:focus-visible { outline: 2px solid var(--workbench-accent, #1769AA); outline-offset: 3px; }
-.cloning-node-dialog .cs-branch[tabindex="0"] { cursor: pointer; }
+.step-input-detail-name:focus-visible { outline: 2px solid var(--workbench-accent, #1769AA); outline-offset: 3px; }
+
+@media (min-width: 960px) {
+  .cloning-node-dialog-inputs {
+    grid-template-columns: fit-content(13%) minmax(0, 1fr) max-content minmax(0, 1.6fr) minmax(0, 1.25fr) minmax(0, .85fr);
+    gap: 6px 16px;
+  }
+  .cloning-node-dialog-input-row,
+  .cloning-node-dialog-materials,
+  .cloning-node-dialog-primer {
+    display: grid;
+    grid-template-columns: subgrid;
+    grid-column: 1 / -1;
+    align-items: baseline;
+    column-gap: inherit;
+  }
+  .cloning-node-dialog-materials { grid-column: 2 / -1; }
+  .cloning-node-dialog-primer > .cloning-node-dialog-sequence { grid-column: 3; }
+  .cloning-node-dialog-primer > .step-binding-site { grid-column: 4; }
+  .cloning-node-dialog-primer > .step-binding-tail { grid-column: 5; }
+}
 
 /* The dialog's action slot pins this bar below the scrolling body. */
 .step-dialog-footer { display: flex; flex-direction: column; flex: 1; gap: 16px; min-width: 0; }
@@ -313,21 +368,17 @@
   margin: 0;
 }
 
+@media (max-width: 760px) {
+  .cloning-node-dialog-summary { grid-template-columns: minmax(0, 1fr); }
+  .cloning-node-dialog-summary > .cloning-node-dialog-ends {
+    grid-column: 1;
+    width: 100%;
+    padding-inline-start: 0;
+    border-inline-start: 0;
+  }
+}
+
 @media (max-width: 600px) {
-  .cloning-node-dialog-actions { flex-wrap: wrap; }
-  .cloning-node-dialog-summary {
-    flex-direction: column;
-  }
-
-  .cloning-node-dialog-summary-arrow {
-    display: none;
-  }
-
-  .cloning-node-dialog-summary-column + .cloning-node-dialog-summary-column {
-    margin-top: 10px;
-  }
-
-  .cloning-node-dialog-input-row {
-    grid-template-columns: minmax(0, 1fr);
-  }
+  .cloning-node-dialog-actions { flex-wrap: wrap; gap: 4px 12px; }
+  .cloning-node-dialog-fact-rows { grid-template-columns: minmax(0, 1fr); }
 }

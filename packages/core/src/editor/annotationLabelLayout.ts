@@ -26,8 +26,8 @@ function firstConflict<Item>(lane: LabelBucket<Item>[], left: number) {
 }
 
 /** Four local collision lanes; overflow attaches to an actual conflict, preferring same-priority buckets. */
-export function foldAnnotationLabels<Item extends LabelFootprint>(items: Item[], nudge?: { width: number; limit: number }) {
-  const lanes: LabelBucket<Item>[][] = Array.from({ length: annotationLabelLanes }, () => []);
+export function foldAnnotationLabels<Item extends LabelFootprint>(items: Item[], nudge?: { width: number; limit: number; lanes?: number }) {
+  const lanes: LabelBucket<Item>[][] = Array.from({ length: nudge?.lanes ?? annotationLabelLanes }, () => []);
   const buckets: LabelBucket<Item>[] = [];
   const ordered = [...items].sort((a, b) => (b.priority ?? 0) - (a.priority ?? 0) || a.left - b.left);
   for (const item of ordered) {

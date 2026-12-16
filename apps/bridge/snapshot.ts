@@ -70,7 +70,7 @@ export function createSnapshotReader(runtime: SessionRuntime) {
         recovery: recoveryFor(current.c), warnings: state.warnings,
         history: { cursor: state.history.cursor, limit: state.history.limit, trimmedCount: state.history.trimmedCount,
           entries: state.history.entries.map(({ id, title, system_title, actor, timestamp, hasDraft }) => ({ id, ...(title !== undefined ? { title } : system_title ? { system_title } : {}), actor, timestamp, hasDraft })) },
-        preview: state.preview ? { status: state.preview.status, baseState: state.preview.baseState,
+        preview: state.preview ? { previewId: state.preview.previewId, status: state.preview.status, baseState: state.preview.baseState,
           candidates: state.preview.candidates.map(({ candidateId, kind, label }) => ({ candidateId, kind, label })) } : null,
         binding: current.binding, taskDraft: state.taskDraft, selections: current.selections,
         dirty: session.dirty(current), hasDraft: !!state.draft, fileStatus: session.fileStatus(current), unsavedContent: current.unsavedContent,
@@ -104,7 +104,7 @@ export function createSnapshotReader(runtime: SessionRuntime) {
       }), fileStatus: record ? session.fileStatus(record) : { state: 'unwritten' },
       workspace: { openedDocuments, recoveryFailures: [...session.failedRecords.values()].map(({ record, error }) => ({
         documentKey: record.key, name: record.binding?.displayName || record.name, error })), ...(session.notice ? { notice: session.notice } : {}), pendingDocument: session.pendingOpen
-        ? { candidateId: session.pendingOpen.candidateId, kind: session.pendingOpen.kind, name: session.pendingOpen.name } : null,
+        ? { previewId: session.pendingOpen.previewId, candidateId: session.pendingOpen.candidateId, kind: session.pendingOpen.kind, name: session.pendingOpen.name } : null,
       ...(record && state ? summarize(state) : { sequences: [], primers: [] }),
       coordinateConvention: '0-based half-open unrolled Span; ordered Location; interbase Boundary', coordinateSystem: runtime.coordinateSystem } };
     return snapshot satisfies RevisionSnapshot;

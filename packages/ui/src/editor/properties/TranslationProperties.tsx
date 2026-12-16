@@ -1,3 +1,4 @@
+import CompactName from '../../components/CompactName';
 import React, { useMemo, useState } from 'react';
 import { Alert, IconButton, Stack, Tooltip } from '@mui/material';
 import DeleteOutline from '@mui/icons-material/DeleteOutline';
@@ -69,7 +70,7 @@ function Translations({ frame, readOnly }: { frame: ReadyAnalysis; readOnly: boo
     if (selection) owner.navigate(selection, { edge: 'start', sourcePaneId: null });
   };
   const columns = useMemo<PropertyTableColumn<TranslationRow>[]>(() => [
-    { id: 'name', label: t('ove:name'), copyHeader: 'Name', width: 180, value: rowName },
+    { id: 'name', label: t('ove:name'), copyHeader: 'Name', width: 180, value: rowName, render: row => <CompactName variant="inherit" name={rowName(row)} /> },
     { id: 'type', label: t('ove:type'), copyHeader: 'Type', width: 160, value: row => row.track.kind, render: row => t('ui:propertyTable.translationKinds.' + kindKeys[row.track.kind]) },
     { id: 'sizeBp', label: t('ove:size'), copyHeader: 'Size (bp)', numeric: true, width: 110, value: row => annotationPropertySize(row.track.annotation, context) },
     { id: 'sizeAa', label: t('ove:sizeAa'), copyHeader: 'Size (aa)', numeric: true, width: 110, value: row => row.aminoAcids },

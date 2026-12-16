@@ -26,8 +26,9 @@ export function renderContextMenuItem(key: string, reason: string, action: () =>
 }
 
 type Props = { runtime: WorkbenchRuntimeReference; roots: BrowserRootsState; busy: boolean;
+  onMaterialMenu: (position: Position, key: string, id: number) => void;
   run: (action: (workspace: WorkbenchWorkspaceRuntime) => Promise<unknown>) => unknown; onReveal: () => void };
-export default function useDocumentContextMenu({ runtime, roots, busy, run, onReveal }: Props) {
+export default function useDocumentContextMenu({ runtime, roots, busy, run, onMaterialMenu, onReveal }: Props) {
   useTranslation('collab');
   const [menu, setMenu] = useState<MenuTarget | null>(null);
   const [location, setLocation] = useState<Awaited<ReturnType<typeof locateLibraryFile>>>();
@@ -68,7 +69,13 @@ export default function useDocumentContextMenu({ runtime, roots, busy, run, onRe
     if (!document) throw new Error(t('collab:workbenchDocuments.closedDocument'));
     return document;
   };
+  const view = menu && runtime.workspace?.documents.find(entry => entry.key === menu.key);
+  const materialId = view?.kind === 'project-node' ? view.sequenceId : undefined;
   const documentItems = menu && [
+    view && materialId != null && renderContextMenuItem('collab:scheme.materialActions', busyReason, () => {
+      setMenu(null);
+      onMaterialMenu(menu.position, view.sessionKey, materialId);
+    }),
     item('collab:projectFiles.save', saveReason, async workspace => target(workspace).save()),
     item('collab:projectFiles.saveAs', saveReason, async workspace => target(workspace).save(true)),
     <Divider key="navigation" />,

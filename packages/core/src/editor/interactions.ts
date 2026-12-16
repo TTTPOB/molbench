@@ -56,17 +56,24 @@ export function selectionFromAnchor(anchor: number, distance: number, { length, 
     : { location: null, boundary: { position: circular && length && (anchor < 0 || anchor > length) ? (anchor % length + length) % length : clamp(anchor, length) }, activeEnd: undefined } satisfies SelectionGeometry;
 }
 
-/** All panes share collapse/extension semantics; only row stride and topology come from the renderer. */
+/** Ordered display axes share keyboard motion, not the underlying document coordinates. */
+export function axisFocusForKey(key: string, shift: boolean, { start, end, activeEnd }: {
+  start: number; end: number; activeEnd?: 'start' | 'end';
+}, { length, circular }: CoordinateContext, columns = 1) {
+  const distance: Record<string, number> = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -columns, ArrowDown: columns, Home: -length, End: length };
+  if (!Object.hasOwn(distance, key)) return null;
+  const moving = activeEnd === 'start' ? start : end;
+  const destination = key === 'Home' ? 0 : key === 'End' ? length
+    : !shift && start !== end && (key === 'ArrowLeft' || key === 'ArrowRight') ? (key === 'ArrowLeft' ? start : end)
+      : moving + distance[key];
+  return circular ? destination : clamp(destination, length);
+}
+
 export function selectionForKey(existing: SelectionGeometry | null | undefined, key: string, shift: boolean, context: CoordinateContext, columns = 1) {
-  const distance: Record<string, number> = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -columns, ArrowDown: columns, Home: -context.length, End: context.length };
-  if (!(key in distance)) return null;
   const part = existing?.location?.parts[0], span = part?.span;
   const start = span?.start ?? existing?.boundary?.position ?? part?.boundary?.position ?? 0, end = span?.end ?? start;
-  const moving = existing?.activeEnd === 'start' ? start : end;
-  const destination = key === 'Home' ? 0 : key === 'End' ? context.length
-    : !shift && span && (key === 'ArrowLeft' || key === 'ArrowRight') ? (key === 'ArrowLeft' ? start : end)
-      : moving + distance[key];
-  const focus = context.circular ? destination : clamp(destination, context.length);
+  const focus = axisFocusForKey(key, shift, { start, end, activeEnd: existing?.activeEnd }, context, columns);
+  if (focus === null) return null;
   const anchor = shift ? selectionAnchor(existing, focus, undefined, context) : focus;
   return { selection: selectionFromAnchor(anchor, focus - anchor, context), focus };
 }

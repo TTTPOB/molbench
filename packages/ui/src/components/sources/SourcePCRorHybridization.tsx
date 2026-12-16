@@ -1,5 +1,6 @@
+import { useLengthField } from './useLengthField';
 import { useTaskParameter } from './sourceParameters';
-import { sourceNumberFieldSx } from './sourceFieldStyles';
+import { sourceLengthFieldSx, sourceCountFieldSx } from './sourceFieldStyles';
 import { dnaNonEmpty } from '@molbench/utils/sequenceValidation';
 import { useTranslation } from '@molbench/i18n';
 import React from 'react';
@@ -47,7 +48,7 @@ function SourcePCRorHybridization({ source, requestStatus, previewOperation, pri
     ? next.mode === 'library' && typeof next.primerId === 'number' ? { primerId: next.primerId } : { sequence: next.sequence, name: next.name } : item));
   const oligosValid = oligos.every(oligo => oligo.mode === 'library' ? !!oligo.primerId : dnaNonEmpty.test(oligo.sequence));
 
-  const [minimalAnnealing, setMinimalAnnealing] = useTaskParameter<number | string>('minimalAnnealing', 12);
+  const [minimalAnnealing, setMinimalAnnealing, annealingHint] = useLengthField(source.id, 'minimalAnnealing', 12);
   const [allowedMismatches, setAllowedMismatches] = useTaskParameter<number | string>('allowedMismatches', 0);
   React.useEffect(() => {
     if (primerPair) { setForwardPrimerId(primerPair.forwardPrimerId); setReversePrimerId(primerPair.reversePrimerId); }
@@ -76,7 +77,6 @@ function SourcePCRorHybridization({ source, requestStatus, previewOperation, pri
     <div className="pcr_or_hybridization">
       <form onSubmit={onSubmit}>
         {(isPcr ? !forwardPrimerId || !reversePrimerId : !oligosValid) && <p role="status">{t('ui:taskDraft.completePrimers')}</p>}
-        {isPcr && source.id !== undefined && <TaskPrimerDesign source={source} />}
         {isPcr ? <PCRUnitForm
           sourceId={sourceId}
           templateId={inputSequences[0]?.id}
@@ -86,13 +86,14 @@ function SourcePCRorHybridization({ source, requestStatus, previewOperation, pri
           onChangeForward={setForwardPrimerId}
           onChangeReverse={setReversePrimerId}
         /> : oligos.map((value, index) => <OligoInput key={index} label={t(index ? 'ui:reverse_primer' : 'ui:forward_primer')} value={value} primers={primers} goToPrimerTab={() => onNavigateView?.('primers')} onChange={next => setOligo(index, next)} />)}
+        {isPcr && source.id !== undefined && <TaskPrimerDesign source={source} />}
         {!isPcr && <details><summary>{t('ui:startingMaterial.advanced')}</summary>
-          <TextField label={t('ui:minimal_annealing_length')} value={minimalAnnealing} onChange={event => setMinimalAnnealing(event.target.value)} type="number" sx={sourceNumberFieldSx} InputProps={{ endAdornment: <InputAdornment position="end">bp</InputAdornment> }} />
+          <TextField label={t('ui:minimal_annealing_length')} helperText={annealingHint} value={minimalAnnealing} onChange={event => setMinimalAnnealing(event.target.value)} type="number" sx={sourceLengthFieldSx} InputProps={{ endAdornment: <InputAdornment position="end">bp</InputAdornment> }} />
         </details>}
         {isPcr && <TextField
           label={t('ui:minimal_annealing_length')}
-          value={minimalAnnealing} onChange={event => setMinimalAnnealing(event.target.value)}
-          type="number" sx={sourceNumberFieldSx}
+          helperText={annealingHint} value={minimalAnnealing} onChange={event => setMinimalAnnealing(event.target.value)}
+          type="number" sx={sourceLengthFieldSx}
 
           InputProps={{
             endAdornment: <InputAdornment position="end">bp</InputAdornment>,
@@ -103,7 +104,7 @@ function SourcePCRorHybridization({ source, requestStatus, previewOperation, pri
             <TextField
               label={t('ui:mismatches_allowed')}
               value={allowedMismatches} onChange={event => setAllowedMismatches(event.target.value)}
-              type="number" sx={sourceNumberFieldSx}
+              type="number" sx={sourceCountFieldSx}
             />
             <FormControl fullWidth>
               <FormControlLabel

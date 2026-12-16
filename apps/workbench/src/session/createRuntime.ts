@@ -3,7 +3,8 @@ import { t } from '@molbench/i18n';
 import { isOperation, OPERATIONS, commandOutcome } from '@molbench/protocol/operations';
 import { BRIDGE_HTTP_PATHS } from '@molbench/protocol';
 import { mergeSessionState, sessionPreviewMetadata, EDIT_ACTIONS } from '@molbench/protocol/session';
-import { businessError, businessErrorData } from '@molbench/protocol/errors';
+import { resolveTaskConflict } from '../workspace/resolveTaskConflict.ts';
+import { businessErrorData } from '@molbench/protocol/errors';
 import { equal } from '@molbench/core/document/shared';
 import { sourceTaskMethod } from '@molbench/core/operations/taskMethods';
 import { createSessionMirror } from './mirror.ts';
@@ -45,6 +46,7 @@ import type { SessionEditReceipt } from '../../../bridge/snapshot.ts';
 import type { WorkspaceCommandInput } from './workspaceCommands.ts';
 import type { fileDescriptor } from '@molbench/core/operations/materialRequests';
 import type { PrimerDesignPair } from '@molbench/protocol/schema';
+import type { TabReading } from '@molbench/ui/components/MainSequenceEditor';
 import type { WorkbenchView } from '@molbench/ui/components/WorkbenchViewContext';
 import type { WorkbenchConnectionState, WorkbenchReplacements } from '../workspace/WorkbenchContext.tsx';
 import type usePrimerDisplayProjection from '../primers/usePrimerDisplayProjection.ts';
@@ -70,6 +72,9 @@ type Setter<Value> = Dispatch<SetStateAction<Value>>;
 type WorkspaceTab = Omit<SessionSnapshot['views'][number], 'viewKey' | 'documentKey' | 'name'> & {
   name?: string | null; key: string; sessionKey: string; dirty?: boolean; hasDraft?: boolean; fileStatus?: WorkbenchFileStatus; agentModified?: boolean;
   contentRevision?: OpenedDocument['contentRevision']; historyEntryId?: string; lastChange?: { timestamp: number; actor?: string };
+  uploadSource?: string;
+  sourcePath?: string | null;
+  tabReading?: TabReading;
 };
 export type WorkspaceData = {
   sessionId: string;
@@ -84,7 +89,7 @@ export type WorkspaceData = {
 type FileHandle = FileSystemFileHandle & PermissionHandle;
 type DirectoryHandle = FileSystemDirectoryHandle & PermissionHandle;
 type MaterialOrigin = Partial<ReturnType<typeof fileDescriptor>> & {
-  sourceHandle?: FileHandle | null; nativeHandle?: FileHandle | null;
+  sourceBindingId?: string; sourceHandle?: FileHandle | null; nativeHandle?: FileHandle | null;
   directory?: DirectoryHandle | null; suggestedName?: string; path?: string | null;
   recordIndex?: number; recordCount?: number; recordName?: string; fileName?: string; warning?: string;
 };
@@ -101,7 +106,7 @@ export type DocumentData = {
   projectedState?: ReturnType<Controller['getState']>; dirty?: boolean;
   replayBaseState?: OpenedDocument['replayBaseState']; agentAnalysis?: OpenedDocument['agentAnalysis'];
   replacementStrategy?: ReturnType<Controller['getState']>['project']['strategy'] | null;
-  loadedBinding?: string; lastSavedTime?: Date; pendingSaveTarget?: { handle: FileHandle; cliBindingId?: string };
+  loadedBinding?: string; lastSavedTime?: Date; pendingSaveTarget?: { handle: FileHandle; cliBindingId?: string; descriptionHistoryCandidateId?: string };
   agentSelection?: SessionBridgeEvents['selection']['selection']; agentSelectionVersion?: number;
 };
 export type WorkbenchFileStatus = Partial<OpenedDocument['fileStatus']> & {
@@ -194,6 +199,12 @@ export function createWorkbenchWorkspace(options: RuntimeOptions) {
       const name = document.kind === 'molecule' ? session.fileStatus?.fileName || document.name || null
         : document.kind === 'project' ? session.fileStatus?.fileName || s.project.name || document.name || null
         : document.name || session.selectedData(document.sequenceId)?.name;
+      // Upload origin belongs to this browser viewport, not to the saved binding.
+      const uploadedName = document.kind === 'project' && !session.binding && !session.origin.sourceHandle ? session.origin.suggestedName : undefined;
+      const uploadSource = uploadedName && uploadedName !== name ? uploadedName : undefined;
+      // Temporary folders have no durable root location. Save As replaces the binding, even for the same filename.
+      const sourcePath = session.origin.sourceHandle && (!session.binding || session.binding.owner === 'browser' && session.binding.bindingId === session.origin.sourceBindingId)
+        ? session.origin.path : undefined;
       const material = document.kind === 'project-node' && document.sequenceId != null ? session.c.materialStatus(document.sequenceId) : null;
       const dirty = material ? material.dirty || session.unsavedContent
         || runtime.current === session && session.currentSequenceId() === document.sequenceId && hasUncommittedSequenceInput()
@@ -204,8 +215,8 @@ export function createWorkbenchWorkspace(options: RuntimeOptions) {
       const { id: historyEntryId, timestamp, actor } = s.history.entries[s.history.cursor];
       const lastChange = { timestamp, actor };
       if (document.dirty === dirty && document.hasDraft === hasDraft && document.fileStatus === session.fileStatus && document.name === name && document.agentModified === agentModified
-        && document.contentRevision === contentRevision && document.historyEntryId === historyEntryId && document.lastChange?.timestamp === timestamp && document.lastChange.actor === actor) return [document];
-      const next = { ...document, dirty, hasDraft, fileStatus: session.fileStatus, name, agentModified, contentRevision, historyEntryId, lastChange };
+        && document.sourcePath === sourcePath && document.uploadSource === uploadSource && document.contentRevision === contentRevision && document.historyEntryId === historyEntryId && document.lastChange?.timestamp === timestamp && document.lastChange.actor === actor) return [document];
+      const next = { ...document, sourcePath, uploadSource, dirty, hasDraft, fileStatus: session.fileStatus, name, agentModified, contentRevision, historyEntryId, lastChange };
       const previous = documentView.find(item => item.key === document.key);
       return [previous && equal(previous, next) ? previous : next];
     });
@@ -326,8 +337,13 @@ export function createWorkbenchWorkspace(options: RuntimeOptions) {
     const pendingKeys = new Set([...w.sessions].filter(([, r]) => r.edits.pending()).map(([key]) => key));
     const previousTabs = w.documents;
     const tabs = snapshot.views.map(({ viewKey, documentKey, ...metadata }) => {
-      const tab = { ...metadata, key: viewKey, sessionKey: documentKey };
-      return pendingKeys.has(documentKey) ? previousTabs.find(previous => previous.key === viewKey) || tab : tab;
+      const previous = previousTabs.find(tab => tab.key === viewKey && tab.sessionKey === documentKey);
+      if (previous && pendingKeys.has(documentKey)) return previous;
+      const tab: WorkspaceTab = { ...metadata, key: viewKey, sessionKey: documentKey };
+      // Reading state belongs to this open tab and material, not to the mounted editor or persisted view.
+      const reading = previous?.kind === tab.kind && previous.sequenceId === tab.sequenceId ? previous.tabReading : undefined;
+      tab.tabReading = reading ?? { sequencing: new WeakMap(), properties: tab.kind === 'project' ? undefined : { features: {}, primers: {} } };
+      return tab;
     });
     for (const tab of previousTabs) if (pendingKeys.has(tab.sessionKey) && !tabs.some(next => next.key === tab.key)) tabs.push(tab);
     w.receivingState = true;
@@ -671,6 +687,7 @@ type ViewDocumentInput = Pick<DocumentData, 'kind' | 'key' | 'snapshot' | 'selec
   compositionGate: ReturnType<typeof installEdits>['compositionGate'];
   commandUiEffects: ReturnType<typeof installCommandUiEffects>;
   updateTaskDraft: ReturnType<typeof installCommands>['updateTaskDraft'];
+  discardTaskDraft: ReturnType<typeof installCommands>['discardTaskDraft'];
 };
 type ViewWorkspaceInput = Pick<WorkspaceData, 'documents' | 'activeDocument' | 'receivingState' | 'activating'> & {
   run: WorkspaceRun; refreshDocuments: () => void;
@@ -739,16 +756,23 @@ function createDocumentViewActions(record: OpenedDocument, w: ViewWorkspaceInput
       return result;
     });
   };
-  const actionOpenSource = async (sourceId: number, pair?: PrimerDesignPair | null): Promise<void> => {
+  const actionOpenSource = async (sourceId: number, pair?: PrimerDesignPair | null): Promise<boolean> => {
     if (getRuntime().kind !== 'project') throw Object.assign(new Error(t('collab:documentSessions.selectProject')), { code: 'DOCUMENT_SESSIONS_SELECT_PROJECT' });
     if (c.getState().draft) throw Object.assign(new Error(t('collab:shared.resolveDraft')), { code: 'SHARED_RESOLVE_DRAFT' });
     const source = c.getState().project.strategy.sources.find(source => source.id === sourceId);
     if (!source) throw Object.assign(new Error(t('collab:workbenchCreateRuntime.missingStep')), { code: 'WORKBENCH_CREATE_RUNTIME_MISSING_STEP' });
-    const task = c.getState().taskDraft;
-    if (task && task.targetSourceId !== sourceId) throw businessError('TASK_DRAFT_ACTIVE');
-    if (!task) await getRuntime().updateTaskDraft({ targetSourceId: sourceId, method: sourceTaskMethod(source.type), inputIds: source.input.map(ref => ref.sequence).filter(id => c.getState().project.strategy.sequences.some(sequence => sequence.id === id)), parameters: { sourceType: source.type, source } });
+    if (c.getState().taskDraft?.targetSourceId !== sourceId) {
+      const request = { targetSourceId: sourceId, method: sourceTaskMethod(source.type),
+        inputIds: source.input.map(ref => ref.sequence).filter(id => c.getState().project.strategy.sequences.some(sequence => sequence.id === id)),
+        parameters: { sourceType: source.type, source } };
+      const choice = await resolveTaskConflict(getRuntime(), request, options.requestDecision);
+      if (choice === 'cancel') return false;
+      if (choice === 'continue') { setContextView('design'); setContextRequest(value => value + 1); return true; }
+      await getRuntime().updateTaskDraft(request);
+    }
     await getRuntime().showDocument(getRuntime().key);
     setActiveSourceId(sourceId); setTaskPrimerPair(pair ? { ...pair } : null); setContextView('design'); setContextRequest(value => value + 1);
+    return true;
   };
   const actionUnsubscribe = c.subscribe(next => {
     const document = getRuntime();
@@ -853,7 +877,7 @@ function createDocumentCoreActions(record: OpenedDocument, w: CoreWorkspaceInput
   };
   const activeOnly = <Arguments extends unknown[]>(callback: (...args: Arguments) => unknown) => (...args: Arguments): void => { if (runtime.current === getRuntime()) callback(...args); };
   const actionClearReplayPreview = (): void => { getRuntime().replayResult = null; getRuntime().replayBaseState = null; activeOnly(setReplayResult)(null); activeOnly(setCandidateId)(null); w.run({ operation: 'discardPreview', documentKey: key }).catch(error); };
-  const { dispatch: guardedDispatch, run: runWithHistoryConsent } = installHistoryDecision({ r: { save: (): ReturnType<ReturnType<typeof installFiles>['save']> => getRuntime().save() }, c, w });
+  const { dispatch: guardedDispatch, run: runWithHistoryConsent } = installHistoryDecision({ r: { save: (candidateId?: string): ReturnType<ReturnType<typeof installFiles>['save']> => getRuntime().save(false, undefined, candidateId) }, c, w });
   const actionDispatch = guardedDispatch;
   const assertDescriptionCommitted = () => c.assertDescriptionCommitted();
   const actionAssertDescriptionCommitted = assertDescriptionCommitted;

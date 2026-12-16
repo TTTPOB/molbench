@@ -54,11 +54,11 @@ export const defaultSequencingDisplay: SequencingDisplaySettings = Object.freeze
 });
 export type AlignmentLabelGroup = { left: number; top: number; width: number; height: number; items: readonly AlignmentAnnotationGlyph[] };
 /** Coordinate numbers are painted at this size, centred on axisY; they must stay clear of the letter tops below. */
-export const alignmentAxisFontSize = 10;
+export const alignmentAxisFontSize = 11;
 const alignmentAxisClearance = 4;
 export type AlignmentRow = {
   hidden?: boolean; labelGroups?: readonly AlignmentLabelGroup[];
-  track: AlignmentTrack; top: number; height: number; sequenceY: number; axisY: number; reverseY: number | null; traceY: number | null;
+  track: AlignmentTrack; top: number; height: number; headerHeight: number; sequenceY: number; axisY: number; reverseY: number | null; traceHeight: number | null;
   annotations: readonly AlignmentAnnotationGlyph[]; translations: readonly AlignmentTranslationGlyph[];
 };
 /** An alignment has its own display-column geometry, not DNA RowModels or RowCameras. */
@@ -126,13 +126,13 @@ export function alignmentClipboardText(tracks: readonly AlignmentTrack[], select
 }
 
 /** Reuse measured label fitting and actual painted-rectangle packing, on a separate column axis. */
-export function layoutAlignmentRows(tracks: readonly AlignmentTrack[], metrics: Metrics, display: AlignmentDisplay = defaultAlignmentDisplay, traceHeight = 0): AlignmentRowIndex {
+export function layoutAlignmentRows(tracks: readonly AlignmentTrack[], metrics: Metrics, display: AlignmentDisplay = defaultAlignmentDisplay, defaultTraceHeight = 0, collapsedTraces?: ReadonlySet<string>, traceHeights?: ReadonlyMap<string, number>): AlignmentRowIndex {
   const labels = display.labels;
   const columnCount = tracks[0]?.map.aligned.length ?? 0, rows: AlignmentRow[] = [];
   let top = 0;
   for (const [trackIndex, track] of tracks.entries()) {
     if (trackIndex > 0 && display.hiddenTrackIds?.includes(track.id)) {
-      rows.push({ track, top, height: 28, hidden: true, sequenceY: 14, axisY: 0, reverseY: null, traceY: null, annotations: [], translations: [] });
+      rows.push({ track, top, height: 28, headerHeight: 28, hidden: true, sequenceY: 14, axisY: 0, reverseY: null, traceHeight: null, annotations: [], translations: [] });
       top += 28;
       continue;
     }
@@ -198,9 +198,11 @@ export function layoutAlignmentRows(tracks: readonly AlignmentTrack[], metrics: 
     const translations = translated.placed.map(glyph => ({ annotation: glyph.item.annotation, kind: glyph.item.kind,
       residues: glyph.residues, y: translationTop + glyph.distance }));
     const bottom = translationTop + translated.height;
-    const traceY = display.chromatogram && track.trace ? bottom + 4 : null;
-    const height = (traceY === null ? bottom : traceY + traceHeight) + 12;
-    rows.push({ track, top, height, sequenceY, axisY, reverseY, traceY, annotations, translations, labelGroups });
+    const hasTrace = display.chromatogram && track.trace;
+    const headerHeight = hasTrace ? bottom + 4 : bottom + 12;
+    const traceHeight = hasTrace && !collapsedTraces?.has(track.id) ? traceHeights?.get(track.id) ?? defaultTraceHeight : null;
+    const height = (traceHeight === null ? bottom : headerHeight + traceHeight) + 12;
+    rows.push({ track, top, height, headerHeight, sequenceY, axisY, reverseY, traceHeight, annotations, translations, labelGroups });
     top += height;
   }
   return { rows, columnCount, metrics, width: columnCount * metrics.charWidth, height: top };

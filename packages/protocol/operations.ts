@@ -147,16 +147,16 @@ export const OPERATIONS = Object.freeze({
   open: Object.freeze({ ...defaults, readOnly: true, documentFree: true, workspaceScoped: true, params: { path: { ...optional('string'), format: 'path' }, file: optional('object'), envelope: optional('object'), binding: optional('object'), name: optional('string'), unsavedContent: optional('boolean') }, help: {
     summary: 'Open a native file from the CLI host, reusing an already opened file.', group: 'files',
      params: { path: { example: './build.mbproj', description: 'Native .mbproj/.mbmol path, read by the CLI and sent with its absolute source path.' }, file: { description: 'Wire payload {name,path,contentBase64,diskState:{mtimeMs,size}}; the CLI reads the file and its disk state from --path.' } },
-    examples: ['molbench open --path ./build.mbproj'], result: 'opened documentKey and filename; existing unsaved work is retained on repeated open.',
+    examples: ['molbench open --path ./build.mbproj'], result: '--json result: {documentKey, reused}. reused is true when switching to an already open document with its unsaved work intact.',
     notes: ['CLI open requires --path; HTTP callers supply file or envelope instead.', 'If the file is already open, Open switches to that document instead of opening a copy.'],
   } } as const),
-  save: Object.freeze({ ...defaults, waitsForHumanEdits: true, flushHumanEdits: 'always', timeout: 'interaction', params: { saveAs: optional('boolean'), path: { ...optional('string'), format: 'path' }, force: optional('boolean'), cliPathSave: optional('boolean') }, help: {
+  save: Object.freeze({ ...defaults, waitsForHumanEdits: true, flushHumanEdits: 'always', timeout: 'interaction', params: { saveAs: optional('boolean'), path: { ...optional('string'), format: 'path' }, force: optional('boolean'), cliPathSave: optional('boolean'), descriptionHistoryCandidateId: optional('string') }, help: {
     summary: 'Save the document to its bound file or choose a new destination.', group: 'files',
     params: { saveAs: { example: 'true', description: 'Open a save-as in the browser, where the user chooses the new location.' },
-      path: { example: './build.mbproj', description: 'Save an unbound or CLI-bound document to a native file on this CLI host.' },
+      path: { example: './build.mbproj', description: 'Save an unbound or CLI-bound document on this CLI host: .mbproj for a project, .mbmol for a standalone molecule.' },
       force: { example: 'true', description: 'Allow replacing an existing --path destination, other than a file bound to another open document.' } },
     notes: ['An in-place CLI save checks for disk changes. Pass --overwrite-changed to overwrite for this save only. An unbound document without --path needs the browser online to choose its first save location.', 'No download fallback. Pending DNA/description drafts must be resolved first. A successful save only marks the exported history entry saved; edits received meanwhile remain dirty.'],
-    examples: ['molbench save --doc project --json', 'molbench save --doc project --path ./build.mbproj'], result: 'Returns documentKey, fileName, savedBaseState, savedHistoryEntryId and the current dirty state.',
+    examples: ['molbench save --doc <documentKey> --json', 'molbench save --doc <documentKey> --path ./build.mbproj'], result: 'Returns documentKey, fileName, savedBaseState, savedHistoryEntryId and the current dirty state.',
     errors: {
       DOCUMENT_FILE_NOT_BOUND: 'Use a browser with File System Access and choose a save path there; export remains an unbound copy.',
       DOCUMENT_FIRST_SAVE_CANCELLED: 'the human cancelled; the document remains open and unsaved. Retry save when ready.',
@@ -173,7 +173,7 @@ export const OPERATIONS = Object.freeze({
       force: { example: 'true', description: 'Allow replacing an existing destination file (default false).' },
       kind: { example: 'project', description: 'Native output: project | molecule; default is the addressed document kind.' } },
     notes: ['CLI export requires --out and --format; HTTP callers may omit format for native output.', 'GenBank/FASTA require an explicit --sequenceId; native molecule exports do too.', 'GenBank exports strip internal molbench_ qualifiers. Export never marks saved.'],
-    examples: ['molbench export --doc project --out ./copy.mbproj --format native', 'molbench export --doc project --out ./dna.gb --format genbank --sequenceId 1'],
+    examples: ['molbench export --doc <documentKey> --out ./copy.mbproj --format native', 'molbench export --doc <documentKey> --out ./dna.gb --format genbank --sequenceId 1'],
     result: 'local output path, format and bytes written; the CLI does not print base64.',
     errors: {
       CLI_EXPORT_EXISTS: 'choose another --out or explicitly pass --force.',
@@ -186,7 +186,7 @@ export const OPERATIONS = Object.freeze({
     params: { viewKey: { example: 'project:sequence:1', description: 'Close this exact view. A root view closes its whole document; a material view closes only that view. Optional --doc must name its owner.' }, save: { example: 'true', description: 'Save (asking the human for a first browser path if needed), then close only after a successful receipt.' },
       discard: { example: 'true', description: 'Drop unsaved changes and close; --dry-run reports what would be lost.' } },
     notes: ['Pass --doc <owner> (or molbench use) to close the whole document, or --viewKey to close one explicit view. Neither target means rejection, not the current view.', 'CLI spelling: close-document. Clean documents need neither flag; --save and --discard are mutually exclusive.', 'No binding: --save asks the human to choose a native path; cancellation or failure keeps the document open.'],
-    examples: ['molbench close-document --doc project', 'molbench close-document --doc project --save', 'molbench close-document --doc project --discard --dry-run'],
+    examples: ['molbench close-document --doc <documentKey>', 'molbench close-document --doc <documentKey> --save', 'molbench close-document --doc <documentKey> --discard --dry-run'],
     result: 'closed documentKey and viewKey; dry run returns deletionImpact/historyImpact without closing.',
     errors: {
       DOCUMENT_CLOSE_TARGET_REQUIRED: 'pass --doc <owner> or --viewKey <viewKey>; the visible view is never an implicit close target.',
@@ -203,7 +203,7 @@ export const OPERATIONS = Object.freeze({
     summary: 'Activate an opened document or a material view in the browser.',
     group: 'project',
     notes: ['With neither viewKey nor sequenceId, activate the addressed document tab.', 'A nonexistent sequenceId or a viewKey/owner/material mismatch is rejected without changing the active view.'],
-    examples: ['molbench activateDocument --doc dna:1', 'molbench activateDocument --doc project --sequenceId 1'],
+    examples: ['molbench activateDocument --doc dna:1', 'molbench activateDocument --doc <documentKey> --sequenceId 1'],
     result: 'Returns the activated documentKey and viewKey; --json also includes the full command response.',
     errors: {
       DOCUMENT_SESSIONS_NO_DOCUMENT: 'choose an opened document from /state.',
@@ -252,7 +252,7 @@ export const OPERATIONS = Object.freeze({
     summary: 'Discard the shared draft; the document content stays unchanged.',
     group: 'draft',
     notes: ['--dry-run reports which edits would be discarded (titles and counts) and leaves the draft unchanged.'],
-    examples: ['molbench cancelDraft --doc project', 'molbench cancelDraft --doc project --dry-run'],
+    examples: ['molbench cancelDraft --doc <documentKey>', 'molbench cancelDraft --doc <documentKey> --dry-run'],
     result: 'the document summary (baseState); a dry run returns the discarded-step report instead.',
     errors: {
       NO_DRAFT: 'there is no draft to discard.',
@@ -281,15 +281,15 @@ export const OPERATIONS = Object.freeze({
       allowTruncate: { example: 'true', description: 'Agent commit only: consent to discard committed redo at a clean save point. CLI: --allow-truncate.' },
       allowTrim: { example: 'true', description: 'Agent commit only: consent to trim the oldest history steps at a clean save point. CLI: --allow-trim.' },
     },
-    notes: ['Use the positional form "molbench commit <candidateId>" or --candidateId.', 'The CLI sends the addressed document baseState; if the document changed after the preview the commit fails instead of guessing.', 'Open and new-project candidates are not tied to a document: commit them by candidate id alone.', 'An Agent commit never prompts a human. If it would discard redo or trim history, it fails immediately and states the cost; it proceeds only with the matching flag (--allow-truncate / --allow-trim) on a saved project with no unsaved input. The browser page shows its own confirmation dialog instead.'],
-    examples: ['molbench commit candidate-42 --doc project', 'molbench commit candidate-42 --doc project --allow-truncate'],
-    result: '{baseState, outputIds}: actual created/replaced DNA IDs in production order (file record order for imports); annotation/library-only commits return []. Workspace open/new confirmation keeps its document fields and adds outputIds: [].',
+    notes: ['Use the positional form "molbench commit <candidateId>" or --candidateId.', 'The CLI sends the addressed document baseState; if the document changed after the preview the commit fails instead of guessing.', 'For workspace open and new-project candidates, pass the candidate id without --doc.', 'An Agent commit never prompts a human. If it would discard redo or trim history, it fails immediately and states the cost; it proceeds only with the matching flag (--allow-truncate / --allow-trim) on a saved project with no unsaved input. The browser page shows its own confirmation dialog instead.'],
+    examples: ['molbench commit candidate-42 --doc <documentKey>'],
+    result: '--json result includes {documentKey, baseState, outputIds}. documentKey identifies the destination document, which may differ from the preview source. outputIds lists created or replaced DNA IDs in production order (file record order for imports), or [] for annotation-only, library-only and workspace open/new commits.',
     errors: {
       REPLAY_EXPORT_SEPARATE_FILE: 'export the replay candidate as a separate native file instead of committing it.',
       WORKBENCH_COMMANDS_STALE_CANDIDATES: 'the preview is stale; preview again and commit the new candidateId.',
       MATERIAL_RECORD_REQUIRED: 'select at least one imported record before committing.',
-      REDO_TRUNCATION_REQUIRED: 'the commit would discard committed redo; save the project and retry with --allow-truncate, or undo back to the newest entry.',
-      HISTORY_CAPACITY_REQUIRED: 'the commit would trim the oldest history steps; export the full project and retry with --allow-trim.',
+      REDO_TRUNCATION_REQUIRED: 'redo to the newest entry, or save the project and retry with --allow-truncate if discarding redo is approved.',
+      HISTORY_CAPACITY_REQUIRED: 'save the project with molbench save, then retry with --allow-trim if trimming the oldest steps is approved.',
       HISTORY_CONSENT_REQUIRES_SAVED_PROJECT: 'save the project (molbench save) and clear pending input, then retry.',
     },
   } } as const),
@@ -314,7 +314,7 @@ export const OPERATIONS = Object.freeze({
     summary: 'Confirm the shared draft\'s changes into the document.',
     group: 'draft',
     notes: ['--dry-run previews the same candidate and reports what it would remove, then discards it.'],
-    examples: ['molbench confirmDraft --doc project', 'molbench confirmDraft --doc project --dry-run'],
+    examples: ['molbench confirmDraft --doc <documentKey>', 'molbench confirmDraft --doc <documentKey> --dry-run'],
     result: '{baseState, outputIds}: actual DNA outputs after confirmation, including the same ID for an in-place DNA edit; annotation/library-only changes return [].',
     errors: {
       NO_DRAFT: 'begin a draft first.',
@@ -333,14 +333,14 @@ export const OPERATIONS = Object.freeze({
   discardPreview: Object.freeze({ ...defaults, waitsForHumanEdits: true, readOnly: true, skipsDescriptionGate: true, help: {
     summary: 'Drop the pending preview/candidate without changing content.',
     group: 'preview',
-    examples: ['molbench discardPreview --doc project'],
+    examples: ['molbench discardPreview --doc <documentKey>'],
     result: 'no result (nothing changed).',
   } } as const),
   duplicateProject: Object.freeze({ ...defaults, waitsForHumanEdits: true, workspaceScoped: true, help: {
     summary: 'Copy the current project into a new unsaved tab, with the current scheme as baseline.',
     group: 'project',
     notes: ['Needs the current project tab as --doc; the source project history is untouched.'],
-    examples: ['molbench duplicateProject --doc project'],
+    examples: ['molbench duplicateProject --doc <documentKey>'],
     result: 'the new document key and the workspace summary.',
     errors: {
       DOCUMENT_SESSIONS_RESOLVE_BEFORE_COPY: 'resolve the shared draft before copying.',
@@ -352,7 +352,7 @@ export const OPERATIONS = Object.freeze({
     group: 'files',
     params: { kind: { example: 'project', description: 'project | molecule.' }, sequenceId: { example: '1', description: 'Molecule export: the material to export.' }, candidateId: { example: 'candidate-42', description: 'Export that replay candidate instead of the current project.' }, name: { example: 'build.mbproj', description: 'Exported file name.' } },
     notes: ['The default summary hides the bytes; use --json and pipe .contentBase64 to base64 -d.', 'A molecule export needs an explicit --sequenceId (or --candidateId).'],
-    examples: ['molbench exportNativeFile --doc project --kind project --json', 'molbench exportNativeFile --doc dna:1 --kind molecule --sequenceId 1 --json'],
+    examples: ['molbench exportNativeFile --doc <documentKey> --kind project --json', 'molbench exportNativeFile --doc dna:1 --kind molecule --sequenceId 1 --json'],
     result: 'file name, MIME type and contentBase64.',
     errors: {
       WORKBENCH_FILES_MOLECULE_REQUIRED: 'pass --sequenceId for a molecule export.',
@@ -360,7 +360,7 @@ export const OPERATIONS = Object.freeze({
   } } as const),
   inspectSequence: Object.freeze({ ...defaults, readOnly: true, inspection: true, skipsDescriptionGate: true, compositionRead: true, documentScoped: true, params: { sequenceId: optional('number'), sequenceIds: optional('number[]'), span: optional('Span'), strand: optional('number'), content: optional('string'), all: optional('boolean'), annotationIds: optional('string[]') }, help: {
     summary: 'Read one, several or all sequences of an opened document.',
-    group: 'read', oneOf: [['sequenceId', 'sequenceIds']],
+    group: 'read', oneOf: [['sequenceId', 'sequenceIds', 'all']],
     params: {
       span: { example: '{"start":0,"end":20}', description: 'Unrolled half-open Span {start,end}; end may exceed N on circular DNA. Keeps only annotations overlapping the span (template coordinates, not clipped); bases, when requested by content bases|full, cover only the span.' },
       strand: { example: '-1', description: '1 forward (default) or -1 to read the reverse complement.' },
@@ -369,7 +369,7 @@ export const OPERATIONS = Object.freeze({
     notes: ['Default content is annotations: no bases. Add --content bases or --content full when the bases are needed.', 'List the materials of any opened document with --doc <documentKey> --all --content meta.'],
     coordinates: 'canonical Span/Boundary/Location: unrolled 0-based half-open spans; insertion and cut positions are interbase Boundaries',
     examples: ['molbench inspectSequence --sequenceId 1', 'molbench inspectSequence --doc <documentKey> --all --content meta --json', 'molbench inspectSequence --sequenceId 1 --span \'{"start":0,"end":60}\' --content bases --json'],
-    result: 'Default: sequence summary text/table and the human selection (none when absent). JSON with --sequenceId: flat {id, name, length, topology, ends, superseded, selections: {browser, agent}, mode, coordinateConvention, coordinateSystem, ...} plus features/parts/primers (content annotations|full), bases (content bases|full) and sequenceData (content full). JSON with --sequenceIds/--all: {documentKey, sequences: [same flat objects], selections, mode, coordinateConvention, coordinateSystem}. Fields left out by content are listed in omitted: [{path, size, fetch}], where fetch is the call that returns them. Each viewport selection is the current selection or null, not a query range.',
+    result: 'Default: sequence summary text/table and the human selection (none when absent). JSON with --sequenceId: flat {id, name, length, topology, ends, superseded, selections: {browser, agent}, mode, coordinateConvention, coordinateSystem, ...} plus features/parts/primers (content annotations|full), bases (content bases|full) and sequenceData (content full). JSON with --sequenceIds/--all: {documentKey, sequences: [same flat objects], selections, mode, coordinateConvention, coordinateSystem}. Every content mode includes verificationFiles: [{fileName, attachmentId}] on each sequence. Fields left out by content are listed in omitted: [{path, size, fetch}], where fetch is the call that returns them. Each viewport selection is the current selection or null, not a query range.',
     errors: {
       ANALYSIS_SEQUENCE_REQUIRED: 'pass --sequenceId; the message hint lists this document\'s ids.',
       INSPECT_SEQUENCE_IDS_INVALID: 'pass a nonempty list of integer ids.',
@@ -379,10 +379,10 @@ export const OPERATIONS = Object.freeze({
   inspectPreview: Object.freeze({ ...defaults, readOnly: true, inspection: true, skipsDescriptionGate: true, compositionRead: true, documentScoped: true, workspaceScoped: true, params: { previewId: required('string'), candidateId: optional('string'), content: optional('string') }, help: {
     summary: 'Read a retained preview again, e.g. the full content a compact preview omitted.', group: 'read',
     notes: ['Previews are not re-run: candidate ids stay the same. A preview is gone once it is committed or discarded.'],
-    examples: ['molbench inspectPreview --previewId <previewId> --content full --json', 'molbench inspectPreview --previewId <previewId> --candidateId <candidateId> --content full --json'],
+    examples: ['molbench inspectPreview --doc <inactiveDocumentKey> --previewId <previewId> --json', 'molbench inspectPreview --previewId <previewId> --content full --json', 'molbench inspectPreview --previewId <previewId> --candidateId <candidateId> --content full --json'],
     result: 'The same shape as the preview result at the requested content (default meta); --candidateId keeps only that candidate.',
     errors: {
-      PREVIEW_NOT_FOUND: 'the preview was committed, discarded or replaced; run the preview again.',
+      PREVIEW_NOT_FOUND: 'first check molbench inspectWorkspace --content full --json for the matching documentKey and previewId. Use --doc for a document preview, or omit it for a pending workspace document.',
       CANDIDATE_NOT_FOUND: 'use a candidateId listed in that preview.',
     },
   } } as const),
@@ -391,7 +391,10 @@ export const OPERATIONS = Object.freeze({
     group: 'read',
     coordinates: 'canonical Span/Boundary/Location: unrolled 0-based half-open spans; insertion and cut positions are interbase Boundaries',
     examples: ['molbench inspectVerification --sequenceId 1', 'molbench inspectVerification --sequenceId 1 --fileName read1.ab1 --includeTrace --json'],
-    result: 'one entry per attached read: format, mapping/alignment status and trace availability.',
+    result: '--json result: {sequenceId, referenceLength, topology, results, warnings}. Each results[] item includes fileName, attachmentId, format, metadataLosses, readLength, basecalls, quality (array or null), direction (1, -1 or null), mappingStatus.{reference,read}, referenceMappings, readMappings, msa.{reference,read,columns}, differences, coverage, uncovered, coverageMsaRanges, uncoveredMsaRanges, traceAvailable and limitations.',
+    notes: ['coverage and uncovered describe the whole alignment as {operator:"join", parts:[{span,strand}]}, or null without a unique reference mapping. coverageMsaRanges and uncoveredMsaRanges use alignment columns instead.',
+      'span filters msa.columns and differences, not the alignment strings or coverage. Columns include msaColumn, kind, referenceIndex and readIndex; indices can be null.',
+      'Only includeTrace adds trace.{available,reason,bases}. readSpan selects original read indices for trace only. Without readSpan, trace bases follow the selected columns when the read mapping is unique.'],
     errors: {
       VERIFICATION_SEQUENCE_MISSING: 'choose an existing sequenceId.',
       INVALID_VERIFICATION_FILE_NAMES: 'fileNames must be an array of names.',
@@ -402,14 +405,15 @@ export const OPERATIONS = Object.freeze({
   inspectWorkspace: Object.freeze({ ...defaults, params: { content: optional('string') }, readOnly: true, inspection: true, skipsDescriptionGate: true, compositionRead: true, documentFree: true, workspaceScoped: true, help: {
     summary: 'Read the workspace overview: opened documents, active tab, sequences and primers.',
     group: 'read',
+    notes: ['With --content full --json, find retained preview IDs in result.workspace.openedDocuments[].preview.previewId (use that document’s --doc) or result.workspace.pendingDocument.previewId (no --doc).'],
     examples: ['molbench inspectWorkspace --content meta --json', 'molbench inspectWorkspace --content full --json'],
-    result: 'Default text: mode, active document, counts and one row per opened document. JSON (content meta, the default): {mode, activeDocument, selections, documents: [{documentKey, kind, name, dirty, hasDraft, selections}], views: [{viewKey, documentKey, kind, name, sequenceId?}], sequences: [{id, name, length, topology, superseded}], primers: [{id, name, length}], scheme?, omitted}; sequences and primers belong to the active document — list another document with inspectSequence --doc <documentKey> --all --content meta. content full: workspace metadata including baseState, binding and lightweight history entries, never recovery or content patches. Read sequence content with inspectSequence, or exportNativeFile for the whole document.',
+    result: 'Default text: mode, active document, counts and one row per opened document. --json result (default meta): {mode, activeDocument: {documentKey, viewKey, kind, name, sequenceId?} or null, selections, documents: [{documentKey, kind, name, dirty, hasDraft, selections}], views: [{viewKey, documentKey, kind, name, sequenceId?}], sequences: [{id, name, length, topology, superseded}], primers: [{id, name, length}], scheme, omitted?}; sequences and primers belong to the active document — list another document with inspectSequence --doc <documentKey> --all --content meta. --content full uses result.workspace.openedDocuments[] instead of result.documents[] and includes baseState, binding, fileStatus and history.entries per document; result.workspace.sequences and result.workspace.primers describe the active document. Each project entry includes projectDetails: {name, description, scheme} for the committed project, including inactive projects. Its target is projectDetails.scheme.target. The sibling flag hasDescriptionDraft indicates an unsaved description draft without returning its text. No recovery data or content patches are included. Read sequence content with inspectSequence, or exportNativeFile for the whole document.',
   } } as const),
   jump: Object.freeze({ ...defaults, waitsForHumanEdits: true, params: { cursor: required('number') }, help: {
     summary: 'Move the addressed document history cursor (Undo/Redo navigation).',
     group: 'draft',
     notes: ['An unresolved draft may require confirmDraft/cancelDraft before leaving its steps.'],
-    examples: ['molbench jump --doc project --cursor 3'],
+    examples: ['molbench jump --doc <documentKey> --cursor 3'],
     result: 'the document summary at that history position.',
     errors: {
       INVALID_HISTORY_CURSOR: 'use an available history cursor from inspectWorkspace.',
@@ -422,8 +426,8 @@ export const OPERATIONS = Object.freeze({
     params: { changes: PARAM_HELP.changes },
     notes: ['Feature coordinates are canonical Location parts with unrolled 0-based half-open Spans or interbase Boundaries.', 'Only annotations change: DNA, topology, ends, name and recorded primers are untouched.', 'primerId selection reads stored references only: a binding is "linked" only when it carries an explicit primerId.'],
     coordinates: 'canonical Span/Boundary/Location: unrolled 0-based half-open spans; insertion and cut positions are interbase Boundaries',
-    examples: ['molbench previewAnnotationChange --doc project --changes \'[{"sequenceId":1,"removeIds":["f1"]}]\''],
-    result: 'candidate table and a ready-to-run commit command; status "empty" means no effective annotation change and no candidate.',
+    examples: [`molbench previewAnnotationChange --doc <documentKey> --changes '${PARAM_HELP.changes.example}'`, 'molbench previewAnnotationChange --doc <documentKey> --changes \'[{"sequenceId":1,"removeIds":["f1"]}]\''],
+    result: 'Candidate table; status "empty" means no effective annotation change and no candidate.',
     errors: {
       ANNOTATION_CHANGE_SEQUENCE_ID_REQUIRED: 'each change needs a positive integer sequenceId.',
       ANNOTATION_CHANGE_DUPLICATE_SEQUENCE: 'combine changes to the same sequence into one item.',
@@ -450,8 +454,8 @@ export const OPERATIONS = Object.freeze({
     summary: 'Preview copying a material\'s ancestor branch with fresh ids.',
     group: 'project',
     params: { sequenceId: { example: '3', description: 'Material whose ancestor branch is copied.' }, replaceSourceId: { example: '4', description: 'Unfinished step to replace instead of branching.' } },
-    examples: ['molbench previewCopyBranch --doc project --sequenceId 3'],
-    result: 'candidate table and a ready-to-run commit command; copied ids are in --json.',
+    examples: ['molbench previewCopyBranch --doc <documentKey> --sequenceId 3'],
+    result: 'Candidate table; copied ids are in --json.',
     candidates: true,
     errors: {
       PROJECT_STEP_NOT_FOUND: 'use an existing sequenceId or replacement source id.',
@@ -463,8 +467,8 @@ export const OPERATIONS = Object.freeze({
     summary: 'Preview a new unfinished step fed by existing materials.',
     group: 'project',
     params: { inputIds: { example: '1,2', description: 'Materials that feed the new step, in order.' } },
-    examples: ['molbench previewCreateStep --doc project --inputIds 1,2 --type PCRSource'],
-    result: 'candidate table and a ready-to-run commit command; the new source id is in --json.',
+    examples: ['molbench previewCreateStep --doc <documentKey> --inputIds 1,2 --type PCRSource'],
+    result: 'Candidate table; the new source id is in --json.',
     candidates: true,
     errors: {
       DANGLING_SOURCE_INPUT: 'inputIds must name existing DNA or primer ids.',
@@ -475,8 +479,8 @@ export const OPERATIONS = Object.freeze({
     summary: 'Preview deleting a step/material and everything that depends on it.',
     group: 'project',
     notes: ['Only real input edges cascade; independent manual copies stay.'],
-    examples: ['molbench previewDeleteBranch --doc project --sourceId 4'],
-    result: 'candidate table and a ready-to-run commit command; affected ids are in --json.',
+    examples: ['molbench previewDeleteBranch --doc <documentKey> --sourceId 4'],
+    result: 'Candidate table; affected ids are in --json.',
     candidates: true,
     errors: {
       PROJECT_STEP_NOT_FOUND: 'use an existing sourceId from inspectWorkspace.',
@@ -487,7 +491,7 @@ export const OPERATIONS = Object.freeze({
     group: 'project',
     params: { sequenceId: { example: '1', description: 'Upstream material whose downstream steps should be rebuilt.' } },
     notes: ['Annotation/name-only edits do not invalidate downstream automatically. This action keeps the named material current and does not rebuild products. After commit, use previewRecompute and confirm its candidate.'],
-    examples: ['molbench previewMarkDownstreamPending --doc project --sequenceId 1'],
+    examples: ['molbench previewMarkDownstreamPending --doc <documentKey> --sequenceId 1'],
     result: 'One project candidate with downstream.pendingIds; commitCandidate records one undoable transaction.',
     candidates: true,
     errors: { PROJECT_STEP_NOT_FOUND: 'Choose an existing material.', NO_DOWNSTREAM_STEPS: 'This material has no downstream executable steps.' },
@@ -497,7 +501,7 @@ export const OPERATIONS = Object.freeze({
     group: 'project',
     params: { sequenceId: { example: '8', description: 'Current visible pending material to accept without rebuilding.' } },
     notes: ['Keeps DNA, annotations, target and downstream pending work unchanged. Clears only this material and the raw older-version pending ids represented by it. Preview changes nothing; commit the exact candidate to record one Undo step.'],
-    examples: ['molbench previewKeepCurrentVersion --doc project --sequenceId 8'],
+    examples: ['molbench previewKeepCurrentVersion --doc <documentKey> --sequenceId 8'],
     result: 'One project candidate with keptCurrentVersion:{sequenceId,clearedPendingIds}; confirm with commitCandidate.',
     candidates: true,
     errors: { PROJECT_STEP_NOT_FOUND: 'Choose an existing material.', MATERIAL_NOT_PENDING_RECOMPUTE: 'Choose a current visible material marked pending.', KEEP_CURRENT_VERSION_UNAVAILABLE: 'Finish the step and obtain a material before keeping its current version.', KEEP_CURRENT_VERSION_INPUT_CHANGED: 'Inputs changed; recompute is the only way to refresh this material.' },
@@ -506,8 +510,8 @@ export const OPERATIONS = Object.freeze({
     summary: 'Preview setting or clearing the project\'s final product.',
     group: 'project',
     params: { sequenceId: { example: '9', description: 'Material id; omit it or pass null to clear the target.' } },
-    examples: ['molbench previewDesignateTarget --doc project --sequenceId 9', 'molbench previewDesignateTarget --doc project --sequenceId null'],
-    result: 'candidate table and a ready-to-run commit command.',
+    examples: ['molbench previewDesignateTarget --doc <documentKey> --sequenceId 9', 'molbench previewDesignateTarget --doc <documentKey> --sequenceId null'],
+    result: 'Candidate table with candidateId and warnings.',
     candidates: true,
     errors: {
       TARGET_STEP_MISSING: 'choose an existing material.',
@@ -519,8 +523,8 @@ export const OPERATIONS = Object.freeze({
     summary: 'Preview committing the shared draft; nothing changes until commitCandidate.',
     group: 'draft',
     notes: ['Returns the kind "draft" candidate for the current draft target and version; commit it with commitCandidate.', 'A pure annotation change or an oligo-only edit updates the node in place and adds no DNA node.'],
-    examples: ['molbench previewDraft --doc project', 'molbench commit <candidateId> --doc project'],
-    result: 'Returns a candidate table and a ready-to-run commit command; the full result of the change is in --json.',
+    examples: ['molbench previewDraft --doc <documentKey>', 'molbench commit <candidateId> --doc <documentKey>'],
+    result: 'Candidate table; use --content full --json for the proposed change.',
     candidates: true,
     errors: {
       NO_DRAFT: 'open a draft with beginDraft or applyEdit first.',
@@ -549,8 +553,8 @@ export const OPERATIONS = Object.freeze({
     summary: 'Preview an edit to a primer candidate\'s sequence/name/notes and re-check it.',
     group: 'preview',
     notes: ['Returns a new candidate id; the old id is no longer confirmable.'],
-    examples: ['molbench previewEditPrimerCandidate --doc project --candidateId candidate-42 --primerId 7 --change \'{"name":"F2","sequence":"ACGT"}\''],
-    result: 'candidate table and a ready-to-run commit command; the new id replaces the previous candidate.',
+    examples: ['molbench previewEditPrimerCandidate --doc <documentKey> --candidateId candidate-42 --primerId 7 --change \'{"name":"F2","sequence":"ACGT"}\''],
+    result: 'Candidate table; the new id replaces the previous candidate.',
     candidates: true,
     errors: {
       WORKBENCH_COMMANDS_NOT_PRIMER_CANDIDATE: 'use a primer-design candidateId.',
@@ -563,10 +567,10 @@ export const OPERATIONS = Object.freeze({
   previewImportMaterials: Object.freeze({ ...defaults, waitsForHumanEdits: true, readOnly: true, molecule: false, deletion: true, params: { content: optional('string'), records: optional('array'), selectedRecords: optional('number[]'), targetSourceId: optional('number'), candidateId: optional('string') }, help: {
     summary: 'Preview importing material records together as one candidate.',
     group: 'preview', oneOf: [['records', 'candidateId']],
-    params: { records: { description: 'Native {source,sequence} pairs (inline JSON or @file).' }, candidateId: { example: 'candidate-42', description: 'Revise the record selection of a ready import candidate.' } },
+    params: { records: { description: 'Native {source,sequence} pairs (inline JSON or @file). Use the result.candidates[].materialRecords array from one candidate returned by previewMaterial --content full --json.' }, candidateId: { example: 'candidate-42', description: 'To change the selection in a ready preview, pass its --candidateId with --selectedRecords instead of rebuilding or resending --records.' } },
     notes: ['The whole batch is one candidate: confirm it once, undo it once.', 'Selected indices refer to the original record order, not the filtered list.'],
-    examples: ['molbench previewImportMaterials --doc project --records @import.json --selectedRecords 0,1'],
-    result: 'candidate table and a ready-to-run commit command; record count and warnings are in --json.',
+    examples: ['molbench previewImportMaterials --doc <documentKey> --records @import.json --selectedRecords 0,1'],
+    result: '--json result.candidates[] includes candidateId, canCommit and warnings. With --content full, each candidate includes materialRecords (all records), selectedRecords (zero-based indices) and imported (selected pairs).',
     candidates: true,
     errors: {
       MATERIAL_NATIVE_PAIR_REQUIRED: 'records must be nonempty native {source,sequence} pairs with completed DNA.',
@@ -579,8 +583,8 @@ export const OPERATIONS = Object.freeze({
     summary: 'Preview inserting a step into an existing input chain.',
     group: 'project',
     params: { position: { example: 'before-input', description: 'Flow-graph structure position, not a DNA coordinate: before-input (needs --inputIndex) | between.' } },
-    examples: ['molbench previewInsertStep --doc project --sourceId 4 --position before-input --inputIndex 0'],
-    result: 'candidate table and a ready-to-run commit command; the inserted source id is in --json.',
+    examples: ['molbench previewInsertStep --doc <documentKey> --sourceId 4 --position before-input --inputIndex 0'],
+    result: 'Candidate table; the inserted source id is in --json.',
     candidates: true,
     errors: {
       PROJECT_STEP_NOT_FOUND: 'use an existing sourceId.',
@@ -593,10 +597,11 @@ export const OPERATIONS = Object.freeze({
   previewMaterial: Object.freeze({ ...defaults, waitsForHumanEdits: true, readOnly: true, timeout: 'calculation', molecule: false, deletion: true, params: { content: optional('string'), method: required('string'), targetSourceId: optional('number'), source: optional('object'), formValues: optional('object'), file: optional('object') }, help: {
     summary: 'Preview acquiring a material (file, repository, genome, manual or collection).',
     group: 'preview',
-    notes: ['For manual material entry, a blank name is filled in by the browser form using the current language before preview; Agent/CLI callers must send source.output_name. Stored names do not change when the language changes.'],
+    notes: ['For a new manual material, put the name in source.output_name and the sequence in formValues.sequence.'],
     params: { method: { example: 'repository', description: 'file | repository | genome | manual | collection.' }, formValues: { description: 'Method fields: repository repositoryType/inputValue; genome assemblyId/gene/upstream/downstream or sequenceAccession/coords; manual sequence/circular/overhangs; collection optionId (the stable id from source.options); file fileFormat/start/end.' }, source: { description: 'Actual material data name is source.output_name. Required for a new manual material; an explicit value also replaces the retained target name. No formValues.name alias.' }, file: { description: 'File bytes descriptor for method=file.' } },
-    examples: ['molbench previewMaterial --doc project --method repository --formValues \'{"repositoryType":"addgene","inputValue":"12345"}\''],
-    result: 'candidate table and a ready-to-run commit command; record count and warnings are in --json.',
+    examples: ['molbench previewMaterial --doc <documentKey> --method manual --source \'{"output_name":"example"}\' --formValues \'{"sequence":"ACGT"}\'',
+      'molbench previewMaterial --doc <documentKey> --method repository --formValues \'{"repositoryType":"addgene","inputValue":"12345"}\''],
+    result: '--json result.candidates[] includes candidateId, canCommit and warnings. With --content full, each candidate includes materialRecords (all records), selectedRecords (zero-based indices) and imported (selected pairs).',
     candidates: true,
     errors: {
       STEP_NOT_FOUND: 'use an existing targetSourceId.',
@@ -616,7 +621,7 @@ export const OPERATIONS = Object.freeze({
     summary: 'Preview creating an empty project.',
     group: 'files',
     examples: ['molbench previewNewProject'],
-    result: 'workspace preview candidate table and a ready-to-run commit command (no --doc).',
+    result: '--json result: {previewId, workspacePreview: true, baseState: null, status, candidates: [{candidateId, kind, label, warnings}]}. --content full adds the candidate envelope. Commit with candidateId and no --doc.',
     candidates: 'workspace',
   } } as const),
   previewOpenFile: Object.freeze({ ...defaults, waitsForHumanEdits: true, readOnly: true, workspaceScoped: true, params: { content: optional('string'), file: required('object') }, help: {
@@ -624,7 +629,7 @@ export const OPERATIONS = Object.freeze({
     group: 'files',
     notes: ['Bytes are passed inline as base64 in the file descriptor, or as a descriptor read from @file.'],
     examples: ['molbench previewOpenFile --file @molecule.json'],
-    result: 'workspace preview candidate table and a ready-to-run commit command (no --doc).',
+    result: '--json result: {previewId, workspacePreview: true, baseState: null, status, candidates: [{candidateId, kind, label, warnings}]}. --content full adds the candidate envelope. Commit with candidateId and no --doc.',
     candidates: 'workspace',
     errors: {
       WORKBENCH_FILES_NATIVE_ONLY: 'only native molecule/project formats are accepted here.',
@@ -634,7 +639,7 @@ export const OPERATIONS = Object.freeze({
     summary: 'Preview opening a complete project envelope.',
     group: 'files',
     examples: ['molbench previewOpenProject --envelope @project.json'],
-    result: 'workspace preview candidate table and a ready-to-run commit command (no --doc).',
+    result: '--json result: {previewId, workspacePreview: true, baseState: null, status, candidates: [{candidateId, kind, label, warnings}]}. --content full adds the candidate envelope. Commit with candidateId and no --doc.',
     candidates: 'workspace',
     errors: {
       UNSUPPORTED_SCHEMA: 'provide a complete schemaVersion=1 envelope.',
@@ -645,7 +650,9 @@ export const OPERATIONS = Object.freeze({
   } } as const),
   previewSelectionMaterial: Object.freeze({ ...defaults, waitsForHumanEdits: true, readOnly: true, projectChange: true, skipsDescriptionGate: true, params: { content: optional('string'), sequenceId: required('number'), span: optional('Span'), fragment: optional('object'), name: optional('string') }, help: {
     summary: 'Create a material from an explicit range or duplex restriction fragment.', group: 'preview', candidates: true,
-    notes: ['Supply exactly one of span or fragment. Ranges create blunt 5-prime OH DNA. Restriction fragments must match one complete-digest product; partial digests are rejected.', 'Project documents append a traceable material; independent DNA documents open a new DNA document on commit. The source is never edited.'],
+    oneOf: [['span', 'fragment']],
+    examples: ['molbench previewSelectionMaterial --doc <documentKey> --sequenceId 1 --span \'{"start":0,"end":10}\' --name excerpt --json'],
+    notes: ['Supply exactly one of span or fragment. Ranges create blunt 5-prime OH DNA. Restriction fragments must match one complete-digest product; partial digests are rejected.', 'Committing --span opens a new DNA document, even from a project. Committing --fragment adds a material to a project or opens a new DNA document from independent DNA.'],
     result: 'One candidate; commitCandidate confirms the material.',
   } } as const),
   previewOperation: Object.freeze({ ...defaults, waitsForHumanEdits: true, readOnly: true, skipsDescriptionGate: true, molecule: false, deletion: true, params: { content: optional('string'), method: required('string'), inputIds: optional('number[]'), primerIds: optional('number[]'), oligos: optional('array'), targetSourceId: optional('number'), formValues: optional('object'), options: optional('object'), source: optional('object') }, help: {
@@ -653,8 +660,8 @@ export const OPERATIONS = Object.freeze({
     group: 'preview',
     params: { method: { example: 'pcr', description: 'pcr | oligonucleotide_hybridization | gibson_assembly | ligation | restriction | restriction_and_ligation | homologous_recombination | crispr | gateway | cre_lox_recombination | recombinase | polymerase_extension.' }, inputIds: { example: '1', description: 'Input materials in step order (exactly one for single-input methods); one id or comma-separated ids.' }, primerIds: { example: '4,5', description: 'Primers for pcr/oligo (exactly two) or crispr (one or more).' }, oligos: { description: 'Annealing only: two entries, each {primerId} or {name,sequence}. New physical oligos require their actual names and join the library with the product in one confirmation.' }, source: { description: 'Retained source metadata; source.output_name is the actual material data name, required for new oligonucleotide_hybridization products. Explicit names also apply with targetSourceId.' } },
     notes: ['Every product is one selectable candidate; confirming does not regenerate its id.', 'Browser forms may fill blank material/oligo names in their own locale before sending the command. Agent/CLI callers must send actual names; saved names do not change with viewport language.'],
-    examples: ['molbench previewOperation --doc project --method pcr --inputIds 1 --primerIds 4,5'],
-    result: 'candidate table and a ready-to-run commit command; every product stays selectable by its candidateId.',
+    examples: ['molbench previewOperation --doc <documentKey> --method pcr --inputIds 1 --primerIds 4,5'],
+    result: 'One row per product. --json result.candidates[] identifies each choice by candidateId.',
     candidates: true,
     errors: {
       STEP_NOT_FOUND: 'use an existing targetSourceId.',
@@ -680,9 +687,9 @@ export const OPERATIONS = Object.freeze({
     group: 'preview',
     params: { method: { example: 'simple_pair', description: 'simple_pair (default) | gibson_assembly | homologous_recombination | gateway_bp | ebic.' }, templates: { example: '[{"sequenceId":1,"span":{"start":30,"end":48},"strand":1,"amplify":true}]', description: 'Template entries use span/location; Spans are unrolled half-open and Location parts retain biological read order.' } },
     coordinates: '0-based half-open',
-    examples: ['molbench previewPrimerDesign --doc project --method simple_pair --templates \'[{"sequenceId":1,"span":{"start":30,"end":48}}]\''],
+    examples: ['molbench previewPrimerDesign --doc <documentKey> --method simple_pair --templates \'[{"sequenceId":1,"span":{"start":30,"end":48}}]\''],
     notes: ['Supply project templates and options for the selected design method. EBIC designs both homology-arm pairs (four primers) around one ROI.'],
-    result: 'candidate table and a ready-to-run commit command; designed primers are in --json.',
+    result: 'Candidate table; use --content full --json for designed primers.',
     candidates: true,
     errors: {
       UNSUPPORTED_DESIGN_METHOD: 'use simple_pair, gibson_assembly, homologous_recombination, gateway_bp or ebic.',
@@ -699,8 +706,8 @@ export const OPERATIONS = Object.freeze({
     summary: 'Preview adding, updating or deleting primer-bank entries.',
     group: 'project', oneOf: [['add', 'update', 'deleteIds']],
     notes: ['Bank commits create no DNA nodes.', 'Physical primer changes retain the bank id; confirmAffectedSteps:true is required when affectedSteps is nonempty, and downstream steps remain pending until explicit recompute.'],
-    examples: ['molbench previewPrimerLibraryChange --doc project --deleteIds 7'],
-    result: 'candidate table and a ready-to-run commit command; added/deleted/changed primer ids and affectedSteps are in --json.',
+    examples: ['molbench previewPrimerLibraryChange --doc <documentKey> --deleteIds 7'],
+    result: 'Candidate table; added/deleted/changed primer ids and affectedSteps are in --json.',
     candidates: true,
     errors: {
       INVALID_PRIMER_CHANGE_ARRAYS: 'add, update and deleteIds must be arrays.',
@@ -716,20 +723,20 @@ export const OPERATIONS = Object.freeze({
   } } as const),
   setDescriptionDraft: Object.freeze({ ...defaults, waitsForHumanEdits: true, inspection: true, molecule: false, skipsDescriptionGate: true, params: { description: required('string') }, help: {
     summary: 'Keep unconfirmed project description input without writing history.', group: 'project',
-    examples: ['molbench setDescriptionDraft --doc project --description @description.txt'],
+    examples: ['molbench setDescriptionDraft --doc <documentKey> --description @description.txt'],
     notes: ['Confirm through previewProjectDetails and commitCandidate; saving requires confirming or cancelling this input.'],
     result: '{baseState, descriptionDraft}.',
   } } as const),
   cancelDescriptionDraft: Object.freeze({ ...defaults, waitsForHumanEdits: true, inspection: true, molecule: false, skipsDescriptionGate: true, params: {  }, help: {
     summary: 'Discard unconfirmed description input without changing project history.', group: 'project',
-    examples: ['molbench cancelDescriptionDraft --doc project'], result: '{baseState, descriptionDraft:null}.',
+    examples: ['molbench cancelDescriptionDraft --doc <documentKey>'], result: '{baseState, descriptionDraft:null}.',
   } } as const),
   previewProjectDetails: Object.freeze({ ...defaults, waitsForHumanEdits: true, readOnly: true, projectChange: true, skipsDescriptionGate: true, params: { content: optional('string'), description: optional('string'), globalPrimerSettings: optional('PrimerSettings'), name: optional('string') }, help: {
     summary: 'Preview project name, description or global primer settings changes.',
     group: 'project',
     notes: ['Only the fields you pass change; an empty call leaves the content unchanged.'],
-    examples: ['molbench previewProjectDetails --doc project --name \'pUC19 build\' --description @description.txt'],
-    result: 'candidate table and a ready-to-run commit command.',
+    examples: ['molbench previewProjectDetails --doc <documentKey> --name \'pUC19 build\' --description @description.txt'],
+    result: 'Default --json result.candidates[] includes candidateId, label and projectDetails with the proposed name, description and globalPrimerSettings. With --content full, the proposed values are in each candidate’s project.name, project.strategy.description and project.strategy.globalPrimerSettings.',
     candidates: true,
     errors: {
       INVALID_PROJECT_NAME: 'provide a nonempty name.',
@@ -739,7 +746,7 @@ export const OPERATIONS = Object.freeze({
   } } as const),
   inspectProjectReferences: Object.freeze({ ...defaults, readsProjectReferences: true, readOnly: true, inspection: true, documentScoped: true, skipsDescriptionGate: true, molecule: false, params: { referenceReadPackage: optional('ReferenceReadPackage'), followMoves: optional('boolean') }, help: {
     summary: 'Check project references and follow a uniquely verified move within the original root.', group: 'read',
-    examples: ['molbench inspectProjectReferences --doc project --json'],
+    examples: ['molbench inspectProjectReferences --doc <documentKey> --json'],
     result: 'Direct matches or changes, chain verification, and any blocking reasons and paths.',
   } } as const),
   previewAddProjectReference: Object.freeze({ ...defaults, readsProjectReferences: true, readOnly: true, waitsForHumanEdits: true, projectChange: true, molecule: false, params: {
@@ -749,13 +756,13 @@ export const OPERATIONS = Object.freeze({
     params: { path: { description: 'Local upstream path in an attached root; read by this CLI.' },
       target: { description: 'Upstream {rootId,path} in an attached root, instead of --path.' },
       kind: { description: 'PROJECT_TARGET for a project target, or MOLECULE_ROOT for an independent document root.' } },
-    examples: ['molbench previewAddProjectReference --doc project --path ./upstream.mbproj --kind PROJECT_TARGET'],
+    examples: ['molbench previewAddProjectReference --doc <documentKey> --path ./upstream.mbproj --kind PROJECT_TARGET'],
   } } as const),
   previewAdoptProjectReference: Object.freeze({ ...defaults, readsProjectReferences: true, readOnly: true, waitsForHumanEdits: true, projectChange: true, molecule: false, params: {
     sourceId: required('number'), content: optional('string'), referenceReadPackage: optional('ReferenceReadPackage'),
   }, help: {
     summary: 'Preview adopting the referenced file’s current saved version.', group: 'project', candidates: true,
-    examples: ['molbench previewAdoptProjectReference --doc project --sourceId 4'],
+    examples: ['molbench previewAdoptProjectReference --doc <documentKey> --sourceId 4'],
   } } as const),
   previewRelocateProjectReference: Object.freeze({ ...defaults, readsProjectReferences: true, readOnly: true, waitsForHumanEdits: true, projectChange: true, molecule: false, params: {
     sourceId: required('number'), path: { ...optional('string'), format: 'path' }, target: optional('ReferencePosition'), content: optional('string'), referenceReadPackage: optional('ReferenceReadPackage'),
@@ -763,19 +770,19 @@ export const OPERATIONS = Object.freeze({
     summary: 'Preview pointing a reference at a different saved file.', group: 'project', candidates: true, oneOf: [['path', 'target']],
     params: { path: { description: 'New local upstream path in an attached root; read by this CLI.' },
       target: { description: 'New upstream {rootId,path} in an attached root, instead of --path.' } },
-    examples: ['molbench previewRelocateProjectReference --doc project --sourceId 4 --path ./moved.mbproj'],
+    examples: ['molbench previewRelocateProjectReference --doc <documentKey> --sourceId 4 --path ./moved.mbproj'],
   } } as const),
   previewDetachProjectReference: Object.freeze({ ...defaults, readOnly: true, waitsForHumanEdits: true, projectChange: true, molecule: false, params: {
     sourceId: required('number'), content: optional('string'),
   }, help: {
     summary: 'Preview detaching the reference and keeping its local snapshot.', group: 'project', candidates: true,
-    examples: ['molbench previewDetachProjectReference --doc project --sourceId 4'],
+    examples: ['molbench previewDetachProjectReference --doc <documentKey> --sourceId 4'],
   } } as const),
   previewRecompute: Object.freeze({ ...defaults, waitsForHumanEdits: true, readOnly: true, timeout: 'calculation', molecule: false, deletion: true, params: { content: optional('string') }, help: {
     summary: 'Preview recomputing pending (stale) steps of the current scheme.',
     group: 'project',
-    examples: ['molbench previewRecompute --doc project'],
-    result: 'candidate table and a ready-to-run commit command; recomputed steps and overwrite warnings are in --json.',
+    examples: ['molbench previewRecompute --doc <documentKey>'],
+    result: 'Candidate table; recomputed steps and overwrite warnings are in --json.',
     candidates: true,
     errors: {
       RECOMPUTE_TARGET_REQUIRED: 'designate a final product first.',
@@ -785,8 +792,8 @@ export const OPERATIONS = Object.freeze({
   previewReplay: Object.freeze({ ...defaults, waitsForHumanEdits: true, readOnly: true, timeout: 'calculation', skipsDescriptionGate: true, molecule: false, deletion: true, params: { content: optional('string'), replacements: required('object'), targetSequenceId: optional('number') }, help: {
     summary: 'Preview rebuilding replaced materials from recorded templates.',
     group: 'project',
-    examples: ['molbench previewReplay --doc project --replacements @replacements.json --targetSequenceId 4'],
-    result: 'candidate table and a ready-to-run commit command; the rebuild summary is in --json.',
+    examples: ['molbench previewReplay --doc <documentKey> --replacements @replacements.json --targetSequenceId 4'],
+    result: 'Export the rebuilt project separately with molbench exportNativeFile --doc <documentKey> --kind project --candidateId <candidateId> --json.',
     candidates: true,
     errors: {
       REPLAY_REPLACEMENTS_REQUIRED: 'provide a nonempty replacement map.',
@@ -799,8 +806,8 @@ export const OPERATIONS = Object.freeze({
     summary: 'Preview removing a sequencing-read attachment from a material.',
     group: 'project',  oneOf: [['fileName', 'attachmentId']],
     notes: ['Removes only the link to this material; the attachment remains available in history.'],
-    examples: ['molbench previewRemoveAttachment --doc project --sequenceId 1 --fileName read1.ab1'],
-    result: 'candidate table and a ready-to-run commit command.',
+    examples: ['molbench previewRemoveAttachment --doc <documentKey> --sequenceId 1 --fileName read1.ab1'],
+    result: 'Candidate table with candidateId and warnings.',
     candidates: true,
     errors: {
       ATTACHMENT_NOT_ASSOCIATED: 'the file is not attached to that sequence.',
@@ -809,8 +816,8 @@ export const OPERATIONS = Object.freeze({
   previewRenameMaterial: Object.freeze({ ...defaults, waitsForHumanEdits: true, readOnly: true, projectChange: true, params: { content: optional('string'), sequenceId: required('number'), name: required('string') }, help: {
     summary: 'Preview renaming a material (name and GenBank LOCUS only).',
     group: 'project',
-    examples: ['molbench previewRenameMaterial --doc project --sequenceId 3 --name \'pUC19 insert\''],
-    result: 'candidate table and a ready-to-run commit command.',
+    examples: ['molbench previewRenameMaterial --doc <documentKey> --sequenceId 3 --name \'pUC19 insert\''],
+    result: 'Candidate table with candidateId and warnings.',
     candidates: true,
     errors: {
       MATERIAL_NOT_FOUND: 'choose a completed material.',
@@ -822,8 +829,8 @@ export const OPERATIONS = Object.freeze({
     summary: 'Preview changing an existing step\'s inputs, type or parameters.',
     group: 'project',
     notes: ['Only unfinished steps can use previewUpdateStep. For a completed product, call previewOperation with targetSourceId set to the step ID, then commit a candidate to replace this step in the current scheme.'],
-    examples: ['molbench previewUpdateStep --doc project --sourceId 4 --inputIds 1,2'],
-    result: 'candidate table and a ready-to-run commit command.',
+    examples: ['molbench previewUpdateStep --doc <documentKey> --sourceId 4 --inputIds 1,2'],
+    result: 'Candidate table with candidateId and warnings.',
     candidates: true,
     errors: {
       PROJECT_STEP_NOT_FOUND: 'use an existing sourceId.',
@@ -836,8 +843,8 @@ export const OPERATIONS = Object.freeze({
   previewUseMaterial: Object.freeze({ ...defaults, waitsForHumanEdits: true, readOnly: true, deletion: true, params: { content: optional('string'), records: optional('array'), selectedRecords: optional('number[]'), targetSourceId: optional('number'), candidateId: optional('string') }, help: {
     summary: 'Preview turning a shown read-only material into an editable copy.',
     group: 'preview', oneOf: [['records', 'candidateId']],
-    examples: ['molbench previewUseMaterial --doc project --records @material.json'],
-    result: 'candidate table and a ready-to-run commit command.',
+    examples: ['molbench previewUseMaterial --doc <documentKey> --records @material.json'],
+    result: 'Candidate table with candidateId and warnings.',
     candidates: true,
     errors: {
       NOT_MATERIAL_IMPORT_CANDIDATE: 'candidateId must name an import/material preview.',
@@ -857,8 +864,8 @@ export const OPERATIONS = Object.freeze({
     summary: 'Preview importing sequencing reads as verification attachments.',
     group: 'preview',
     params: { files: { example: '[{"name":"read1.ab1","contentBase64":"..."}]', description: 'Read files as {name,contentBase64} descriptors.' } },
-    examples: ['molbench previewVerificationImport --doc project --sequenceId 1 --files @reads.json'],
-    result: 'candidate table and a ready-to-run commit command; per-file warnings are in --json.',
+    examples: ['molbench previewVerificationImport --doc <documentKey> --sequenceId 1 --files @reads.json'],
+    result: '--json result.candidates[] includes candidateId and warnings for the batch. With --content full, each candidate includes attachments and project.strategy.files (file_name, sequence_id, attachmentId, alignment).',
     candidates: true,
     errors: {
       VERIFICATION_SEQUENCE_MISSING: 'choose an existing sequenceId.',

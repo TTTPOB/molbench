@@ -7,11 +7,11 @@ type MainAppBarProps = { onOpenShortcuts: () => void; onOpenDocumentation: () =>
 function MainAppBar({ onOpenShortcuts, onOpenDocumentation }: MainAppBarProps) {
   const { t } = useTranslation('ui');
   const helpMenu = [
-    { display: t('collab:shortcuts.title') + ' · F2', onClick: onOpenShortcuts },
     { display: t('ui:documentation'), onClick: onOpenDocumentation },
+    { display: t('collab:shortcuts.title') + ' · F2', onClick: onOpenShortcuts },
   ];
   return <div className="project-utilities" style={{ display: 'flex', alignItems: 'center' }}>
-    <ButtonWithMenu menuItems={helpMenu}>{t('ui:help')}</ButtonWithMenu>
+    <ButtonWithMenu menuItems={helpMenu} hint={t('collab:shortcuts.holdHint')}>{t('ui:help')}</ButtonWithMenu>
   </div>;
 }
 

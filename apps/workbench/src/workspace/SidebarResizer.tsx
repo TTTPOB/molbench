@@ -58,7 +58,6 @@ export default function SidebarResizer({ side, controls, label, width, min, max,
     }}
     onPointerDown={event => {
       if (!drag.start(event, width)) return;
-      event.currentTarget.focus();
       // Change the root only at drag boundaries, not when arbitrary descendants mount.
       workbench.current = event.currentTarget.closest<HTMLElement>('.cloning-workbench');
       workbench.current?.setAttribute('data-resizing', '');

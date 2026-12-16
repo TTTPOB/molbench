@@ -16,10 +16,10 @@ type Action<Args extends unknown[] = []> = (...args: Args) => void | Promise<unk
 type Props = {
   dirty?: boolean; busy?: boolean; hasDraft?: boolean; requiresDraftResolution?: boolean; documentKind?: 'project' | 'molecule'; noDocument?: boolean;
   onNewProject?: Action; onDuplicateProject?: Action; onOpenFolder?: Action;
-  onOpenFiles?: Action<Parameters<PickerProps['onFiles']>>; beforePickOpen?: PickerProps['beforePick'];
+  onOpenFiles?: Action<Parameters<PickerProps['onFiles']>>; onOpenHandles?: PickerProps['onOpenHandles']; beforePickOpen?: PickerProps['beforePick'];
   openPickerOptions?: PickerProps['pickerOptions']; onSave?: Action; onSaveAs?: Action; onSaveMolecule?: Action;
   onExportProject?: Action; onExportSequence?: Action<['genbank' | 'fasta']>; onExportPrimers?: Action;
-  onImportMaterials?: Action<[File[]]>; status?: unknown; fileLocation?: string;
+  onImportMaterials?: Action<[File[]]>; status?: unknown; fileLocation?: string; historyNavigation?: React.ReactNode; editorCommands?: React.ReactNode;
   onError?: (cause: unknown, context: string) => void;
 };
 const isRecord = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === 'object';
@@ -53,7 +53,7 @@ const FileMenuItem = React.forwardRef<HTMLLIElement, MenuItemProps & { reason: s
 export default function ProjectFilesPanel({
   dirty = false, busy = false, hasDraft = false, requiresDraftResolution = hasDraft, documentKind = 'project', noDocument = false,
   onNewProject, onDuplicateProject, onOpenFolder,
-  onOpenFiles, beforePickOpen, openPickerOptions, onSave, onSaveAs, onSaveMolecule, onExportProject, onExportSequence, onExportPrimers, onImportMaterials, status, fileLocation, onError,
+  onOpenFiles, onOpenHandles, beforePickOpen, openPickerOptions, onSave, onSaveAs, onSaveMolecule, onExportProject, onExportSequence, onExportPrimers, onImportMaterials, status, fileLocation, historyNavigation, editorCommands, onError,
 }: Props) {
   useTranslation('collab');
   const fileAccess = React.useContext(BrowserFileContext);
@@ -81,14 +81,15 @@ export default function ProjectFilesPanel({
   };
   const open = () => openRef.current?.open();
   const openFiles = async (...args: Parameters<PickerProps['onFiles']>) => { await invoke(onOpenFiles, 'open', ...args); };
-  useFileShortcuts((command, event) => {
-    const reason = event.isComposing || event.keyCode === 229 || hasUncommittedSequenceInput() ? t('collab:projectFiles.finishInput') : busy ? t('collab:workbenchContext.busy') : noDocument && command !== 'open' ? t('collab:documentSessions.noDocument') : requiresDraftResolution && command !== 'open' ? t('collab:projectFiles.resolveDraft')
+    const shortcutReason = (command: string, event: KeyboardEvent) => event.isComposing || event.keyCode === 229 || hasUncommittedSequenceInput() ? t('collab:projectFiles.finishInput') : busy ? t('collab:workbenchContext.busy') : noDocument && command !== 'open' ? t('collab:documentSessions.noDocument') : requiresDraftResolution && command !== 'open' ? t('collab:projectFiles.resolveDraft')
       : document.querySelector('[role="dialog"], [role="alertdialog"]') ? t('collab:projectFiles.finishDialog') : null;
+  useFileShortcuts((command, event) => {
+    const reason = shortcutReason(command, event);
     if (reason) { setShortcutError(reason); return; }
     setShortcutError(null);
     if (command === 'open') open();
     else invoke(command === 'saveAs' ? onSaveAs : onSave, command);
-  });
+  }, (id, event) => !shortcutReason(id, event));
   const messages = toMessages(status);
   const importFormats = isRecord(status) && Array.isArray(status.importFormat) ? status.importFormat.filter((dialect): dialect is string => typeof dialect === 'string') : [];
   const statusState = isRecord(status) && !Array.isArray(status) ? status.state : undefined;
@@ -107,7 +108,9 @@ export default function ProjectFilesPanel({
   const statusDetails = [fileLocation || (isRecord(status) ? status.fileName : undefined), ...messages.map(message => message.message)].filter(Boolean).join('\n');
   return <Box className="workbench-file-actions" data-testid="files-panel">
     <Button ref={fileMenuRef} aria-haspopup="menu" aria-expanded={Boolean(menuAnchor)} disabled={busy} onClick={event => setMenuAnchor(event.currentTarget)}>{t('collab:projectFiles.file')}</Button>
-    <Tooltip title={saveReason}><span><Button variant="text" aria-keyshortcuts="Control+S Meta+S" aria-description={saveReason || undefined} data-testid="files-save" disabled={!!saveReason} onClick={() => invoke(onSave, 'save')}>{t('collab:projectFiles.save')}</Button></span></Tooltip>
+    {editorCommands}
+    <Tooltip title={saveReason}><span><Button variant="text" data-shortcut="save" aria-keyshortcuts="Control+S Meta+S" aria-description={saveReason || undefined} data-testid="files-save" disabled={!!saveReason} onClick={() => invoke(onSave, 'save')}>{t('collab:projectFiles.save')}</Button></span></Tooltip>
+    {historyNavigation}
     {!noDocument && <span className="workbench-save-status" data-testid="files-status" data-dirty={dirty} title={statusDetails} role="status">{label}</span>}
     {!noDocument && importFormats.map(dialect => <Tooltip key={dialect} title={t('ui:genbankDialect.' + dialect + '.tooltip')}>
       <Chip size="small" variant="outlined" data-testid="files-import-format" label={t('ui:genbankDialect.' + dialect + '.label')} />
@@ -128,7 +131,7 @@ export default function ProjectFilesPanel({
       }}>
       {onNewProject && <MenuItem disabled={busy} onClick={() => invoke(onNewProject, 'newProject')}>{t('collab:projectFiles.newProject')}</MenuItem>}
       <LocalFilePicker presentation="menu" onFolderOpen={closeMenu} ref={openRef} label={t('collab:projectFiles.open')} accept={DOCUMENT_FILE_ACCEPT} multiple disabled={busy}
-        onFiles={openFiles} beforePick={beforePickOpen} pickerOptions={openPickerOptions}
+        onFiles={openFiles} onOpenHandles={onOpenHandles} beforePick={beforePickOpen} pickerOptions={openPickerOptions}
         buttonProps={{ 'aria-keyshortcuts': 'Control+O Meta+O' }} inputProps={{ 'data-testid': 'files-open-input' }} />
       {addFolder && <MenuItem disabled={busy || !window.showDirectoryPicker} onClick={() => invoke(addFolder, 'openFolder')}>{t('collab:library.roots.attach')}</MenuItem>}
       <Divider />

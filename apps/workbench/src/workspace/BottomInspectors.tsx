@@ -1,12 +1,12 @@
 import React, { useRef } from 'react';
 import { useBrowserPreference } from '../preferences/browserPreferences.ts';
 import { useTranslation } from '@molbench/i18n';
-import { Button } from '@mui/material';
+import { Button, Tooltip } from '@mui/material';
 import ToolPanel from '@molbench/ui/components/ToolPanel';
 import ExpandLess from '@mui/icons-material/ExpandLess';
 import ExpandMore from '@mui/icons-material/ExpandMore';
 import History from '@mui/icons-material/History';
-import InfoOutlined from '@mui/icons-material/InfoOutlined';
+import DataObject from '@mui/icons-material/DataObject';
 
 import type HistoryPanel from '../history/HistoryPanel';
 type Props = { history?: React.ReactNode; diagnostics?: React.ReactNode };
@@ -21,7 +21,7 @@ export default function BottomInspectors({ history, diagnostics }: Props) {
   }) : history, [history, setActive]);
   const allPanels: { id: NonNullable<typeof active>; content: React.ReactNode; label: string; Icon: typeof History }[] = [
     { id: 'history', content: history, label: t('bottomInspectors.history'), Icon: History },
-    { id: 'diagnostics', content: diagnostics, label: t('bottomInspectors.moreInformation'), Icon: InfoOutlined },
+    { id: 'diagnostics', content: diagnostics, label: t('bottomInspectors.moreInformation'), Icon: DataObject },
   ];
   const panels = allPanels.filter(panel => panel.content);
   return <div className="workbench-bottom-inspectors" onKeyDown={event => {
@@ -37,9 +37,11 @@ export default function BottomInspectors({ history, diagnostics }: Props) {
       const open = active === id;
       const Arrow = open ? ExpandMore : ExpandLess;
       return <div className={'workbench-' + id} key={id}>
-        <Button variant="text" size="small" type="button" sx={{ gap: 0.5 }} id={'workbench-' + id + '-toggle'}
-          ref={element => { triggers.current[id] = element; }} aria-expanded={open} aria-controls={'workbench-' + id + '-panel'}
-          onClick={() => setActive(open ? null : id)}><Icon /><span>{label}</span><Arrow data-testid={'inspector-' + id + '-arrow'} data-direction={open ? 'down' : 'up'} /></Button>
+        <Tooltip describeChild title={id === 'diagnostics' ? t('bottomInspectors.diagnosticsHint') : ''}>
+          <Button variant="text" size="small" type="button" sx={{ gap: 0.5 }} id={'workbench-' + id + '-toggle'}
+            ref={element => { triggers.current[id] = element; }} aria-expanded={open} aria-controls={'workbench-' + id + '-panel'}
+            onClick={() => setActive(open ? null : id)}><Icon /><span>{label}</span><Arrow data-testid={'inspector-' + id + '-arrow'} data-direction={open ? 'down' : 'up'} /></Button>
+        </Tooltip>
       </div>;
     })}
     </footer>

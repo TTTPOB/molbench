@@ -44,7 +44,7 @@ export default function SequenceTextPreview({ molecule, active = true }: { molec
     catch { setCopyResult({ text: result.text, ok: false }); }
   };
   return <Stack component="section" aria-label={t('sequenceText.tab')} spacing={1.5} sx={{ minWidth: 0, height: '100%' }}>
-    <Stack direction="row" alignItems="center" spacing={1}>
+    <Stack direction="row" alignItems="last baseline" gap={1} flexWrap="wrap">
       <TextField select size="small" label={t('sequenceText.format')} SelectProps={{ inputProps: { 'aria-label': t('sequenceText.format') } }} value={format} sx={{ minWidth: 150 }}
         onChange={event => { if (event.target.value === 'genbank' || event.target.value === 'fasta' || event.target.value === 'json') setFormat(event.target.value); }}>
         <MenuItem value="genbank">{t('ove:fileFormats.genbank')}</MenuItem>

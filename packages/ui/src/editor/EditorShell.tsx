@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { DragDropContext, Droppable, type DropResult } from '@hello-pangea/dnd';
 import { Box } from '@mui/material';
 import { useTranslation } from '@molbench/i18n';
-import type { EditorViewPanel } from '../config/sequenceViewPanels';
+import { canSplitSequencePane, type EditorViewPanel } from '../config/sequenceViewPanels';
 import { notifyLayoutResize } from '../hooks/useSettledSize';
 import useResizeDrag from '../hooks/useResizeDrag';
 
@@ -99,12 +99,12 @@ export default function EditorShell({ panels, toolbar, toolbarPortalTarget, noti
               onResize(fractions.map((value, index) => index === groupIndex - 1 ? next : index === groupIndex ? left + right - next : value));
             }} sx={{ width: 6, flexShrink: 0, cursor: 'col-resize', touchAction: 'none', bgcolor: 'divider', '&:hover, &:focus-visible': { bgcolor: 'primary.main' } }} />}
           <Box data-editor-pane-group={groupIndex} sx={{ display: visible ? 'flex' : 'none', flexDirection: 'column', flex: (preview ?? fractions)[groupIndex], minWidth: 0, minHeight: 0 }}>
-            {!compactTabs && renderTabs(group, groupIndex)}
+            {(!compactTabs || panels.length > 1) && renderTabs(group, groupIndex)}
             {active ? <PaneViewport key={active.id} panel={active} renderPanel={renderPanel} onActivatePanel={onActivatePanel} selectionDock={selectionDock} /> : <Box role="status">{t('noPanel')}</Box>}
           </Box>
         </React.Fragment>;
       })}
-      {panels.length === 1 && <Droppable droppableId="editor-tabs-1" direction="horizontal">
+      {panels.length === 1 && canSplitSequencePane(panels[0]) && <Droppable droppableId="editor-tabs-1" direction="horizontal">
         {(provided, snapshot) => <Box ref={provided.innerRef} {...provided.droppableProps}
           sx={{ position: 'absolute', right: 0, top: 0, width: '50%', height: '100%', zIndex: dragging ? 1 : -1,
             visibility: dragging ? 'visible' : 'hidden', pointerEvents: dragging ? 'auto' : 'none',

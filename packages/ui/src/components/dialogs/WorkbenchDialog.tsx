@@ -9,8 +9,10 @@ export interface WorkbenchDialogProps extends Omit<DialogProps, 'open' | 'title'
   open?: boolean;
   title: React.ReactNode;
   children?: React.ReactNode;
+  titleOnly?: boolean;
   actions?: React.ReactNode;
   leadingAction?: React.ReactNode;
+  trailingAction?: React.ReactNode;
   onClose?: (event: object, reason: WorkbenchDialogCloseReason) => void;
   contentSx?: SxProps<Theme>;
   closeDisabled?: boolean;
@@ -19,8 +21,8 @@ export interface WorkbenchDialogProps extends Omit<DialogProps, 'open' | 'title'
 }
 
 export default function WorkbenchDialog({
-  open = true, title, onClose, children, actions, leadingAction, maxWidth = 'sm', fullWidth = true,
-  contentSx, PaperProps = {}, closeDisabled = false, hideCloseButton = false, closeOnBackdrop = false,
+  open = true, title, onClose, children, actions, leadingAction, trailingAction, maxWidth = 'sm', fullWidth = true,
+  titleOnly = false, contentSx, PaperProps = {}, closeDisabled = false, hideCloseButton = false, closeOnBackdrop = false,
   ...dialogProps
 }: WorkbenchDialogProps) {
   const { t } = useTranslation('ui');
@@ -55,13 +57,14 @@ export default function WorkbenchDialog({
       if (closeOnBackdrop) backdropGesture.current.up = isBackdropTarget(event);
     }}
     PaperProps={PaperProps}>
-    <Box sx={{ display: 'flex', alignItems: 'center', flexShrink: 0, borderBottom: 1, borderColor: 'divider' }}>
+    <Box sx={{ display: 'flex', alignItems: 'center', flexShrink: 0, borderBottom: titleOnly ? 0 : 1, borderColor: 'divider' }}>
       {leadingAction}
       <DialogTitle id={titleId} sx={{ flex: 1, minWidth: 0 }}>{title}</DialogTitle>
+      {trailingAction}
       {!hideCloseButton && <Tooltip title={t('ui:dismiss_dialog')}><span><IconButton type="button" aria-label={t('ui:dismiss_dialog')} disabled={closeDisabled} onClick={event => handleClose(event, 'closeButtonClick')}
         size="small" color="inherit" sx={{ mr: 1, flexShrink: 0 }}><CloseIcon fontSize="small" /></IconButton></span></Tooltip>}
     </Box>
-    <DialogContent sx={[{ p: 2, minHeight: 0 }, ...(Array.isArray(contentSx) ? contentSx : [contentSx])]}>{children}</DialogContent>
+    {!titleOnly && <DialogContent sx={[{ p: 2, minHeight: 0 }, ...(Array.isArray(contentSx) ? contentSx : [contentSx])]}>{children}</DialogContent>}
     {actions && <DialogActions sx={{ flexShrink: 0 }}>{actions}</DialogActions>}
   </Dialog>;
 }

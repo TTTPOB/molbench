@@ -1,5 +1,5 @@
 {
-  "splitViews": { "cancel": "取消分屏", "closePane": "关闭此窗格" },
+  "splitViews": { "generic": "将当前视图移到右侧分屏", "closePane": "关闭此窗格", "moreViews": "更多窗格视图" },
   "fragmentClipboard": {
     "editRangeRequired": "片段选区的上下链边界不同，不能直接编辑。请改选普通范围，或放置光标后再输入、删除或粘贴。",
     "insertedWithoutOverhangs": "已按序列碱基插入，未保留片段突出端。要保留末端，请在原片段上选择“从选区新建材料”。"
@@ -20,6 +20,8 @@
   "annotationGroup": {
     "expand": "展开 {{count}} 个标签",
     "list": "图谱标签",
+    "positionedLabel": "{{name}}（{{position}}）",
+    "heading": "{{heading}}（{{count}}）",
     "rowList": "序列行标签",
     "close": "关闭标签列表",
     "printLegendTitle": "折叠标签成员",
@@ -42,7 +44,7 @@
   "copyOptions": "复制选项",
   "create": "创建",
   "exportSequence": "导出序列",
-  "print": "打印",
+  "print": "打印图谱",
   "properties": "属性",
   "changeCase": "更改大小写",
   "changeCircularLinear": "更改环状/线性",
@@ -442,8 +444,8 @@
   "panels": {
     "map": "图谱",
     "mapCompact": "图谱",
-    "sequencing": "比对",
-    "sequencingCompact": "比对",
+    "sequencing": "测序比对",
+    "sequencingCompact": "测序比对",
     "rail": "线性图谱",
     "railCompact": "线性",
     "sequence": "序列",
@@ -462,7 +464,7 @@
   "length": "长度",
   "isEditable": "可编辑",
   "description": "描述",
-  "hideShow": "隐藏/显示",
+  "showAnnotation": "显示{{name}}",
   "new": "新建",
   "delete": "删除",
   "visibilityFilter": "可见性筛选",
@@ -485,7 +487,7 @@
   "openEditor": "打开编辑器",
   "noPanel": "未找到面板",
   "collapseSplit": "关闭分屏",
-  "viewSplit": "分屏查看",
+  "viewSplit": "将“{{view}}”移到右侧分屏",
   "viewFullscreen": "全屏查看",
   "minimizeTab": "还原标签页",
   "addTab": "+ 添加标签页",
@@ -785,8 +787,6 @@
   "savedAlignmentNumber": "已保存比对 {{number}}",
   "template": "模板",
   "untitledSequence": "未命名序列",
-  "scaleChromatogramUp": "增大测序峰图幅度",
-  "scaleChromatogramDown": "减小测序峰图幅度",
   "zoom": "缩放",
   "rotate": "旋转",
   "rotateCounterclockwise": "逆时针旋转",

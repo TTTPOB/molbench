@@ -41,18 +41,18 @@ function SourceTypeSelector({ source }: { source: Pick<ProjectSnapshotData['sour
     // See https://github.com/OpenCloning/OpenCloning_frontend/issues/101
     if (inputSequences.length < 2) {
       options.push(<MenuItem key="RestrictionEnzymeDigestionSource" value="RestrictionEnzymeDigestionSource">{t('ui:restriction')}</MenuItem>);
-      options.push(<MenuItem key="PCRSource" value="PCRSource">PCR</MenuItem>);
+      options.push(<MenuItem key="PCRSource" value="PCRSource">{t('ui:selectionToolbar.operations.pcr')}</MenuItem>);
       options.push(<MenuItem key="PolymeraseExtensionSource" value="PolymeraseExtensionSource">{t('ui:polymerase_extension')}</MenuItem>);
     }
     options.push(<MenuItem key="LigationSource" value="LigationSource">{t('ui:ligation')}</MenuItem>);
     options.push(<MenuItem key="GibsonAssemblySource" value="GibsonAssemblySource">{t('ui:gibson_assembly')}</MenuItem>);
     options.push(<MenuItem key="HomologousRecombinationSource" value="HomologousRecombinationSource">{t('ui:homologous_recombination')}</MenuItem>);
-    options.push(<MenuItem key="CRISPRSource" value="CRISPRSource">CRISPR</MenuItem>);
+    options.push(<MenuItem key="CRISPRSource" value="CRISPRSource">{t('ui:operationTypes.crispr')}</MenuItem>);
     options.push(<MenuItem key="RestrictionAndLigationSource" value="RestrictionAndLigationSource">{t('ui:restriction_ligation_golden_gate')}</MenuItem>);
     options.push(<MenuItem key="OverlapExtensionPCRLigationSource" value="OverlapExtensionPCRLigationSource">{t('ui:join_overlap_extension_pcr_fragments')}</MenuItem>);
-    options.push(<MenuItem key="InFusionSource" value="InFusionSource">In-Fusion</MenuItem>);
+    options.push(<MenuItem key="InFusionSource" value="InFusionSource">{t('ui:operationTypes.inFusion')}</MenuItem>);
     options.push(<MenuItem key="InVivoAssemblySource" value="InVivoAssemblySource">{t('ui:in_vivo_assembly')}</MenuItem>);
-    options.push(<MenuItem key="GatewaySource" value="GatewaySource">Gateway</MenuItem>);
+    options.push(<MenuItem key="GatewaySource" value="GatewaySource">{t('ui:operationTypes.gateway')}</MenuItem>);
     options.push(<MenuItem key="CreLoxRecombinationSource" value="CreLoxRecombinationSource">{t('ui:cre_lox_recombination')}</MenuItem>);
     options.push(<MenuItem key="RecombinaseSource" value="RecombinaseSource">{t('ui:recombinase')}</MenuItem>);
   }

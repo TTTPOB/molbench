@@ -6,9 +6,11 @@ import { getDnaColor } from "@molbench/core/editor/dnaColors";
 import type { GlyphProps } from './drawAnnotations';
 type CircularDnaSequenceProps = Pick<GlyphProps, 'rotationRadians' | 'annotation' | 'showReverseSequence' | 'showDnaColors' | 'showSeqText' | 'totalAngle' | 'radius'> & { textHeightOffset?: number };
 
+export const letterInset = 5, letterPitch = 15;
+
 export function CircularDnaSequence({
   rotationRadians,
-  textHeightOffset = -5,
+  textHeightOffset = -letterInset,
   annotation,
   showReverseSequence,
   showDnaColors,
@@ -40,7 +42,7 @@ export function CircularDnaSequence({
       <text
         {...getShared({
           textHeightOffset: showReverseSequence
-            ? textHeightOffset - 15
+            ? textHeightOffset - letterPitch
             : textHeightOffset
         })}
       >

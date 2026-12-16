@@ -1,56 +1,65 @@
 ---
 name: molbench
-description: 用 molbench CLI 操作共享工作区中的文档：读取材料、比较候选、提交修改和保存工程。适用于核对引物位点、比较克隆方案或解释测序结果。
+description: 用 molbench CLI 在共享工作区查找文件、读取材料、与用户共同审阅具体位置、比较候选、提交修改和保存工程。适用于核对引物位点、比较克隆方案、审阅或解释测序结果。
 ---
 
 # MolBench
 
-用 `molbench --help` 找命令，用 `molbench <command> --help` 查参数、坐标约定和回执示例。帮助可离线查看。升级 CLI 后，重跑 `molbench setup skill` 更新本指南；安装时指定过 `--dir` 的，沿用原目录。
+单次操作直接用 shell。离线找命令用 `molbench --help` 或按英文关键词搜 `molbench help --search <text>`。想一起看几条命令的简明用法和例子，试试 `molbench help inspectWorkspace py link`。查单条命令的参数、坐标和回执用 `molbench <command> --help`。
 
-## 找到工作区和文档
+## 找到目标
 
-1. 运行 `molbench session show` 核对工作区 ID 和 bridge 地址。首次连接用 `molbench setup`；只想临时切换时，给本次命令传 `--session`，必要时加 `--bridge`。
-2. 用 `molbench inspectWorkspace --json` 找到目标文档的 `documentKey`，再用 `molbench inspectSequence --doc <documentKey> --all --content meta` 列出材料。按任务读取相应材料和区间。要沿用浏览器选区，先读取选区，再显式传入材料 ID 和坐标。
-3. 读命令通常默认读取活动文档。要连续操作同一份文档，显式传 `--doc <documentKey>`；材料标签的 `viewKey` 不能代替文档键。对于帮助中标有 `(needs --doc)` 的命令，也可以用 `molbench use <documentKey>` 记录目标。这项设置仅对当前 bridge 和工作区生效，不改变读命令的默认目标。
+用 `molbench session show` 核对工作区 ID 和 bridge 地址。首次连接用 `molbench setup`，临时切换用 `--session`，必要时加 `--bridge`。连接失败时核对地址和工作区；协议不匹配时用 `molbench --version` 核对版本和协议指纹。
 
-找不到工作区（`CLI_SESSION_REQUIRED`、`SESSION_NOT_FOUND`）时，向用户核对目标 ID；连不上 bridge（`CLI_BRIDGE_UNREACHABLE`）时，检查地址和连通性。遇到 `CLI_PROTOCOL_MISMATCH`，用 `molbench --version` 查看协议指纹，换用与服务匹配的 CLI。
+`molbench inspectWorkspace --json` 不传 `--doc`，只列已打开的文档，可能含未保存改动。`--content` 会改变列表路径：
 
-## 给用户指出位置时附上链接
+- `meta`（默认）：`result.documents`。
+- `full`：改读 `result.workspace.openedDocuments`。按 `documentKey` 查 `projectDetails` 的 `name`、已确认的 `description` 和 `scheme.target`；与 `projectDetails` 同级的 `hasDescriptionDraft` 只表示是否有说明草稿。
 
-在回复里提到具体的材料、注释、引物、操作步骤或坐标范围时，用 `molbench link` 生成链接附上，用户点开就会跳到那里并选中。参数见 `molbench link --help`。
+没有草稿也可能有未提交候选。用同一文档的 `preview.previewId` 查摘要：`molbench inspectPreview --doc <documentKey> --previewId <previewId> --json`。例如，待审的工程说明在默认摘要 `result.candidates[].projectDetails.description` 中，需要整份工程时再加 `--content full`。工作区候选用 `result.workspace.pendingDocument.previewId`，省去 `--doc`。
 
-- 具名对象优先：`--annotation`、`--primer` 或 `--step`，再加 `--range` 作为后备，对方内容改过、名字找不到时会退到坐标。
-- 工程里要用 `--sequenceId` 写明材料：同一条注释会被下游材料继承，只写名字分不清是哪一份。
-- 输出只有 `/go#…`（stderr 有提示）时，说明这个工作区还没在浏览器里打开过：照样给出这段，并请用户先打开工作区。
-- 只有从已添加文件夹里打开的文件才能生成链接。新建还没保存的文档，先 `save --path` 存到已添加的文件夹里。
-- 链接只负责跳转，不会改动工程。
+列表为空也能找文件：
 
-## 预览、提交和保存
+- `molbench root list` 列挂载目录，`molbench search <关键词>` 查文件索引。留意索引状态和扫描错误，漏扫或过期会漏掉结果。本机目录缺索引或需刷新时用 `molbench index <rootId>`。
+- 用本机挂载路径拼上 `relPath`，目录外的路径可向用户核对。原生文件是二进制，不是 JSON。用 `molbench inspect-file --path <路径> --json` 读磁盘工程的 `result.projectDetails`（`name`、`description`），区别于工作区和索引值。需要打开时用 `molbench open --path <路径>`。
 
-- **预览改动。** 用相应的 `preview*` 命令生成候选，工程内容此时保持原样。比较候选的输入和改动，留意警告、受删除影响的材料和会失去的历史记录。摘要中的 `omitted` 会说明如何取回详情，例如 `molbench inspectPreview --previewId <previewId> --content full`；目标不是活动文档时加 `--doc`。
-- **提交选定的候选。** 如果用户只要求比较，到预览为止。需要修改工程时，按预览回执给出的 `molbench commit <candidateId>` 命令提交所选方案。工程内的候选提交到原文档；打开或新建工程的候选只需候选 ID。提交回执会标明结果。若已有共享草稿，先与编辑者确认是保留（`confirmDraft`）还是放弃（`cancelDraft`）草稿中的修改。
-- **写回原文件。** 用 `molbench save --doc <documentKey> --json` 保存，按保存回执和 `dirty` 状态确认是否写回。提交更新的是工作区，保存更新的是绑定文件。需要副本时用 `molbench export --doc <documentKey> --out <新路径> --format native`；导出保留原绑定和保存点。
-- **新文档要落成文件时用 `save --path`，不要用 export。** 新建或尚未保存的文档，用 `molbench save --doc <documentKey> --path <文件路径>` 保存；之后网页里的这份文档就绑定到这个文件，用户可以“在文件夹中显示”，也可以直接保存回同一个文件。`export` 只写副本，标签仍是未保存状态。目标已存在时先确认可以覆盖，再加 `--force`。
-- **保存失败时保留文档。** `CLI_FILE_CHANGED_ON_DISK` 表示磁盘文件已变动，先核对外部修改，或另行导出副本。`CLI_ENVIRONMENT_MISMATCH`、`CLI_ENVIRONMENT_UNSUPPORTED` 表示当前环境无法写回原文件：回到打开文件的环境保存，或导出副本。遇到 `BROWSER_REQUIRED`，请用户打开工作台，或对尚未绑定文件的文档改用 `save --path`。
+用 `molbench inspectSequence --doc <documentKey> --all --content meta --json` 列材料和验证文件（`verificationFiles`）。查标注位置用 `--content annotations`，读已挂载的验证记录用 `inspectVerification`。
 
-## 写入遇到冲突时
+连续操作用 `--doc` 指定文档键，不用 `viewKey`。`molbench use <documentKey>` 仅对当前 bridge 和工作区的 `(needs --doc)` 命令生效，读命令通常默认读活动文档。
 
-脚本用 `--json`，按退出码和回执中的 `code`、`params`、`details` 处理结果。
+## 串联命令
 
-| 回执 | 下一步 |
-| --- | --- |
-| `STALE_REVISION` | CLI 管理 `baseRevision`，确认命令尚未执行时会刷新版本并有限重试。若仍收到此错误，重读目标内容，按当前版本决定是否继续。 |
-| `HUMAN_EDIT_PENDING` | 等待 `params.retryAfterMs` 毫秒，让浏览器同步编辑；随后重读目标，确认原操作仍适用再发起。若编辑持续进行，与编辑者商定写入时机。 |
-| `AGENT_VIEW_STALE` | 上次读取后文档已变化。用 `inspectSequence` 等命令显式重读目标文档，核对变化是否影响本次输入。 |
-| `WORKBENCH_COMMANDS_STALE_CANDIDATES` / `PREVIEW_NOT_FOUND` | 用当前输入重新预览，核对候选，再用新的候选 ID 提交。 |
-| `REDO_TRUNCATION_REQUIRED` / `HISTORY_CAPACITY_REQUIRED` | 查看哪些历史记录会被截断或裁剪，按回执要求先保存。用户同意后，按 `molbench commit --help` 选择对应选项重试。 |
+多次调用或传结构化参数优先用 `molbench py`，按注册名调用，如 `commitCandidate`、`searchLibrary`。`link` 等本机命令用 shell。例：列出未保存改动的文档键。
 
-批量操作中途失败时，保留已成功的回执，从失败处继续判断。连接中断且未收到回执时，先读取当前状态，确认上一次写入是否生效。
+```sh
+molbench py - <<'PY'
+import molbench
+with molbench.connect() as mb:
+    for doc in mb.inspectWorkspace(content="meta").result["documents"]:
+        if doc["dirty"]:
+            print(doc["documentKey"])
+PY
+```
 
-## 怎样比较候选、核对结果
+命令失败会抛出 `molbench.MolbenchError`，可查 `code`、`params` 和 `details`。未捕获时脚本以非零状态退出，之前成功的操作不会回滚。若写入后连接中断、没收到回执，先重读状态再决定从哪一步继续。
 
-**比较引物位点。** 先确认模板和引物是哪一条。若有多个命中，把目标位点与其他命中并列，比较同一条件下各位点退火段的 Tm 和 3′ 端配对情况。保留有错配的命中，说明错配的位置。标明 Tm 的计算方法和条件，把位点结果与全长理想互补的估算、结构预警分开写。条件不同的数值不能按固定温差换算；如果缺少的信息会改变选择，说明具体缺哪一项。
+## 和用户一起看
 
-**比较克隆方案。** 从用户要求的方向、边界和接缝出发，逐个核对候选使用的材料、中间体、内部位点、末端相容性和方法条件。说明哪些要求得到满足，哪处重复、方向异常或条件未知会影响选择。分别标明结论来自局部结构、完整模拟还是实验数据。若中间体与预期不符，先查已有测序结果，把差异定位到具体步骤。
+浏览器和 Agent 的选区独立。沿用人的选区时，读 `inspectWorkspace` 的 `selections.browser.selection` 或 `inspectSequence` 的 `selections.browser`，再显式传材料 ID 和坐标。说明核对范围、依据和未覆盖部分。优先给链接让用户自行跳转，受邀再切换视图。
 
-**解释验证结果。** 局部编辑先核对接缝，以及预期不变的骨架和边界；差异复杂时用比对定位。有测序读段时，结合异常位置的峰形、邻近质量和其他读段判断。区分“读段支持缺失”和“没有读段覆盖”。报告写清核对了哪些区间、依据是什么、哪些区域仍未覆盖。只需回答局部问题时给出该区间的结论；材料要长期复用时，再讨论是否补做全长验证。
+用 `molbench link --doc <documentKey>` 加目标生成链接。工程中用 `--sequenceId` 指明材料。优先选 `--annotation`、`--primer` 或 `--step` 之一，可附 `--range` 作后备；同名难以区分时直接用范围。链接的 `--range 11-20` 从 1 起、含两端，对应命令的 `--span` 从 0 起、左闭右开 `[10,20)`。
+
+链接按已挂载目录中的文件定位。文件尚未绑定到这类位置时，给出文档名、材料和坐标即可，不为生成链接擅自保存。若只返回 `/go#…`，请用户先在浏览器打开工作区，再重新生成链接。不要用 `session show` 的 bridge 地址拼接，SSH 转发下网页地址可能不同。
+
+## 预览、确认和保存
+
+1. **预览。** 用 `preview*` 比较输入、改动和警告。直接解析 JSON 回执，避免截断关键字段。按 `result.omitted[].fetch` 补读，必要时给 `inspectPreview` 加 `--content full`。只比较就停在预览。
+2. **提交。** 确认方案后按回执运行 `molbench commit <candidateId>`。文档候选用 `--doc` 指定来源，打开或新建只需候选 ID。保存前核对回执中的 `documentKey` 和目标文档。首次修改新文档前先读 `inspectWorkspace`。已有共享草稿时，先和编辑者商定保留（`confirmDraft`）或放弃（`cancelDraft`）。
+3. **保存。** 提交只更新工作区。用 `molbench save --doc <documentKey> --json` 写回绑定文件，首次绑定加 `--path <路径>`。按保存回执和 `dirty` 判断是否写回。`molbench export --doc <documentKey> --out <新路径> --format native` 只写副本，不改变绑定和保存点。覆盖已有文件前先征得同意，再加 `--force`。
+
+写入失败时保留文档。磁盘文件变过，先核对外部修改；环境不匹配时回原环境保存，或导出副本。遇到 `BROWSER_REQUIRED` 请用户打开工作台，未绑定的文档也可用 `save --path`。
+
+- `HUMAN_EDIT_PENDING`：等 `params.retryAfterMs` 毫秒再重读。遇到 `AGENT_VIEW_STALE` 或 `STALE_REVISION`，也先重读目标，确认改动仍适用。CLI 自行管理 `baseRevision`。
+- 候选过期或预览不存在时，先核对原文档和预览编号，获授权才重新预览。提交会截断或裁剪历史时，说明影响，按回执要求保存，征得同意后按 `molbench commit --help` 重试。
+
+升级 CLI 后用 `molbench setup skill` 更新本指南，沿用安装时的 `--dir`（如有）。

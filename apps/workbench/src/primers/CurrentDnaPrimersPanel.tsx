@@ -1,24 +1,30 @@
 import { t, useTranslation } from '@molbench/i18n';
 import React, { useState } from 'react';
-import { Box, Button, Checkbox, FormControlLabel, Menu, MenuItem, Stack, TableBody, TableCell, TableHead, TableRow, TextField, Typography } from '@mui/material';
+import useSettledSize from '@molbench/ui/hooks/useSettledSize';
+import InfoOutlined from '@mui/icons-material/InfoOutlined';
+import AddIcon from '@mui/icons-material/Add';
+import Visibility from '@mui/icons-material/VisibilityOutlined';
+import VisibilityOff from '@mui/icons-material/VisibilityOffOutlined';
+import { Box, Button, Checkbox, FormControlLabel, IconButton, Tooltip, Menu, MenuItem, Stack, TableBody, TableCell, TableHead, TableRow, TextField, Typography } from '@mui/material';
 import { selectPrimerRows } from './primerTableExport.ts';
 import { formatPrimerNotes, formatPrimerOtherMetadata } from '@molbench/ui/components/primers/primerTableExport';
 import PrimerExportDialog from '@molbench/ui/components/primers/PrimerExportDialog';
 import DataTable from '@molbench/ui/components/DataTable';
 import { useWorkbenchView } from '@molbench/ui/components/WorkbenchViewContext';
 import ManualPrimerDialog from '../editor/NativeManualPrimerDialog.tsx';
-
 import type { PhysicalPrimersPanelProps } from '@molbench/ui/components/primers/PrimerDisplayContext';
 type RowSelection = Omit<ReturnType<typeof selectPrimerRows<string>>, 'anchor'> & { anchor: Parameters<typeof selectPrimerRows<string>>[2] };
-export default function CurrentDnaPrimersPanel({ physicalPrimerVisibility, dnaName, dimensions, tabHeight = 0, onDeleteAnnotations }: PhysicalPrimersPanelProps) {
+export default function CurrentDnaPrimersPanel({ physicalPrimerVisibility, dnaName, dimensions, tabHeight = 0, readOnly, onDeleteAnnotations: remove }: PhysicalPrimersPanelProps) {
   useTranslation('collab');
-  const { rows, setVisible: onToggleVisibility } = physicalPrimerVisibility;
+  const { rows } = physicalPrimerVisibility;
+  const onToggleVisibility = readOnly ? undefined : physicalPrimerVisibility.setVisible;
   const [selection, setSelection] = useState<RowSelection>({ selected: [], anchor: null });
   const [menu, setMenu] = useState<NonNullable<React.ComponentProps<typeof Menu>['anchorPosition']> | null>(null);
   const [exportOpen, setExportOpen] = useState(false);
   const [addingPrimer, setAddingPrimer] = useState(false);
-  const { getRecordPrimerEdit } = useWorkbenchView();
-  const recordPrimerEdit = getRecordPrimerEdit();
+  const { getRecordPrimerEdit, getHasDraft } = useWorkbenchView();
+  const recordPrimerEdit = !readOnly && getRecordPrimerEdit();
+  const onDeleteAnnotations = readOnly || getHasDraft() ? undefined : remove;
   const [showOtherMetadata, setShowOtherMetadata] = useState(false);
   // Provenance filter: the same distinction the annotation command selects by, so a
   // user can narrow the list to imported bindings and remove them in one action.
@@ -27,60 +33,110 @@ export default function CurrentDnaPrimersPanel({ physicalPrimerVisibility, dnaNa
     || (provenance === 'linked' ? row.linked : !row.linked));
   const keys = visibleRows.map(row => row.key);
   const selectedRows = visibleRows.filter(row => selection.selected.includes(row.key));
+  if (selectedRows.length !== selection.selected.length || (selection.anchor != null && !keys.includes(selection.anchor))) {
+    setSelection({ selected: selectedRows.map(row => row.key), anchor: null });
+  }
   const deletableIds = selectedRows.flatMap(row => row.annotationIds);
   const select = (event: NonNullable<Parameters<typeof selectPrimerRows>[4]>, key: string) => setSelection(previous => selectPrimerRows(keys, previous.selected, previous.anchor, key, event));
   const toggleVisible = (visible: boolean) => {
     onToggleVisibility?.(selectedRows.map(row => row.key), visible);
     setMenu(null);
   };
-  return <Box sx={{ p: 2, minWidth: 0, minHeight: 0, height: typeof dimensions?.height === 'number' ? dimensions.height - tabHeight : '100%', boxSizing: 'border-box', display: 'flex', flexDirection: 'column' }}>
-    <Stack direction="row" spacing={2} alignItems="center" justifyContent="space-between">
-      <Typography variant="subtitle1">{t('collab:currentDnaPrimers.title', { v1: rows.length })}</Typography>
-      <Button disabled={!selectedRows.length} onClick={() => setExportOpen(true)}>{t('collab:currentDnaPrimers.exportCount', { v1: selectedRows.length })}</Button>
+  const panel = React.useRef<HTMLDivElement>(null);
+  const { width } = useSettledSize(panel, 'width');
+  const compact = width > 0 && width < (showOtherMetadata ? 890 : 700);
+  return <Box ref={panel} sx={{ p: 1, minWidth: 0, minHeight: 0, height: typeof dimensions?.height === 'number' ? dimensions.height - tabHeight : '100%', boxSizing: 'border-box', display: 'flex', flexDirection: 'column', overflow: 'auto' }}>
+    <Stack direction="row" flexWrap="wrap" alignItems="center" sx={{ mb: 1 }}>
+      <Typography component="h2" variant="subtitle1">{t('collab:currentDnaPrimers.title', { v1: rows.length })}</Typography>
+      {rows.some(row => row.linked) && <Tooltip title={t('collab:currentDnaPrimers.libraryEdit')} disableInteractive={false}>
+        <IconButton size="small" aria-label={t('collab:currentDnaPrimers.libraryEdit')}><InfoOutlined fontSize="small" /></IconButton>
+      </Tooltip>}
+      {recordPrimerEdit && <Button sx={{ ml: 'auto' }} variant="contained" startIcon={<AddIcon />} onClick={() => setAddingPrimer(true)}>{t('ui:add_primer')}</Button>}
     </Stack>
-    <Stack direction="row" spacing={2} alignItems="center" sx={{ mb: 1 }}>
-      <TextField select size="small" label={t('collab:currentDnaPrimers.provenance')} value={provenance} onChange={event => setProvenance(event.target.value)} sx={{ minWidth: 260 }}>
+    <Stack direction="row" gap={1} flexWrap="wrap" alignItems="flex-end" sx={{ mb: 1 }}>
+      <TextField select size="small" label={t('collab:currentDnaPrimers.provenance')} value={provenance} onChange={event => setProvenance(event.target.value)} sx={{ flex: '1 1 146px', maxWidth: 240, minWidth: 0 }}>
         <MenuItem value="all">{t('collab:currentDnaPrimers.provenanceAll', { v1: rows.length })}</MenuItem>
         <MenuItem value="linked">{t('collab:currentDnaPrimers.provenanceLinked', { v1: rows.filter(row => row.linked).length })}</MenuItem>
         <MenuItem value="unlinked">{t('collab:currentDnaPrimers.provenanceUnlinked', { v1: rows.filter(row => !row.linked).length })}</MenuItem>
       </TextField>
-      <Button color="error" disabled={!deletableIds.length || !onDeleteAnnotations}
-        onClick={() => onDeleteAnnotations?.({ annotationIds: deletableIds })}>{t('collab:currentDnaPrimers.deleteSelected', { v1: deletableIds.length })}</Button>
+      <FormControlLabel sx={{ m: 0 }} label={t('collab:currentDnaPrimers.otherMetadata')} control={<Checkbox size="small" checked={showOtherMetadata} onChange={event => setShowOtherMetadata(event.target.checked)} />} />
     </Stack>
-    <FormControlLabel label={t('collab:currentDnaPrimers.otherMetadata')} control={<Checkbox checked={showOtherMetadata} onChange={event => setShowOtherMetadata(event.target.checked)} />} />
-    <DataTable fill stickyHeader aria-label={t('collab:currentDnaPrimers.table')}>
-        <caption>{t('ui:primerExport.dnaScope')}</caption>
+    <DataTable stickyHeader sx={{ '& th, & td': { px: 0.5 },
+      ...(compact && {
+        '& tbody td, & tbody th': { verticalAlign: 'top', py: 0.5 },
+        '& tbody th[scope=row]': { pt: 1 },
+        '& thead th:nth-of-type(2)': { width: '1%', whiteSpace: 'nowrap', px: 1 },
+        '& summary': { typography: 'caption', color: 'primary.main', lineHeight: '18px' },
+      }), '& thead th': { fontSize: 13, textWrap: 'balance', wordBreak: 'keep-all' }, '& .MuiCheckbox-root': { p: 0.5 } }} aria-label={t('collab:currentDnaPrimers.table')}>
         <TableHead><TableRow>
-          <TableCell padding="checkbox"><Checkbox inputProps={{ 'aria-label': t('collab:currentDnaPrimers.selectAll') }} checked={visibleRows.length > 0 && selectedRows.length === visibleRows.length} indeterminate={selectedRows.length > 0 && selectedRows.length < visibleRows.length} disabled={!visibleRows.length} onChange={event => setSelection({ selected: event.target.checked ? keys : [], anchor: null })} /></TableCell>
-          <TableCell>{t('collab:currentDnaPrimers.show')}</TableCell><TableCell>{t('collab:currentDnaPrimers.name')}</TableCell><TableCell>{t('collab:currentDnaPrimers.sequence')}</TableCell><TableCell>{t('collab:currentDnaPrimers.length')}</TableCell><TableCell>{t('collab:currentDnaPrimers.bindingSites')}</TableCell><TableCell>{t('collab:currentDnaPrimers.notes')}</TableCell>{showOtherMetadata && <TableCell>{t('collab:currentDnaPrimers.otherMetadata')}</TableCell>}
+          <TableCell align="center" sx={{ whiteSpace: 'nowrap', width: '1%' }}>
+            <Stack direction="row" alignItems="center"><Checkbox size="small" inputProps={{ 'aria-label': t('collab:currentDnaPrimers.selectAll') }} checked={visibleRows.length > 0 && selectedRows.length === visibleRows.length} indeterminate={selectedRows.length > 0 && selectedRows.length < visibleRows.length} disabled={!visibleRows.length} onChange={event => setSelection({ selected: event.target.checked ? keys : [], anchor: null })} />{t('collab:currentDnaPrimers.select')}</Stack>
+          </TableCell>
+          <TableCell align="center">{t('collab:currentDnaPrimers.show')}</TableCell>
+          <TableCell>{t(compact ? 'collab:currentDnaPrimers.compactHeading' : 'collab:currentDnaPrimers.name')}</TableCell>
+          {!compact && <>
+            <TableCell>{t('collab:currentDnaPrimers.sequence')}</TableCell>
+            <TableCell>{t('collab:currentDnaPrimers.length')}</TableCell>
+            <TableCell>{t('collab:currentDnaPrimers.bindingSites')}</TableCell>
+            <TableCell>{t('collab:currentDnaPrimers.notes')}</TableCell>
+          </>}
+          {!compact && showOtherMetadata && <TableCell>{t('collab:currentDnaPrimers.otherMetadata')}</TableCell>}
         </TableRow></TableHead>
         <TableBody>
-          {visibleRows.map(row => <TableRow key={row.key} data-testid={'current-dna-primer-' + row.key} hover selected={selection.selected.includes(row.key)} aria-selected={selection.selected.includes(row.key)} tabIndex={0}
-            onClick={event => select(event, row.key)}
-            onKeyDown={event => { if (event.target === event.currentTarget && (event.key === ' ' || event.key === 'Enter')) { event.preventDefault(); select(event, row.key); } }}
-            onContextMenu={event => {
-              event.preventDefault();
-              if (!selection.selected.includes(row.key)) setSelection({ selected: [row.key], anchor: row.key });
-              setMenu({ top: event.clientY, left: event.clientX });
-            }} sx={{ cursor: 'pointer', '&:focus-visible': { outline: '2px solid', outlineColor: 'primary.main', outlineOffset: -2 } }}>
-            <TableCell padding="checkbox"><Checkbox checked={selection.selected.includes(row.key)} inputProps={{ 'aria-label': t('collab:currentDnaPrimers.selectPrimer', { v1: row.name }) }} onClick={event => { event.stopPropagation(); select({ ctrlKey: !event.shiftKey || event.ctrlKey, metaKey: event.metaKey, shiftKey: event.shiftKey }, row.key); }} /></TableCell>
-            <TableCell><Checkbox checked={row.visible} indeterminate={row.partiallyHidden} disabled={!onToggleVisibility} inputProps={{ 'aria-label': t('collab:currentDnaPrimers.showPrimerSites', { v1: row.name }) }} onClick={event => event.stopPropagation()} onChange={event => onToggleVisibility?.([row.key], event.target.checked)} /></TableCell>
-            <TableCell sx={{ whiteSpace: 'nowrap' }}>{row.name}</TableCell>
-            <TableCell sx={{ fontFamily: 'monospace', overflowWrap: 'anywhere', minWidth: 260, maxWidth: 600 }}>{row.full5to3Sequence || t('collab:currentDnaPrimers.unknownSequence')}{row.reason && <Typography variant="caption" component="div">{t('collab:business.' + row.reason)}</Typography>}</TableCell>
-            <TableCell>{row.full5to3Sequence ? row.full5to3Sequence.length : '—'}</TableCell><TableCell>{row.annotationIds.length}</TableCell>
-            <TableCell sx={{ whiteSpace: 'pre-wrap', minWidth: 100 }}>{formatPrimerNotes(row.notes)}</TableCell>
-            {showOtherMetadata && <TableCell sx={{ minWidth: 180 }}>
-              {formatPrimerOtherMetadata(row.notes) ? <details data-testid="current-dna-primer-metadata" onClick={event => event.stopPropagation()}>
+          {visibleRows.map(row => {
+            const length = row.full5to3Sequence?.length || '—';
+            const sequence = <>{row.full5to3Sequence || t('collab:currentDnaPrimers.unknownSequence')}
+              {row.reason && <Typography variant="caption" component="div">{t('collab:business.' + row.reason)}</Typography>}</>;
+            const notes = formatPrimerNotes(row.notes);
+            const extra = showOtherMetadata && formatPrimerOtherMetadata(row.notes);
+            const metadata = extra ? <details data-testid="current-dna-primer-metadata" onClick={event => event.stopPropagation()}>
                 <summary data-testid="current-dna-primer-metadata-toggle">{t('collab:currentDnaPrimers.viewMetadata')}</summary>
-                <Box component="pre" sx={{ m: 0, mt: 1, maxHeight: 160, maxWidth: 420, overflow: 'auto', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{formatPrimerOtherMetadata(row.notes)}</Box>
-              </details> : '—'}
-            </TableCell>}
-          </TableRow>)}
-          {!visibleRows.length && <TableRow><TableCell colSpan={showOtherMetadata ? 8 : 7}><Typography color="text.secondary" sx={{ py: 3 }}>{rows.length ? t('collab:currentDnaPrimers.emptyFiltered') : t('collab:currentDnaPrimers.empty')}</Typography>
-            {rows.length ? <Button onClick={() => setProvenance('all')}>{t('collab:currentDnaPrimers.clearFilter')}</Button> : recordPrimerEdit && <Button variant="contained" onClick={() => setAddingPrimer(true)}>{t('ui:add_primer')}</Button>}
+                <Box component="pre" sx={{ m: 0, mt: 1, maxHeight: 160, width: '100%', maxWidth: 420, overflow: 'auto', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{extra}</Box>
+              </details> : '—';
+            return <TableRow key={row.key} data-testid={'current-dna-primer-' + row.key} hover selected={selection.selected.includes(row.key)} aria-selected={selection.selected.includes(row.key)} tabIndex={0}
+              onClick={event => select(event, row.key)}
+              onKeyDown={event => { if (event.target === event.currentTarget && (event.key === ' ' || event.key === 'Enter')) { event.preventDefault(); select(event, row.key); } }}
+              onContextMenu={event => {
+                event.preventDefault();
+                if (!selection.selected.includes(row.key)) setSelection({ selected: [row.key], anchor: row.key });
+                setMenu({ top: event.clientY, left: event.clientX });
+              }} sx={{ cursor: 'pointer', '&:focus-visible': { outline: '2px solid', outlineColor: 'primary.main', outlineOffset: -2 } }}>
+              <TableCell align="left"><Checkbox size="small" checked={selection.selected.includes(row.key)} inputProps={{ 'aria-label': t('collab:currentDnaPrimers.selectPrimer', { v1: row.name }) }} onClick={event => { event.stopPropagation(); select({ ctrlKey: !event.shiftKey || event.ctrlKey, metaKey: event.metaKey, shiftKey: event.shiftKey }, row.key); }} /></TableCell>
+              <TableCell align="center"><Checkbox size="small" icon={<VisibilityOff fontSize="small" />} checkedIcon={<Visibility fontSize="small" />} checked={row.visible} indeterminate={row.partiallyHidden} disabled={!onToggleVisibility} inputProps={{ 'aria-label': t('collab:currentDnaPrimers.showPrimerSites', { v1: row.name }) }} onClick={event => event.stopPropagation()} onChange={event => onToggleVisibility?.([row.key], event.target.checked)} /></TableCell>
+              <TableCell component="th" scope="row" sx={{ fontWeight: 600, minWidth: compact ? 0 : 190, maxWidth: compact ? undefined : 260, overflowWrap: 'anywhere', textWrap: 'balance' }}>
+                {row.name}
+                {compact && <Box sx={{ fontWeight: 400, textWrap: 'wrap' }}>
+                  <Box sx={{ fontFamily: 'monospace' }} title={t('collab:currentDnaPrimers.sequence')}>{sequence}</Box>
+                  <Stack direction="row" flexWrap="wrap" columnGap={1} sx={{ typography: 'caption', color: 'text.secondary' }}>
+                    <span>{t('collab:currentDnaPrimers.compactLength', { length })}</span>
+                    <span>{t('collab:currentDnaPrimers.bindingSites')}: {row.annotationIds.length}</span>
+                  </Stack>
+                  {notes && <details onClick={event => event.stopPropagation()}>
+                    <summary>{t('collab:currentDnaPrimers.notes')}</summary>
+                    <Box sx={{ whiteSpace: 'pre-wrap' }}>{notes}</Box>
+                  </details>}
+                  {showOtherMetadata && metadata}
+                </Box>}
+              </TableCell>
+              {!compact && <>
+                <TableCell sx={{ fontFamily: 'monospace', overflowWrap: 'anywhere', minWidth: 184, maxWidth: 600 }}>{sequence}</TableCell>
+                <TableCell>{length}</TableCell>
+                <TableCell>{row.annotationIds.length}</TableCell>
+                <TableCell sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', minWidth: '12ch' }}>{notes}</TableCell>
+              </>}
+              {!compact && showOtherMetadata && <TableCell sx={{ minWidth: 112 }}>{metadata}</TableCell>}
+            </TableRow>;
+          })}
+          {!visibleRows.length && <TableRow><TableCell colSpan={compact ? 3 : 7 + Number(showOtherMetadata)}><Typography color="text.secondary" sx={{ py: 3 }}>{rows.length ? t('collab:currentDnaPrimers.emptyFiltered') : t('collab:currentDnaPrimers.empty')}</Typography>
+            {rows.length ? <Button onClick={() => setProvenance('all')}>{t('collab:currentDnaPrimers.clearFilter')}</Button> : null}
           </TableCell></TableRow>}
         </TableBody>
     </DataTable>
+    {!!selectedRows.length && <Stack direction="row" flexWrap="wrap" alignItems="center" sx={{ flexShrink: 0 }}>
+      <Button onClick={() => setExportOpen(true)}>{t('collab:currentDnaPrimers.exportCount', { v1: selectedRows.length })}</Button>
+      <Button color="error" disabled={!deletableIds.length || !onDeleteAnnotations}
+        onClick={() => onDeleteAnnotations?.({ annotationIds: deletableIds })}>{t('collab:currentDnaPrimers.deleteSelected', { v1: deletableIds.length })}</Button>
+    </Stack>}
     <Menu open={Boolean(menu)} onClose={() => setMenu(null)} anchorReference="anchorPosition" anchorPosition={menu || undefined}>
       <MenuItem disabled={!selectedRows.length} onClick={() => { setMenu(null); setExportOpen(true); }}>{t('collab:currentDnaPrimers.exportSelected')}</MenuItem>
       <MenuItem disabled={!selectedRows.length || !onToggleVisibility} onClick={() => toggleVisible(true)}>{t('collab:currentDnaPrimers.showSelected')}</MenuItem>

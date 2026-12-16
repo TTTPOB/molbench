@@ -3,7 +3,7 @@ import { useStore } from 'react-redux';
 import { Alert } from '@mui/material';
 import { useTranslation } from '@molbench/i18n';
 import { editorDisplayDefaults, editorViews } from '../editor/controllerPort.ts';
-import { PREFERENCES_ERROR_EVENT, PREFERENCES_EVENT, readBrowserPreferences } from './browserPreferences.ts';
+import { PREFERENCES_ERROR_EVENT, readBrowserPreferences, subscribeBrowserPreferences } from './browserPreferences.ts';
 
 declare global {
   interface WindowEventMap {
@@ -24,9 +24,9 @@ export default function BrowserPreferencesSync() {
     };
     const failed = (event: WindowEventMap[typeof PREFERENCES_ERROR_EVENT]) => setError(event.detail);
     apply();
-    window.addEventListener(PREFERENCES_EVENT, apply);
+    const unsubscribe = subscribeBrowserPreferences(apply);
     window.addEventListener(PREFERENCES_ERROR_EVENT, failed);
-    return () => { window.removeEventListener(PREFERENCES_EVENT, apply); window.removeEventListener(PREFERENCES_ERROR_EVENT, failed); };
+    return () => { unsubscribe(); window.removeEventListener(PREFERENCES_ERROR_EVENT, failed); };
   }, [store]);
   return error ? <Alert severity="error">{t('browserPreferences.saveFailed', { reason: error })}</Alert> : null;
 }

@@ -1,4 +1,5 @@
 import React from 'react';
+import { selectionPress } from '../SelectionMarks';
 import { flushSync } from 'react-dom';
 import { prepareDragCursor, lockDragCursor, releaseDragCursor } from '@molbench/utils/dragCursor';
 import type { Boundary, Location, Span } from '@molbench/protocol/schema';
@@ -21,6 +22,12 @@ import RowUnderlay from './RowUnderlay.tsx';
 import { createRowMetrics } from './mainRowMetrics.ts';
 import useFontVersion from '../../hooks/useFontVersion';
 
+// Keep an already readable target stable; leave context on both sides after a jump.
+function revealScroll(scroll:number,size:number,start:number,end:number){
+  const margin=Math.min(rowEdgePadding, Math.max(0,(size-(end-start))/2));
+  return start-margin<scroll||end+margin>scroll+size ? Math.round((start+end-size)/2) : scroll;
+}
+
 const isNativeControl=(target:EventTarget|null)=>target instanceof Element&&!!target.closest('input,textarea,select,button,[contenteditable="true"]');
 
 // Ancestor capture listeners see the scroll before the row consumes its restoration receipt.
@@ -35,7 +42,7 @@ export function isRestoredRowScroll(target: EventTarget) {
 /** Viewport-local input anchor; the native input layer owns its visible focus bounds. */
 export type RowInputSlot = { readonly caret:Rect|null; readonly metrics:Metrics; readonly onNavigateKeyDown:(event:React.KeyboardEvent<HTMLTextAreaElement>)=>void };
 export type RowViewProps={molecule:SequencedMolecule;viewKind?:'sequence'|'linear';translations?:FrozenTranslations;primerDisplayProjection?:PrimerPaints;windowRanges?:Span[];columns?:number;minimumColumns?:number;maximumColumns?:number;full?:boolean;selectionHandles?:boolean;height?:number|'fill';renderInput?:(slot:RowInputSlot)=>React.ReactNode;onFocusRequest?:()=>void;onClearAnnotationFocus?:()=>void;onInteractionStart?:()=>void;onSelectionPendingChange?:(pending:boolean,cancelled?:boolean)=>void;onAnnotationSelect?:(intent:CanonicalAnnotationIntent)=>void;onAnnotationEdit?:(intent:CanonicalAnnotationIntent)=>void;onAnnotationContextMenu?:(intent:CanonicalAnnotationIntent,event:React.MouseEvent)=>void;onBackgroundContextMenu?:(boundary:Boundary,event:React.MouseEvent<HTMLDivElement>)=>void;
-  cleavage?:FragmentEndpoint;fragment?:FragmentSelection;agentFragment?:FragmentSelection;selection?:Location|null;agentSelection?:Location|null;activeEnd?:SelectionGeometry['activeEnd'];onSelectionChange?:(selection:Location|null,activeEnd?:SelectionGeometry['activeEnd'],intent?:'user'|'projection',held?:boolean)=>void;onCopy?:(event:React.ClipboardEvent)=>void;axisLabel?:(position:number)=>number|string;ariaLabel:string;restrictionSiteHeight?:number;analysis?:Analysis;settings?:AnalysisSettings;display?:RowDisplay;fontSize?:number;baseSpacing?:number;searchHits?:readonly SearchHit[];highlights?:readonly MapHighlight[];sourceColors?:readonly SourceColorRun[];getReveal?:()=>Boundary|null;onRevealApplied?:()=>void;camera?:Readonly<Partial<RowCamera>>;onCameraChange?:(camera:RowCamera,intent:'user'|'projection'|'correction')=>void};
+  cleavage?:FragmentEndpoint;fragment?:FragmentSelection;agentFragment?:FragmentSelection;selection?:Location|null;agentSelection?:Location|null;activeEnd?:SelectionGeometry['activeEnd'];onSelectionChange?:(selection:Location|null,activeEnd?:SelectionGeometry['activeEnd'],intent?:'user'|'projection',held?:boolean)=>void;onCopy?:(event:React.ClipboardEvent)=>void;axisLabel?:(position:number)=>number|string;ariaLabel:string;restrictionSiteHeight?:number;analysis?:Analysis;settings?:AnalysisSettings;display?:RowDisplay;fontSize?:number;baseSpacing?:number;searchHits?:readonly SearchHit[];highlights?:readonly MapHighlight[];sourceColors?:readonly SourceColorRun[];getReveal?:(includeApplied:boolean)=>Boundary|null;onRevealApplied?:()=>void;camera?:Readonly<Partial<RowCamera>>;onCameraChange?:(camera:RowCamera,intent:'user'|'projection'|'correction')=>void};
 export default function RowView(props:RowViewProps) {
   const {molecule,translations,primerDisplayProjection,windowRanges,columns,minimumColumns,maximumColumns,full=false,selectionHandles=!full,height=270,renderInput,onFocusRequest,onClearAnnotationFocus,onInteractionStart,onSelectionPendingChange,onAnnotationSelect,onAnnotationEdit,onAnnotationContextMenu,onBackgroundContextMenu,selection:controlled,agentSelection,activeEnd:controlledActiveEnd,onSelectionChange,onCopy,axisLabel,ariaLabel,restrictionSiteHeight=0,analysis:resolvedAnalysis,settings,display=defaultRowDisplay,fontSize=14,baseSpacing=12,searchHits,getReveal,onRevealApplied,camera,onCameraChange}=props;
   const viewport=React.useRef<HTMLDivElement>(null),derive=React.useMemo(()=>createEffectiveContent(),[]),analyze=React.useMemo(()=>createRowAnalysis(),[]);
@@ -119,10 +126,14 @@ export default function RowView(props:RowViewProps) {
     if(previous&&previous.camera===camera&&previous.worldY===cameraWorldY&&previous.charWidth===charWidth&&previous.inlineOrigin===inlineOrigin&&previous.top===box.top&&previous.width===box.width&&previous.height===box.height)return;
     if(cameraBase!==undefined&&camera&&cameraWorldY!==undefined){
       let viewportY=camera.viewportY??box.top+cameraWorldY;
-      if(previous&&inputRow&&element.closest('[data-editor-interaction-root]')?.contains(document.activeElement)&&(previous.top!==box.top||previous.height!==box.height)){
+      // A context menu takes focus outside the editor while its selection toolbar docks.
+      if(previous&&inputRow&&(previous.top!==box.top||previous.height!==box.height)&&(
+        element.closest('[data-editor-interaction-root]')?.contains(document.activeElement)||
+        element.closest('[role="tabpanel"]')?.querySelector(':scope > [data-selection-dock] > [role="toolbar"]')
+      )){
         const upper=inputRow.top+inputRow.sequenceTop-cameraWorldY;
         const lower=inputRow.top+(index.display.reverseSequence?inputRow.reverseBottom:inputRow.sequenceY+index.metrics.glyphHeight/2)-cameraWorldY;
-        // Only protect a focused caret row that new chrome would clip; browsing anchors stay unchanged.
+        // Protect only a previously visible input row that new chrome would clip.
         if(viewportY+upper>=previous.top&&viewportY+lower<=previous.top+previous.height&&(viewportY+upper<box.top||viewportY+lower>box.bottom)){
           const top=box.top+rowEdgePadding-upper,limit=Math.max(top,box.bottom-rowEdgePadding-lower);
           viewportY=Math.max(top,Math.min(limit,viewportY));
@@ -136,15 +147,29 @@ export default function RowView(props:RowViewProps) {
     projectedCamera.current={camera,worldY:cameraWorldY,charWidth,inlineOrigin,top:box.top,width:box.width,height:box.height,scrollTop:element.scrollTop};
     scheduleCamera('projection');
   },[full,index,camera,cameraBase,cameraWorldY,charWidth,inlineOrigin,width,viewportHeight,viewportReady,layoutPending,scheduleCamera]);
-  const revealBoundary=React.useCallback((value:number)=>{
+  const revealBoundary=React.useCallback((value:number,span?:Span)=>{
     const element=viewport.current;if(!element||full)return false;const position=content.circular&&content.length&&(value<0||value>content.length)?(value%content.length+content.length)%content.length:value;
     const row=index.rows.find(item=>position>=item.sourceSpan.start&&(position<item.sourceSpan.end||position===index.length&&item.sourceSpan.end===index.length));if(!row)return false;
     // Read one viewport snapshot before either scroll write can invalidate its layout.
     const previous=element.scrollTop,previousLeft=element.scrollLeft,height=element.clientHeight,width=element.clientWidth;
-    const top=row.top+row.sequenceY-16,bottom=row.top+(index.display.reverseSequence?row.reverseY:row.sequenceY)+16;
-    const left=worldOffset+index.left+(position-row.sourceSpan.start)*metrics.charWidth,right=left+metrics.charWidth;
-    const targetTop=top<previous?top:bottom>previous+height?bottom-height:previous;
-    const targetLeft=left<previousLeft?left:right>previousLeft+width?right-width:previousLeft;
+    const x=worldOffset+index.left,cell=metrics.charWidth;
+    let left=x+(position-row.sourceSpan.start)*cell,right=left+cell;
+    let first=row,last=row;
+    // An exclusive end at a line break belongs to the preceding selected line.
+    if(span&&(position===span.start||position===span.end)&&span.end>span.start){
+      const start=index.rows.find(item=>span.start>=item.sourceSpan.start&&span.start<item.sourceSpan.end);
+      const end=index.rows.find(item=>span.end>item.sourceSpan.start&&span.end<=item.sourceSpan.end);
+      if(start&&end){
+        const from=x+(start===end?span.start-start.sourceSpan.start:0)*cell;
+        const to=x+(start===end?span.end-start.sourceSpan.start:index.columns)*cell;
+        if(to-from<=width&&end.top+end.reverseBottom-start.top-start.sequenceTop<=height){
+          first=start;last=end;left=from;right=to;
+        }
+      }
+    }
+    const top=first.top+first.sequenceTop,bottom=last.top+last.reverseBottom;
+    const targetTop=revealScroll(previous,height,top,bottom);
+    const targetLeft=revealScroll(previousLeft,width,left,right);
     if(targetTop!==previous)element.scrollTop=targetTop;
     if(targetLeft!==previousLeft)element.scrollLeft=targetLeft;
     if(element.scrollTop!==previous||element.scrollLeft!==previousLeft){
@@ -155,18 +180,21 @@ export default function RowView(props:RowViewProps) {
     }
     return true;
   },[full,content.circular,content.length,index,worldOffset,metrics.charWidth,publishCamera]);
+  const firstLayout=React.useRef(true);
   React.useLayoutEffect(()=>{
     if(!viewportReady||layoutPending)return;
     // A capture listener can publish navigation before React's bubble handler starts the drag.
     // Keep its hit target mounted until that handler cancels the old request.
     if(startingPointer.current&&startingPointer.current.eventPhase!==Event.NONE)return;
-    const pending=getReveal?.();
+    const pending=getReveal?.(firstLayout.current);
+    firstLayout.current=false;
     if(!pending){lastReveal.current=undefined;return;}
     if(lastReveal.current===getReveal)return;
     // Peer navigation scrolls and renders its virtual rows in this layout commit, before paint.
     // The source pane is excluded by its owner; its pressed hit target stays untouched.
-    if(revealBoundary(pending.position)){lastReveal.current=getReveal;onRevealApplied?.();}
-  },[getReveal,revealBoundary,viewportReady,layoutPending,onRevealApplied]);
+    const span=selected?.parts.length===1?selected.parts[0].span:undefined;
+    if(revealBoundary(pending.position,span)){lastReveal.current=getReveal;onRevealApplied?.();}
+  },[getReveal,revealBoundary,viewportReady,layoutPending,onRevealApplied,selected]);
   const focusRow=React.useCallback(()=>{if(onFocusRequest)onFocusRequest();else viewport.current?.focus({preventScroll:true});},[onFocusRequest]);
   const annotationSelection=React.useRef({selected,activeEnd});annotationSelection.current={selected,activeEnd};
   const selectAnnotation=React.useCallback((intent:CanonicalAnnotationIntent)=>{setActiveCutsite(intent.ref.collection==='cutsites'?String(intent.ref.annotation.id):null);if(onAnnotationSelect)onAnnotationSelect(intent);else {const {selected,activeEnd}=annotationSelection.current;const value=intent.additive&&intent.cleavage?selectionIncludingCleavage({location:selected,boundary:selected?.parts[0]?.boundary??null,activeEnd},intent.cleavage,{length:content.length,circular:content.circular}):intent.additive?selectionIncludingLocation({location:selected,boundary:selected?.parts[0]?.boundary??null,activeEnd},intent.location,{length:content.length,circular:content.circular}):{location:intent.location,activeEnd:'end' as const};if(value.location)select(value.location,value.activeEnd);}focusRow();},[select,focusRow,onAnnotationSelect,content]);
@@ -189,9 +217,9 @@ export default function RowView(props:RowViewProps) {
   const down=(event:React.PointerEvent<HTMLDivElement>)=>{
     if(event.button!==0||isNativeControl(event.target))return;event.preventDefault();event.stopPropagation();setActiveCutsite(null);if(hoveredRow!==null)setHoveredRow(null);onInteractionStart?.();focusRow();
     const focus=point(event.currentTarget,event.clientX,event.clientY),span=currentSelection.location?.parts[0]?.span;
-    const value=event.target instanceof Element?event.target.closest('[data-selection-handle]')?.getAttribute('data-selection-handle'):null;
-    const handle=value==='start'||value==='end'?value:undefined,anchor=handle||event.shiftKey?selectionAnchor(currentSelection,focus,handle,{length:index.length,circular:index.circular}):focus;
-    const offset=handle&&span?(handle==='start'?span.start:span.end)-focus:event.shiftKey?selectionFocus(anchor,focus,{length:index.length,circular:index.circular})-focus:0;
+    const {handle,anchor,offset}=selectionPress(event,focus,span,
+      ()=>selectionAnchor(currentSelection,focus,undefined,{length:index.length,circular:index.circular}),
+      fixed=>selectionFocus(fixed,focus,{length:index.length,circular:index.circular}));
     gesture.current={root:event.currentTarget,anchor,pointerId:event.pointerId,offset,clientX:event.clientX,clientY:event.clientY,before:{selection:selected,activeEnd}};
     prepareDragCursor({event:event.nativeEvent,selectionStartGrabbed:handle==='start',selectionEndGrabbed:handle==='end'},stopDrag);lockDragCursor();
     onSelectionPendingChange?.(true);event.currentTarget.setPointerCapture(event.pointerId);range(anchor,focus+offset);
@@ -213,7 +241,7 @@ export default function RowView(props:RowViewProps) {
   const key=(event:React.KeyboardEvent)=>{
     if(event.nativeEvent.isComposing||event.keyCode===229)return;
     onInteractionStart?.();
-    if(event.key==='Escape'){event.preventDefault();event.stopPropagation();onClearAnnotationFocus?.();setActiveCutsite(null);setHoveredCutsite(null);return;}
+    if(event.key==='Escape'&&(onClearAnnotationFocus||activeCutsite||hoveredCutsite)){event.preventDefault();event.stopPropagation();onClearAnnotationFocus?.();setActiveCutsite(null);setHoveredCutsite(null);return;}
     if((event.ctrlKey||event.metaKey)&&event.key==='a'){event.preventDefault();event.stopPropagation();range(0,content.length);return;}
     if(event.altKey||event.ctrlKey||event.metaKey)return;
     const next=selectionForKey(currentSelection,event.key,event.shiftKey,{length:content.length,circular:content.circular},index.columns);
@@ -231,9 +259,15 @@ export default function RowView(props:RowViewProps) {
       const element=event.currentTarget,top=element.scrollTop,left=element.scrollLeft,restored=isRestoredRowScroll(element);restoredScrollPositions.delete(element);
       // Capture the camera before flushing virtual rows: their DOM must not invalidate this read.
       // A restoration echo is not a new user anchor; horizontal browsing retains the vertical base.
-      if(!restored)publishCamera('user',top===projectedCamera.current?.scrollTop);
+      if(!restored){
+        // Manual browsing supersedes the destination, including across a pane remount.
+        if(getReveal?.(true))onInteractionStart?.();
+        publishCamera('user',top===projectedCamera.current?.scrollTop);
+      }
       if(top!==scrollTop||left!==scrollLeft)flushSync(()=>{setScrollTop(top);setScrollLeft(left);});
-    }} style={{position:'relative',width:'100%',height:full?undefined:height==='fill'?'100%':height,overflow:full?'visible':'auto',scrollbarGutter:full?undefined:'stable',outline:'none',userSelect:'none'}}>
+    }}
+    // The row camera owns resize anchoring. Native anchoring can scroll before its restoration receipt and dismiss a newly docked toolbar.
+    style={{position:'relative',width:'100%',height:full?undefined:height==='fill'?'100%':height,overflow:full?'visible':'auto',overflowAnchor:full?undefined:'none',scrollbarGutter:full?undefined:'stable',outline:'none',userSelect:'none'}}>
     <div data-testid="sequence-paint-envelope" style={{position:'relative',height:index.height,width:index.width,marginLeft:worldOffset}}>
       {!full&&<RowUnderlay index={index} rows={rows} selection={selected} hoveredRow={hoveredRow} hoveredCutsite={hoveredCutsite} activeCutsite={activeCutsite}/>}
       {!!props.highlights?.length&&<RowHighlights index={index} rows={rows} highlights={props.highlights}/>}

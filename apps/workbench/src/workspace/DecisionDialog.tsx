@@ -51,10 +51,11 @@ export default function DecisionDialog({ decision, onDecision }: { decision: Wor
   }, [decision]);
   const answer = () => ({ input: input.trim(), ...(decision?.destination ? { directory } : {}) });
   const error = decision?.input?.validate?.(input);
-  return <WorkbenchDialog open={!!decision} onClose={() => onDecision('cancel')} hideCloseButton closeOnBackdrop fullWidth={false} title={decision?.title} aria-describedby={decision?.message ? 'workbench-decision-message' : undefined} actions={<>{decision?.options.map(({ value, label, destructive, primary, onChoose }) => <Button key={value}
+  return <WorkbenchDialog open={!!decision} onClose={() => onDecision('cancel')} hideCloseButton closeOnBackdrop fullWidth={false}
+    titleOnly={!decision?.message && !decision?.input && !decision?.destination} title={decision?.title} aria-describedby={decision?.message ? 'workbench-decision-message' : undefined} actions={<>{decision?.options.map(({ value, label, destructive, primary, onChoose }) => <Button key={value}
       variant={primary ? 'contained' : 'text'} color={destructive ? 'error' : 'primary'}
       autoFocus={value === 'cancel' && !decision.input} disabled={!!decision.input && value !== 'cancel' && !onChoose && (!input.trim() || !!error)} onClick={() => onDecision(onChoose ? onChoose(input.trim()) : decision.input && value !== 'cancel' ? answer() : value)}>{label}</Button>)}</>}>
-    {decision?.message && <DialogContentText id="workbench-decision-message">{decision.message}</DialogContentText>}
+    {decision?.message && <DialogContentText id="workbench-decision-message" sx={{ whiteSpace: 'pre-line', overflowWrap: 'anywhere' }}>{decision.message}</DialogContentText>}
     {decision?.destination && directory && <>
       <TextField select fullWidth label={decision.destination.label} value={rootIndex} onChange={event => {
         const index = Number(event.target.value); setRootIndex(index); setDirectory(decision.destination?.roots[index]?.handle); setFolderPath('');

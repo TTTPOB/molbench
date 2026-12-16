@@ -1,9 +1,17 @@
 import { contentValue, omittedContent } from '@molbench/protocol/content';
 import type { DocumentSession } from './session.ts';
 
-export function workspaceContent(state: ReturnType<DocumentSession['summary']>, content?: unknown) {
-  if (contentValue(content, ['meta', 'full'], 'meta') === 'full') return state;
-  const { workspace } = state;
+export function workspaceContent(session: DocumentSession, content?: unknown) {
+  const state = session.summary(), { workspace } = state;
+  if (contentValue(content, ['meta', 'full'], 'meta') === 'full') {
+    const openedDocuments = workspace.openedDocuments.map(document => {
+      if (document.kind !== 'project') return document;
+      const { project, descriptionDraft } = session.requireRecord(document.documentKey).c.getState();
+      const projectDetails = { name: project.name ?? null, description: project.strategy.description ?? '', scheme: session.runtime.describeScheme(project) };
+      return { ...document, projectDetails, hasDescriptionDraft: descriptionDraft != null };
+    });
+    return { ...state, workspace: { ...workspace, openedDocuments } };
+  }
   const result = {
     mode: state.mode, activeDocument: state.activeDocument, selections: state.selections,
     documents: workspace.openedDocuments.map(({ documentKey, kind, name, dirty, hasDraft, selections }) => ({ documentKey, kind, name: name ?? null, dirty, hasDraft, selections })),

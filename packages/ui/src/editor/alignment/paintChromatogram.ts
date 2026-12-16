@@ -29,22 +29,23 @@ export interface ChromatogramPaintOptions {
 export function paintChromatogram({ context: ctx, traceData, charWidth, range, columnAtOrdinal, showQuality, scale }: ChromatogramPaintOptions): void {
   const { startOrdinal, endOrdinal } = range;
   const firstColumn = columnAtOrdinal(startOrdinal);
-  const scaledHeight = ctx.canvas.height;
+  const qualityHeight = showQuality && traceData.qualNums?.length ? 15 : 0;
+  const scaledHeight = ctx.canvas.height - qualityHeight;
   ctx.canvas.width = (columnAtOrdinal(endOrdinal - 1) - firstColumn + 1) * charWidth;
 
   function drawQualityScoreHistogram() {
-    if (!traceData.qualNums || !showQuality) return;
+    if (!traceData.qualNums || !qualityHeight) return;
     const qualMax = Math.max(...traceData.qualNums);
-    const scalePctQual = scaledHeight / qualMax;
+    if (!qualMax) return;
+    const scalePctQual = (qualityHeight - 3) / qualMax;
     for (let baseIndex = startOrdinal; baseIndex < endOrdinal; baseIndex++) {
       const startXPosition = (columnAtOrdinal(baseIndex) - firstColumn) * charWidth;
-      ctx.rect(startXPosition, scaledHeight - traceData.qualNums[baseIndex] * scalePctQual,
-        charWidth, traceData.qualNums[baseIndex] * scalePctQual);
+      const height = traceData.qualNums[baseIndex] * scalePctQual;
+      const gap = Math.min(2, charWidth / 5);
+      ctx.rect(startXPosition + gap / 2, ctx.canvas.height - height, charWidth - gap, height);
     }
-    ctx.fillStyle = '#cfc3c3';
+    ctx.fillStyle = '#becfdf';
     ctx.fill();
-    ctx.strokeStyle = '#e9e3f4';
-    ctx.stroke();
   }
 
   function drawPeaks(traceType: keyof ChromatogramTrace, lineColor: string) {
@@ -56,18 +57,23 @@ export function paintChromatogram({ context: ctx, traceData, charWidth, range, c
       const startXPosition = (column - firstColumn) * charWidth;
       const tracePointSpacing = charWidth / traceForIndex.length;
       traceForIndex.forEach((amplitude, tracePointIndex) => {
-        const tracePoint = scaledHeight - scale * amplitude;
+        const tracePoint = scaledHeight - scale * amplitude * scaledHeight / TRACE_HEIGHT;
         if (hasGaps && tracePointIndex === 0) ctx.moveTo(startXPosition, tracePoint);
         ctx.lineTo(startXPosition + tracePointSpacing * tracePointIndex, tracePoint);
       });
     }
+    ctx.lineWidth = 1.5;
+    ctx.lineJoin = 'round';
     ctx.strokeStyle = lineColor;
     ctx.stroke();
   }
 
   drawQualityScoreHistogram();
-  drawPeaks('aTrace', 'green');
-  drawPeaks('tTrace', 'red');
-  drawPeaks('gTrace', 'black');
-  drawPeaks('cTrace', 'blue');
+  ctx.beginPath();
+  ctx.rect(0, 0, ctx.canvas.width, scaledHeight);
+  ctx.clip();
+  drawPeaks('aTrace', '#15845d');
+  drawPeaks('tTrace', '#d14b55');
+  drawPeaks('gTrace', '#394554');
+  drawPeaks('cTrace', '#256ed0');
 }

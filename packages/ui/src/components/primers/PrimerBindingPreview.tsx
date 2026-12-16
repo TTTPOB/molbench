@@ -43,6 +43,10 @@ export default function PrimerBindingPreview({ result, sequenceData, primer, nam
   const geometry = candidate.duplex.structure_source === 'seeded-semiglobal';
   const unknowns = candidate.duplex.columns.filter(column => column.state === 'ambiguous');
   const tm = geometry ? t('ui:template_n_tm_unavailable') : thermo.status === 'calculated' ? thermo.tm_c.toFixed(1) + '°C' : t('ui:unavailable');
+  const missingTm = !geometry && thermo.status !== 'calculated';
+  const reasons = new Set<string>();
+  if ((missingTm || (!projection && !candidate.limitation)) && thermo.reason) reasons.add(thermo.reason);
+  if (!projection && candidate.limitation) reasons.add(candidate.limitation);
   return <Box component="section" aria-label={t('ui:binding_hit_number', { number: currentIndex + 1 })} sx={{ bgcolor: '#F3F5F7', border: '1px solid #dde3e9', height: '100%', display: 'flex', flexDirection: 'column' }}>
     <Stack direction="row" alignItems="center" justifyContent="space-between" sx={{ px: 1.5, py: .5, borderBottom: '1px solid #dde3e9', flexWrap: 'wrap' }}>
       <Typography variant="body2" role="status">{t('ui:binding_sites')}{' '}{currentIndex + 1} / {candidates.length}　{candidate.strand === -1 ? t('ui:reverse_primer_530') : t('ui:forward_primer_531')}　<strong>{t('ui:site_tm')}{' '}{tm}</strong>　{hasStructure ? t('ui:mismatches') + mismatches + t('ui:sites') : t('ui:mismatches_unknown')}</Typography>
@@ -54,8 +58,16 @@ export default function PrimerBindingPreview({ result, sequenceData, primer, nam
     </Stack>
     <Typography variant="caption" sx={{ px: 1.5, py: .5, color: '#64748B' }}>{t('ui:primer')}{' '}{candidate.strand === -1 ? t('ui:3_5_below_paired_to_the_top_strand') : t('ui:5_3_above_paired_to_the_bottom_strand')}{hasStructure ? t('ui:consecutive_3_matches') + threePrime.paired_run_length + ' nt' : t('ui:3_pairing_status_unknown')}{hasStructure && threePrime.terminal_mismatch ? t('ui:3_terminal_mismatch') : ''}{hasStructure && threePrime.unpaired_indices.length ? t('ui:unpaired_3_bases') + threePrime.unpaired_indices.length + ' nt' : ''}</Typography>
     {geometry && <Typography variant="caption" sx={{ px: 1.5, color: '#9A6700' }}>{t('ui:template_n_geometry', { count: unknowns.length })}</Typography>}
-    {!geometry && thermo.status !== 'calculated' && <Typography variant="caption" sx={{ px: 1.5, color: '#9A6700' }}>{t('ui:site_tm_unavailable')}{thermo.reason}{t('ui:not_replaced_with_full_primer_tm')}</Typography>}
-    {projection ? <>
+    {(missingTm || !projection) && <Box sx={{ px: 1.5, pb: 1, overflow: 'auto', maxHeight: projection ? '40%' : undefined }}>
+      <Typography variant="body2" sx={{ color: '#9A6700' }}>
+        {missingTm && t('ui:site_tm_unavailable')}{missingTm && !projection && ' '}{!projection && t('ui:binding_diagram_unavailable')}
+      </Typography>
+      {reasons.size > 0 && <Box component="details" key={currentIndex} sx={{ typography: 'caption', overflowWrap: 'anywhere' }}>
+        <Box component="summary" sx={{ cursor: 'pointer', color: 'primary.main' }}>{t('ui:binding_diagnostics')}</Box>
+        {Array.from(reasons, reason => <div key={reason}>{reason}</div>)}
+      </Box>}
+    </Box>}
+    {projection && <>
       <Stack direction="row" justifyContent="space-between" alignItems="baseline" sx={{ px: 1.5, gap: 1 }}>
         <Typography variant="caption" sx={{ color: '#64748B', flex: 1 }}>{t('ui:template')}{' '}{sequenceData.name || sequenceData.id} · {candidate.templateLocation.parts.map(part => { const display = toDisplay(part.span ?? part.boundary, { length: sequenceData.sequence.length, circular: !!sequenceData.circular }); return part.boundary ? String(display.position) : `${display.start}–${display.end}`; }).join(' / ')}{candidate.templateLocation.parts.some(part => part.span && part.span.end > sequenceData.sequence.length) ? t('ui:crosses_circular_origin') : ''}</Typography>
         <Box sx={{ width: 190, flexShrink: 0 }}>
@@ -68,8 +80,6 @@ export default function PrimerBindingPreview({ result, sequenceData, primer, nam
           primerCaret={result.primer === primer ? primerCaret : null} primerLength={primer.length} primerStrand={candidate.strand}
           onPrimerCaretChange={result.primer === primer ? onPrimerCaretChange : undefined} />
       </Box>
-    </> : <Box sx={{ p: 1.5, overflow: 'auto' }}>
-      <Typography variant="body2" sx={{ color: '#9A6700' }}>{t('ui:no_actual_binding_geometry_is_available_for_this_native_diagram')}{candidate.limitation || thermo.reason}{t('ui:inferred_pairing_is_not_drawn')}</Typography>
-    </Box>}
+    </>}
   </Box>;
 }

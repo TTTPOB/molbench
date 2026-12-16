@@ -1,62 +1,55 @@
 import React from 'react';
-import { straightenNearAlignedEdges } from '../cloningGraphLayout';
+import type { CloningSchematicModel } from './cloningSchematicModel';
 
-// View-only geometry from the actual map/caption boxes. It has its own state so a
-// resize redraws wires without rebuilding molecular analysis or map annotations.
-type Edge = Parameters<typeof straightenNearAlignedEdges<string>>[0][number];
 interface SchematicConnectionsProps {
   figureRef: React.RefObject<HTMLElement>;
   productRef: React.RefObject<HTMLDivElement>;
-  inputsRef: React.MutableRefObject<Map<number, HTMLDivElement>>;
-  inputKeys: readonly number[];
+  rows: readonly CloningSchematicModel['inputs'][];
 }
-export default function SchematicConnections({ figureRef, productRef, inputsRef, inputKeys }: SchematicConnectionsProps) {
-  const [drawing, setDrawing] = React.useState<{ width: number; height: number; paths: string[] } | null>(null);
+export default function SchematicConnections({ figureRef, productRef, rows }: SchematicConnectionsProps) {
+  const [drawing, setDrawing] = React.useState<{ width: number; height: number; paths: string[]; arrow: string } | null>(null);
   const marker = 'step-wire-' + React.useId().replace(/[^a-zA-Z0-9_-]/g, '');
   React.useEffect(() => {
     const figure = figureRef.current, product = productRef.current;
-    if (!figure || !product || !inputKeys.length) { setDrawing(null); return undefined; }
+    if (!figure || !product || !rows.length) { setDrawing(null); return undefined; }
+    const branches = [...figure.querySelectorAll('.cs-branch-row')].map(row => [...row.children]);
     const measure = () => {
       const bounds = figure.getBoundingClientRect();
       if (!bounds.width || !bounds.height) return;
-      const box = (node: Element, id: string) => {
-        const rect = node.getBoundingClientRect();
-        return { id, x: rect.left - bounds.left, y: rect.top - bounds.top, width: rect.width, height: rect.height };
-      };
-      const ring = product.querySelector('.veAxisOuter');
-      const target = box(ring || product, 'product');
-      // Stop above the native ring's labels, not at its mostly empty SVG canvas.
-      if (ring) target.y -= 20;
-      const inputs = inputKeys.map(id => inputsRef.current.get(id)).filter(node => node !== undefined).map((node, index) => box(node, 'input-' + index));
-      const nodes = new Map([...inputs, target].map(node => [node.id, node]));
-      const edges = inputs.map((source, index) => {
-        const x = source.x + source.width / 2, y = source.y + source.height;
-        const targetX = target.x + target.width * (index + 1) / (inputs.length + 1);
-        const busY = target.y - 12 - (inputs.length - index - 1) * 4;
-        const blocked = inputs.some(other => other !== source && other.y > source.y + 1
-          && x > other.x && x < other.x + other.width && other.y < busY);
-        let points: Edge['points'];
-        if (blocked) {
-          const rowBottom = Math.max(...inputs.filter(other => Math.abs(other.y - source.y) < 1).map(other => other.y + other.height));
-          const gutter = 8 + 24 * (index + 1) / (inputs.length + 1);
-          points = [[x, y], [x, rowBottom + 8], [gutter, rowBottom + 8], [gutter, busY], [targetX, busY], [targetX, target.y]];
-        } else points = x === targetX ? [[x, y], [x, target.y]] : [[x, y], [x, busY], [targetX, busY], [targetX, target.y]];
-        return { from: source.id, to: target.id, points };
+      // Join each row below its lowest caption. Earlier rows share a spine in
+      // the left gutter; only the product name receives an arrow, never a range.
+      const paths: string[] = [];
+      const center = bounds.width / 2;
+      const spine = 12;
+      let firstBus = 0, lastBus = 0;
+      branches.forEach((row, index) => {
+        const boxes = row.map(child => child.getBoundingClientRect());
+        const bus = Math.max(...boxes.map(rect => rect.bottom)) - bounds.top + 10;
+        if (!index) firstBus = bus;
+        lastBus = bus;
+        const xs = boxes.map(rect => {
+          const x = rect.left - bounds.left + rect.width / 2;
+          paths.push(`M ${x} ${rect.bottom - bounds.top} V ${bus}`);
+          return x;
+        });
+        if (rows.length > 1) xs.push(spine);
+        if (index === rows.length - 1) xs.push(center);
+        paths.push(`M ${Math.min(...xs)} ${bus} H ${Math.max(...xs)}`);
       });
-      // Same spacing-based endpoint correction and obstruction rules as the graph.
-      straightenNearAlignedEdges(edges, nodes);
-      const next = { width: bounds.width, height: bounds.height,
-        paths: edges.map(edge => edge.points.map(([x, y], index) => (index ? 'L ' : 'M ') + x + ' ' + y).join(' ')) };
+      if (rows.length > 1) paths.push(`M ${spine} ${firstBus} V ${lastBus}`);
+      const arrow = `M ${center} ${lastBus} V ${product.getBoundingClientRect().top - bounds.top - 2}`;
+      const next = { width: bounds.width, height: bounds.height, paths, arrow };
       setDrawing(previous => JSON.stringify(previous) === JSON.stringify(next) ? previous : next);
     };
     const observer = new ResizeObserver(measure);
-    [figure, product, product.querySelector('.veAxisOuter'), ...inputKeys.map(id => inputsRef.current.get(id))].forEach(node => { if (node) observer.observe(node); });
+    [figure, product, ...branches.flat()].forEach(node => observer.observe(node));
     measure();
     return () => observer.disconnect();
-  }, [figureRef, productRef, inputsRef, inputKeys]);
+  }, [figureRef, productRef, rows]);
   if (!drawing) return null;
   return <svg className="cs-connections" aria-hidden="true" width={drawing.width} height={drawing.height} viewBox={'0 0 ' + drawing.width + ' ' + drawing.height}>
     <defs><marker id={marker} viewBox="0 0 8 8" refX="8" refY="4" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M 0 0 L 8 4 L 0 8 z" /></marker></defs>
-    {drawing.paths.map((d, index) => <path key={index} d={d} markerEnd={'url(#' + marker + ')'} />)}
+    {drawing.paths.map((d, index) => <path key={index} d={d} />)}
+    <path d={drawing.arrow} markerEnd={'url(#' + marker + ')'} />
   </svg>;
 }

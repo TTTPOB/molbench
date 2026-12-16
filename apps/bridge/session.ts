@@ -38,7 +38,7 @@ type AgentAnalysis = { contentVersion: number; value: OperationOutcome<DocumentR
 type AgentRequest = { operation: Command['operation']; documentKey: unknown; startedAt: number };
 type AddOptions = { binding?: Binding | null; name?: string | null; unsavedContent?: boolean };
 type PendingOpen = AddOptions & { previewId: string; candidateId: string; kind: 'new' | 'open'; envelope: ReturnType<SessionRuntime['validateNativeEnvelope']>; name: string | null };
-type SaveRequest = { operation: 'save'; saveId: string; documentKey: string; binding: Binding | null; name: string; type: string; contentBase64: string; saveAs: boolean };
+type SaveRequest = { operation: 'save'; saveId: string; documentKey: string; binding: Binding | null; name: string; type: string; contentBase64: string; saveAs: boolean; descriptionHistoryCandidateId?: string };
 type BrowserCommand = (Command & { operation: 'setAnnotationViewSettings' }) | SaveRequest | { operation: 'flushSelection' };
 type PendingSave = { saveId: string; documentKey: string; owner: 'browser' | 'cli'; baseState: Revision; historyEntryId: string; materialState: ReturnType<Controller['getStateAt']>; binding: Binding | null; request: SaveRequest; browserId?: string | null; resolve?: (result: ReturnType<DocumentSession['reply']>) => void; reject?: (error: Error) => void };
 type CapturedRecord = Omit<SessionRecord, 'c' | 'selections'> & Partial<Pick<SessionRecord, 'selections'>> & { recovery: ReturnType<Controller['captureRecovery']> };
@@ -612,7 +612,7 @@ export class DocumentSession {
         return this.reply(previewContent(retained, command.content, 'workspacePreview' in preview ? undefined : command.documentKey || record?.key));
       },
       inspectWorkspace: async (command: CommandFor<'inspectWorkspace'>) => {
-        const { by } = this.prepareCommand(command, await this.waitForCommand(command)), snapshot = this.summary();
+        const { by } = this.prepareCommand(command, await this.waitForCommand(command)), snapshot = workspaceContent(this, command.content);
         if (by === 'agent') this.rememberAgentContentVersions([...this.records.values()].map(record => [record.key, record.c.getContentVersion()]));
         return this.reply(snapshot);
       },
@@ -707,9 +707,6 @@ export class DocumentSession {
       const workspacePreview = object(receipt.result) && receipt.result.workspacePreview;
       return { ...receipt, result: previewContent(receipt.result, command.content, workspacePreview ? undefined : command.documentKey || this.documentSession()?.key) } as CommandReply<Operation>;
     }
-    if (command.operation === 'inspectWorkspace' && object(receipt) && 'result' in receipt) {
-      return { ...receipt, result: workspaceContent(this.summary(), command.content) } as CommandReply<Operation>;
-    }
     return receipt;
   }
   selectionGeometry(controller: Controller, sequenceId: unknown) {
@@ -783,20 +780,29 @@ export class DocumentSession {
     const kind = command.kind || record.kind;
     reject(kind === 'project' || kind === 'molecule', 422, 'WORKBENCH_FILES_NATIVE_ONLY');
     if (kind === 'molecule' && command.viewport !== 'browser') reject(Number.isSafeInteger(command.sequenceId) || record.kind === 'molecule', 422, 'WORKBENCH_FILES_MOLECULE_REQUIRED');
+    return this.nativeSaveFile(record, envelope, kind, command);
+  }
+  private async nativeSaveFile(record: SessionRecord, envelope: ReturnType<SessionRecord['c']['exportProject']>, kind: 'project' | 'molecule', command: Partial<Command> = {}) {
     const bytes = await this.runtime.serializeProjectArchive(envelope, { kind, ...(command.sequenceId != null ? { rootMoleculeId: command.sequenceId } : {}) });
     const name = (command.name || this.displayName(record) || (kind === 'molecule' ? 'molecule' : 'molbench-project')).replace(/\.(mbproj|mbmol)$/i, '') + (kind === 'molecule' ? '.mbmol' : '.mbproj');
     return { name, type: this.runtime.PROJECT_ARCHIVE_MIME, contentBase64: Buffer.from(bytes).toString('base64') };
   }
   async save(record: SessionRecord, command: Command) {
-    this.assertDescription(record); reject(!record.c.getState().history.requiresDraftResolution, 422, 'WORKBENCH_FILES_RESOLVE_DRAFT_SHORT');
+    const descriptionHistoryCandidateId = command.operation === 'save' ? command.descriptionHistoryCandidateId : undefined;
+    if (descriptionHistoryCandidateId !== undefined) {
+      reject(command.viewport === 'browser' && command.actor === 'human' && record.kind === 'project', 422, 'INVALID_REQUEST');
+    } else this.assertDescription(record);
+    reject(!record.c.getState().history.requiresDraftResolution, 422, 'WORKBENCH_FILES_RESOLVE_DRAFT_SHORT');
     const pathSave = command.operation === 'save' && command.viewport === 'agent' && command.cliPathSave;
     const baseState = record.c.getState().baseState, state = record.c.getState(), historyEntryId = state.history.entries[state.history.cursor].id;
     const materialState = record.c.getStateAt(state.history.cursor);
-    const file = await this.export(record), saveId = randomUUID();
+    const file = descriptionHistoryCandidateId === undefined ? await this.export(record)
+      : await this.nativeSaveFile(record, record.c.exportProject(descriptionHistoryCandidateId), 'project');
+    const saveId = randomUUID();
     reject(this.records.get(record.key) === record, 409, 'STALE_REVISION');
     if (pathSave) reject(record.binding?.owner !== 'browser', 422, 'CLI_SAVE_BROWSER_BOUND');
     const owner = pathSave || record.binding?.owner === 'cli' && command.viewport !== 'browser' && !command.saveAs ? 'cli' : 'browser';
-    const request: SaveRequest = { operation: 'save', saveId, documentKey: record.key, binding: record.binding, ...file, saveAs: !!command.saveAs || !record.binding || owner === 'browser' && record.binding.owner === 'cli' && !record.binding.rootLocation };
+    const request: SaveRequest = { operation: 'save', saveId, documentKey: record.key, binding: record.binding, ...file, descriptionHistoryCandidateId, saveAs: !!command.saveAs || !record.binding || owner === 'browser' && record.binding.owner === 'cli' && !record.binding.rootLocation };
     const pending: PendingSave = { saveId, documentKey: record.key, owner, baseState, historyEntryId, materialState, binding: record.binding, request };
     this.saves.set(saveId, pending);
     if (owner === 'cli') return this.reply({ status: 'write-required', ...request });

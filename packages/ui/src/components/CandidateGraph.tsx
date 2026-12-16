@@ -75,10 +75,7 @@ function CandidateGraphProjection({ projection: { project, stepIds, outputId } }
         <CloningSchematicView model={model} method={detailsInfo.method ?? ''}
           renderMap={props => <ProjectMiniSequenceMap {...props} project={snapshot} readMolecule={readMolecule} nameOf={nameOf}
             usage={mapUsage(detailsId)} />}
-          inputProps={id => id != null && sources.some(source => source.id === id) ? {
-            role: 'button', tabIndex: 0, onClick: () => setDetailsId(id),
-            onKeyDown: event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); setDetailsId(id); } },
-          } : {}} />
+          inputAction={id => id != null && sources.some(source => source.id === id) ? () => setDetailsId(id) : undefined} />
       </WorkbenchDialog>
     </div>}
   </div>;

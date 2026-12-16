@@ -1,11 +1,12 @@
 import React from 'react';
 import { useSequenceAnalysis } from '@molbench/ui/editor/SequenceAnalysisContext';
 import { useTranslation } from '@molbench/i18n';
-import { IconButton, ListItemText, Menu, MenuItem, SvgIcon, Tooltip, Typography } from '@mui/material';
+import { Badge, IconButton, ListItemText, Menu, MenuItem, Tooltip, Typography } from '@mui/material';
 import { useWorkbenchView } from '@molbench/ui/components/WorkbenchViewContext';
 import { displayedFeatureTypes, hiddenAnnotationEntries, hiddenFeatureTypes } from '../preferences/annotationVisibility.ts';
 
-const FilterIcon = () => <SvgIcon sx={{ fontSize: 18 }}><path d="M4 5h16l-6 7v6l-4-2v-4z" /></SvgIcon>;
+import FilterAltOutlined from '@mui/icons-material/FilterAltOutlined';
+import { editorDisplayOptionsSx } from '@molbench/ui/editor/controls/EditorLayerControls';
 
 /**
  * Type-level and individually hidden annotations of the displayed sequence.
@@ -24,22 +25,26 @@ export default function AnnotationVisibilityMenu({ disabled = false }: { disable
   const hiddenTypes = hiddenFeatureTypes(visibility);
   const hiddenEntries = hiddenAnnotationEntries(source.molecule);
   const allVisible = !hiddenTypes.length && !hiddenEntries.length;
+  const label = t('annotationVisibility.label');
+  const hiddenTypeCount = hiddenTypes.length > 0 ? t('annotationVisibility.hiddenTypeCount', { count: hiddenTypes.length }) : null;
   const toggleType = (type: string) => {
     owner.write('display', { annotationVisibility: { featureTypesToHide: { [type]: !hiddenTypes.includes(type) } } }, 'user');
   };
-  const showAnnotation = (entry: typeof hiddenEntries[number]) => setAnnotationsHidden([entry.id], false);
+  const showAnnotation = (entry: typeof hiddenEntries[number]) => setAnnotationsHidden?.([entry.id], false);
   const showAll = () => {
     owner.write('display', { annotationVisibility: { featureTypesToHide: Object.fromEntries(hiddenTypes.map(type => [type, false])) } }, 'user');
-    if (hiddenEntries.length) setAnnotationsHidden(hiddenEntries.map(entry => entry.id), false);
+    if (hiddenEntries.length) setAnnotationsHidden?.(hiddenEntries.map(entry => entry.id), false);
     setAnchor(null);
   };
   return <>
-    <Tooltip title={t('annotationVisibility.label')} placement="right"><span><IconButton size="small" aria-label={t('annotationVisibility.label')}
+    <Tooltip title={<>{label}{hiddenTypeCount && <><br />{hiddenTypeCount}</>}</>} placement="right"><span><IconButton size="small" aria-label={label}
       aria-describedby={hiddenTypes.length ? id + '-types' : undefined} aria-haspopup="menu" aria-expanded={!!anchor} aria-controls={anchor ? id + '-menu' : undefined} disabled={disabled}
-      onClick={event => setAnchor(event.currentTarget)} sx={{ width: 24, height: 36, borderRadius: 1, color: hiddenTypes.length ? 'primary.main' : 'text.secondary' }}>
-      <FilterIcon />
+      onClick={event => setAnchor(event.currentTarget)} sx={[editorDisplayOptionsSx, hiddenTypes.length > 0 && { color: 'primary.main' }]}>
+      <Badge color="primary" badgeContent={hiddenTypes.length} sx={{ '& .MuiBadge-badge': { minWidth: 13, height: 13, px: .25, fontSize: 9, top: 2, right: 2 } }}>
+        <FilterAltOutlined fontSize="small" />
+      </Badge>
+      {hiddenTypes.length > 0 && <span hidden id={id + '-types'}>{hiddenTypeCount}</span>}
     </IconButton></span></Tooltip>
-    {hiddenTypes.length > 0 && <Typography component="output" id={id + '-types'} aria-label={t('annotationVisibility.hiddenTypes')} sx={{ display: 'block', textAlign: 'center', fontSize: 11, lineHeight: 1.2, color: 'text.secondary' }}>{hiddenTypes.length}</Typography>}
     <Menu id={id + '-menu'} anchorEl={anchor} open={!!anchor} onClose={() => setAnchor(null)} anchorOrigin={{ vertical: 'top', horizontal: 'right' }} transformOrigin={{ vertical: 'top', horizontal: 'left' }}>
       <MenuItem disabled={allVisible || (hiddenEntries.length > 0 && !setAnnotationsHidden)} onClick={showAll}>{t('annotationVisibility.showAll')}</MenuItem>
       <MenuItem divider disabled sx={{ opacity: 1 }}>{t('annotationVisibility.types')}</MenuItem>

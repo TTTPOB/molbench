@@ -51,28 +51,37 @@ function hitLabel(hit: LibraryHit, record: LibraryRecordResult) {
   return [hit.text || hit.name || '', positions, hit.strand ? t(hit.strand === 1 ? 'collab:materialSearch.forwardStrand' : 'collab:materialSearch.reverseStrand') : null].filter(Boolean).join(' · ');
 }
 
+function librarySummary(files: readonly LibraryFileResult[]) {
+  return t('collab:library.search.summary', {
+    files: t('collab:library.search.fileCount', { count: files.length }),
+    hits: t('collab:library.search.hitCount', { count: files.reduce((sum, file) => sum + file.hitCount, 0) }),
+  });
+}
+
 export default function LibrarySearchResults({ result, wide, openedFiles = [], onLocate }: { result: LibrarySearchResult; wide: boolean; openedFiles?: readonly LibraryFileIdentity[]; onLocate?: (file: LibraryFileResult, record: LibraryRecordResult, hit: LibraryHit) => void }) {
   const incomplete = result.coverage.some(root => root.status !== 'ready' || root.failed.length || searchesSequence(result.mode, result.query) && root.skippedLong.length);
-  return <Stack spacing={1.5}>
-    <Typography role="status" variant="body2">{t('collab:library.search.summary', { files: result.files.length, hits: result.files.reduce((sum, file) => sum + file.hitCount, 0) })}</Typography>
+  const rootLabels = new Map(result.coverage.map(root => [root.rootId, root.label]));
+  const fileTitle = (file: LibraryFileIdentity) => rootLabels.size > 1
+    ? [rootLabels.get(file.rootId), file.relPath].filter(Boolean).join('/') : file.relPath;
+  const hasMultipleCategories = result.files.some(file => file.kind === 'project') && result.files.some(file => file.kind === 'molecule');
+  return <Stack spacing={0.75}>
+    <Typography role="status" variant="subtitle2">{result.files.length ? librarySummary(result.files) : t(incomplete ? 'collab:library.search.noHitsPartial' : 'collab:library.search.noHits')}</Typography>
     {incomplete && <Alert severity="warning">{t('collab:library.search.incomplete')}</Alert>}
-    {!result.files.length && !incomplete && <Typography variant="body2">{t('collab:library.search.noHits')}</Typography>}
     {result.truncated && <Alert severity="info">{t('collab:library.search.truncated')}</Alert>}
     {(['project', 'molecule'] as const).map(kind => {
       const files = result.files.filter(file => file.kind === kind);
       if (!files.length) return null;
       return <SearchResultGroup key={kind} groupId={'category:' + kind} level={3} title={t('collab:library.search.category.' + kind)}
-        count={t('collab:library.search.summary', { files: files.length, hits: files.reduce((sum, file) => sum + file.hitCount, 0) })}>
+        count={hasMultipleCategories ? librarySummary(files) : undefined}>
         <Box component="ul" sx={{ listStyle: 'none', p: 0, m: 0 }}>
           {files.map(file => <Box component="li" key={file.rootId + ':' + file.relPath}>
-            <SearchResultGroup groupId={'file:' + file.rootId + ':' + file.relPath} title={file.relPath} count={t('collab:library.search.hitCount', { count: file.hitCount })}
+            <SearchResultGroup groupId={'file:' + file.rootId + ':' + file.relPath} title={fileTitle(file)} count={file.records.length > 1 ? t('collab:library.search.hitCount', { count: file.hitCount }) : undefined}
               badge={openedFiles.some(open => open.rootId === file.rootId && open.relPath === file.relPath) ? <Chip component="span" size="small" label={t('collab:library.search.opened')} /> : undefined}>
-              <Typography variant="caption" color="text.secondary">{result.coverage.find(root => root.rootId === file.rootId)?.label}</Typography>
+              {rootLabels.size === 1 && <Typography variant="caption" color="text.secondary">{rootLabels.get(file.rootId)}</Typography>}
               <Box component="ul" sx={{ listStyle: 'none', pl: 1, m: 0 }}>
-                {file.records.map(record => <Box component="li" key={record.recordIndex ?? 'file'}>
-                  <SearchResultGroup groupId={'record:' + file.rootId + ':' + file.relPath + ':' + record.recordIndex} level={5} title={record.name || t('collab:library.search.fileDetails')} count={t('collab:library.search.hitCount', { count: record.hitCount })}>
-                    <Stack direction={wide ? 'row' : 'column'} spacing={1.5} alignItems="stretch">
-                      <LibraryRecordMap record={record} wide={wide} />
+                {file.records.map(record => {
+                  const hits = <Stack direction={wide ? 'row' : 'column'} spacing={1.5} alignItems="stretch">
+                      {wide && <LibraryRecordMap record={record} wide />}
                       <Box component="ul" sx={{ minWidth: 0, flex: 1, listStyle: 'none', p: 0, m: 0 }}>
                         {record.hits.map((hit, i) => <Box component="li" key={i} sx={{ '& + li': { borderTop: 1, borderColor: 'divider' } }}>
                           <SearchHitRow rowId={file.rootId + ':' + file.relPath + ':' + record.recordIndex + ':' + i} source={hit.source} onOpen={onLocate ? () => onLocate(file, record, hit) : undefined}>
@@ -81,9 +90,13 @@ export default function LibrarySearchResults({ result, wide, openedFiles = [], o
                           </SearchHitRow>
                         </Box>)}
                       </Box>
-                    </Stack>
-                  </SearchResultGroup>
-                </Box>)}
+                      {!wide && <LibraryRecordMap record={record} wide={false} />}
+                  </Stack>;
+                  return <Box component="li" key={record.recordIndex ?? 'file'}>
+                    {record.recordIndex === null ? hits : <SearchResultGroup groupId={'record:' + file.rootId + ':' + file.relPath + ':' + record.recordIndex} level={5}
+                      title={record.name || t('collab:library.search.fileDetails')} count={t('collab:library.search.hitCount', { count: record.hitCount })}>{hits}</SearchResultGroup>}
+                  </Box>;
+                })}
               </Box>
             </SearchResultGroup>
           </Box>)}

@@ -14,7 +14,7 @@ export function omittedContent(path: string, value: unknown, fetch: FetchContent
   return { path, size: new TextEncoder().encode(JSON.stringify(value)).length, fetch };
 }
 const object = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === 'object' && !Array.isArray(value);
-const candidateFields = ['candidateId', 'kind', 'label', 'id', 'name', 'length', 'topology', 'ends', 'endChemistry', 'warnings', 'deletionImpact', 'historyImpact', 'canCommit', 'affectedSteps', 'changedPrimerIds', 'addedIds', 'deletedIds', 'referenceObservation'] as const;
+const candidateFields = ['candidateId', 'kind', 'destination', 'label', 'id', 'name', 'length', 'topology', 'ends', 'endChemistry', 'warnings', 'deletionImpact', 'historyImpact', 'affectedSteps', 'changedPrimerIds', 'addedIds', 'deletedIds', 'referenceObservation'] as const;
 const previewFields = ['previewId', 'documentKey', 'baseState', 'status', 'method', 'label', 'warnings', 'deletionImpact', 'historyImpact', 'workspacePreview', 'presentation'] as const;
 function pick(value: Record<string, unknown>, fields: readonly string[]) {
   return Object.fromEntries(fields.filter(key => value[key] !== undefined).map(key => [key, value[key]]));
@@ -53,6 +53,9 @@ export function previewContent(value: unknown, content: unknown, documentKey?: s
     const summary: Record<string, unknown> = { ...pick(candidate, candidateFields), kind: candidate.kind ?? 'operation', label: candidate.label ?? candidate.name ?? null, warnings: candidate.warnings ?? [] };
     const project = object(candidate.project) ? candidate.project : null;
     const strategy = project && object(project.strategy) ? project.strategy : null;
+    if (value.method === 'previewProjectDetails' && project && strategy) {
+      summary.projectDetails = { name: project.name ?? null, description: strategy.description ?? '', globalPrimerSettings: strategy.globalPrimerSettings };
+    }
     const sequence = strategy && Array.isArray(strategy.sequences) ? strategy.sequences.find((item: unknown) => object(item) && item.id === (candidate.outputId ?? candidate.targetId)) : null;
     const molecule = object(candidate.sequenceData) ? candidate.sequenceData : object(candidate.sequence) && object(candidate.sequence.molecular_content) ? candidate.sequence.molecular_content
       : object(sequence) && object(sequence.molecular_content) ? sequence.molecular_content : null;
@@ -62,15 +65,19 @@ export function previewContent(value: unknown, content: unknown, documentKey?: s
       summary.endChemistry ??= molecule.endChemistry;
       summary.ends ??= { ...(molecule.overhang_crick_3prime !== undefined ? { crick3prime: molecule.overhang_crick_3prime } : {}), ...(molecule.overhang_watson_3prime !== undefined ? { watson3prime: molecule.overhang_watson_3prime } : {}) };
     }
+    const ready = value.status === 'ready';
+    const replay = value.method === 'replay_project';
+    const canCommit = ready && !replay && candidate.canCommit !== false;
+    summary.canCommit = canCommit;
     for (const [key, item] of Object.entries(candidate)) if (item !== undefined && !(key in summary)) {
       omitted.push(omittedContent('candidates[' + index + '].' + key, item, fetch(candidate.candidateId)));
     }
     const params = { candidateId: candidate.candidateId, ...(documentKey ? { documentKey } : {}), baseState: value.baseState };
-    summary.next = [
-      ...(value.method === 'replay_project' ? [{ operation: 'exportNativeFile', params: { ...params, kind: 'project' } }]
-        : candidate.canCommit === false ? [] : [{ operation: 'commitCandidate', params }]),
+    summary.next = ready ? [
+      ...(replay ? [{ operation: 'exportNativeFile', params: { ...params, kind: 'project' } }] : []),
+      ...(canCommit ? [{ operation: 'commitCandidate', params }] : []),
       fetch(candidate.candidateId),
-    ];
+    ] : [];
     return summary;
   });
   if (omitted.length) result.omitted = omitted;

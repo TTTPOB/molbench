@@ -10,6 +10,7 @@ import PositionAnnotationOnCircle from "./PositionAnnotationOnCircle";
 import getAnnotationNameAndStartStopString from "../utils/getAnnotationNameAndStartStopString";
 import { isGoldenGateEnzyme } from "@molbench/core/editor/enzymeBadges";
 import Feature from "./Feature";
+import { DetailCuts, detailOuterRadius } from "./DetailCuts.tsx";
 import CutsitePaths from "./CutsitePaths.tsx";
 import { positionCutsites } from "./positionCutsites.ts";
 import getAnnotationClassnames from "../utils/getAnnotationClassnames";
@@ -32,6 +33,8 @@ export type PaintAnnotation = AnnotationTitleInput & {
   highPriorityLabel?: boolean;
   className?: string;
   forward?: boolean;
+  topSnipBeforeBottom?: boolean;
+  upstreamTopBeforeBottom?: boolean;
   upstreamTopSnip?: number | null;
   upstreamBottomSnip?: number | null;
   frame?: number;
@@ -99,6 +102,7 @@ type BaseProps<A extends PaintAnnotation> = {
   maxLevels?: number;
   getAnnotationRadius?: (annotation: PaintAnnotation, lane: number) => number;
   showLabels?: boolean;
+  detailRows?: 1 | 2;
   hideAnnotation?: boolean;
   labelOptions?: Partial<Label>;
   annotationProps?: Partial<GlyphProps>;
@@ -403,7 +407,7 @@ function drawAnnotations(props: DrawProps) {
 // Cut sites share one level: keep the mature ordering/angles and skip feature-lane
 // copies, per-site event closures and hidden internal-name layout entirely.
 function drawCutsiteAnnotations({ annotations, sequenceLength, positionBy, radius, annotationHeight,
-  getAnnotationRadius, useStartAngle, showLabels, hideAnnotation, fontStyle, labelOptions }: CutsiteProps) {
+  getAnnotationRadius, useStartAngle, showLabels, hideAnnotation, detailRows, fontStyle, labelOptions }: CutsiteProps) {
   const visible = Object.values(annotations).filter(annotation => annotation.molbench_hidden !== true);
   if (!visible.length) return null;
   const glyphs: CutsiteGlyph[] = [], labels: Record<string, Label> = {};
@@ -413,7 +417,8 @@ function drawCutsiteAnnotations({ annotations, sequenceLength, positionBy, radiu
     const name = annotation.name || annotation.restrictionEnzyme?.name;
     if (showLabels) {
       labels[String(annotation.id)] = { annotation, annotationType: "cutsite", id: annotation.id,
-        annotationCenterAngle: useStartAngle ? startAngle : centerAngle, annotationCenterRadius: annotationRadius,
+        annotationCenterAngle: useStartAngle ? startAngle : centerAngle,
+        annotationCenterRadius: detailRows ? detailOuterRadius(annotationRadius, detailRows) : annotationRadius,
         getText: () => annotation.topSnipPosition != null ? t("ove:mapCutsiteLabel", { name, position: annotation.topSnipPosition }) : name,
         className: getAnnotationClassnames(annotation, { viewName: "CircularView", type: "cutsite" }) + " " + (annotation.labelClassName || ""),
         highPriorityLabel: annotation.highPriorityLabel, fontStyle: fontStyle || "normal", color: annotation.labelColor || "black",
@@ -425,13 +430,16 @@ function drawCutsiteAnnotations({ annotations, sequenceLength, positionBy, radiu
       // Both ticks use the ordinary cut-site lane, color and visibility projection.
       for (const upstream of annotation.upstreamTopSnip != null && annotation.upstreamBottomSnip != null ? [false, true] : [false]) {
         const angles = upstream ? getRangeAngles(positionCutsites(annotation, true), sequenceLength) : { startAngle };
-        glyphs.push({ id: annotation.id, drawingId: annotation.drawingId + (upstream ? ':upstream' : ''), enzyme: annotation.restrictionEnzyme?.name,
+        const bottom = upstream ? annotation.upstreamBottomSnip : annotation.bottomSnipPosition;
+        if (detailRows && annotation.topSnipPosition == null) continue;
+        glyphs.push({ bottomAngle: bottom == null ? undefined : bottom * 2 * Math.PI / sequenceLength,
+          clockwise: upstream ? annotation.upstreamTopBeforeBottom : annotation.topSnipBeforeBottom, id: annotation.id, drawingId: annotation.drawingId + (upstream ? ':upstream' : ''), enzyme: annotation.restrictionEnzyme?.name,
           labelColor: annotation.labelColor, angle: angles.startAngle,
           forward: annotation.forward !== false, radius: annotationRadius, height: annotationHeight });
       }
     }
   }
-  return { component: <g className="veAnnotations-cutsite" key="veAnnotations-cutsite"><CutsitePaths glyphs={glyphs} /></g>, height: 0, labels };
+  return { component: <g className="veAnnotations-cutsite" key="veAnnotations-cutsite">{detailRows ? <DetailCuts glyphs={glyphs} rows={detailRows} /> : <CutsitePaths glyphs={glyphs} />}</g>, height: 0, labels };
 }
 
 export default drawAnnotations;

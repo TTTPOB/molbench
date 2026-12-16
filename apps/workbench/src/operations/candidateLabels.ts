@@ -26,7 +26,11 @@ export function labelForDisplay(label: Candidate['label'] | Preview['label'], tr
   if (!isRecord(label) || typeof label.code !== 'string') return String(label);
   const code = label.code;
   const params = isRecord(label.params) ? label.params : undefined;
-  if (code === 'NATIVE_OPERATION_LABEL') return translate('collab:candidateTitles.native', { method: typeof params?.type === 'string' ? sourceDisplayName(params.type) : undefined });
+  if (code === 'SAVE_PROJECT_DETAILS' && !(typeof params?.name === 'string' && params.name.trim())) return translate('collab:business.SAVE_UNNAMED_PROJECT_DETAILS');
+  if (code === 'NATIVE_OPERATION_LABEL') {
+    if (params?.type === 'draft') return translate('collab:candidateTitles.confirmedEdit');
+    return translate('collab:candidateTitles.native', { method: typeof params?.type === 'string' ? sourceDisplayName(params.type) : undefined });
+  }
   if (code === 'DESIGNED_PRIMERS_LABEL') return translate('collab:candidateTitles.primers', { method: methodDisplayName(params && 'v0' in params ? params.v0 : undefined, translate), count: params && 'v1' in params ? params.v1 : undefined });
   return translate(Object.entries(LABEL_KEYS).find(([key]) => key === code)?.[1] || `collab:business.${code}`, params);
 }

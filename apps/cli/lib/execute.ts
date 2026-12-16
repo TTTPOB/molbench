@@ -9,7 +9,7 @@ import { dryRunUnsupported, runDryRun } from './dryrun.ts';
 import { completeSave, prepareFileCommand, writeExportFile } from './files.ts';
 import { openedReferenceEdges, prepareProjectReferenceCommand } from './project-references.ts';
 import { commandNames, isCommand, isDeletionCommand, needsExplicitDocument, policyFor } from './registry.ts';
-import { suggestClosest } from './suggest.ts';
+import { suggestCommand } from './suggest.ts';
 
 export type CommandRequest = {
   operation: string;
@@ -23,7 +23,7 @@ export type ExecuteOptions = { cwd?: string; env?: NodeJS.ProcessEnv; bridge?: s
 export type SuccessReceipt = { ok: true; result: unknown; revision: number | null; workspaceRevision: number | null; stateSeq: number | null };
 
 export function commandName(operation: string): OperationName {
-  if (!isCommand(operation)) throw new CliError('CLI_UNKNOWN_COMMAND', { params: { operation, suggestion: suggestClosest(operation, [...commandNames(), 'use', 'help', 'py']) } });
+  if (!isCommand(operation)) throw new CliError('CLI_UNKNOWN_COMMAND', { params: { operation, suggestion: suggestCommand(operation, [...commandNames(), 'use', 'help', 'py']) } });
   return operation;
 }
 
@@ -60,6 +60,12 @@ async function executeCommand({ operation, params: input = {}, doc, all = false,
   }
   const name = commandName(operation);
   const params = { ...input };
+  if (name === 'inspectWorkspace' && (doc !== undefined || params.documentKey !== undefined)) {
+    throw new CliError('CLI_WORKSPACE_DOCUMENT_TARGET', { params: {
+      documentKey: doc ?? params.documentKey, topLevel: 'activeDocument',
+      fetch: { operation: name, params: { content: 'full' } }, path: 'result.workspace.openedDocuments',
+    } });
+  }
   if (overwriteChanged && name !== 'save' && !(name === 'closeDocument' && params.save === true)) throw new CliError('CLI_OVERWRITE_SAVE_ONLY');
   if (all && name !== 'inspectSequence') throw new CliError('CLI_ALL_SEQUENCE_ONLY');
   if (dryRun && !isDeletionCommand(name)) throw dryRunUnsupported();

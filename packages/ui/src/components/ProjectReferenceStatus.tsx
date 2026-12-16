@@ -21,17 +21,22 @@ function status(observation: ReferenceObservation | undefined) {
   return { key: 'current', color: 'success.main' };
 }
 
-export default function ProjectReferenceStatus({ observation, showLabel = false }: { observation?: ReferenceObservation; showLabel?: boolean }) {
+export default function ProjectReferenceStatus({ observation, showLabel = false, descriptionId }: { observation?: ReferenceObservation; showLabel?: boolean; descriptionId?: string }) {
   const { t } = useTranslation('collab');
   const { key, color, issue } = status(observation);
   const label = t('projectReferences.' + key);
   const reason = issue ? errorDisplayMessage({ ...issue, details: { ...issue.details, pathChain: issue.pathChain } })
     : observation?.chain === 'changed' && observation.direct !== 'changed' ? t('business.REFERENCE_UPSTREAM_UNVERIFIED') : '';
   const updated = observation?.locationUpdated ? t('projectReferences.locationUpdated') : '';
-  return <Tooltip describeChild title={<Box sx={{ whiteSpace: 'pre-line', overflowWrap: 'anywhere' }}>{[label, updated, reason].filter(Boolean).join('\n')}</Box>}>
-    <Box component="span" role="img" tabIndex={0} aria-label={label} sx={{ display: 'inline-flex', alignItems: 'center', gap: .75, flex: '0 0 auto', typography: 'body2' }}>
-      <Box component="span" sx={{ width: 8, height: 8, borderRadius: '50%', bgcolor: color }} />
-      {showLabel && label}
-    </Box>
+  const details = [label, updated, reason].filter(Boolean).join('\n');
+  const indicator = <Box component="span" role="img" id={descriptionId} tabIndex={descriptionId ? undefined : 0}
+    aria-label={descriptionId ? details : label} title={descriptionId ? details : undefined}
+    sx={{ display: 'inline-flex', alignItems: 'center', gap: .75, flex: '0 0 auto', typography: 'body2' }}>
+    <Box component="span" sx={{ width: 8, height: 8, borderRadius: '50%', bgcolor: color }} />
+    {showLabel && label}
+  </Box>;
+  // A navigation button owns its focus and uses the indicator as its description.
+  return descriptionId ? indicator : <Tooltip describeChild title={<Box sx={{ whiteSpace: 'pre-line', overflowWrap: 'anywhere' }}>{details}</Box>}>
+    {indicator}
   </Tooltip>;
 }

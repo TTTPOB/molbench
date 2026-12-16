@@ -1,4 +1,5 @@
 import React from 'react';
+import { SelectionEdge, SelectionCaret, handleWidth, plainVertical, selectionFill, selectionOpacity, selectionInk, caretColor } from '../SelectionMarks';
 import { cleavageEndpoint } from '@molbench/core/editor/fragmentSelection';
 import type { CanonicalAnnotationIntent } from '@molbench/core/editor/interactions';
 import { fragmentGeometry, type FragmentSelection } from '@molbench/protocol/fragmentSelection';
@@ -13,14 +14,13 @@ import { useTranslation } from '@molbench/i18n';
 import { AGENT_SELECTION_COLOR } from '../selectionPalette';
 
 type SelectionMarksProps={handles?:boolean;fragment?:FragmentSelection;index:RowIndex;rows:RowModel[];selection:Location|null;length:number;circular:boolean;isProtein:boolean;actor:'human'|'agent'|'highlight';label?:string;color?:string};
-const handleWidth=12;
 type Vertical=(x:number,y0:number,y1:number)=>string;
-const plainVertical:Vertical=(x,y0,y1)=>'M'+x+' '+y0+' V'+y1;
-/** Named click targets win over selection handles: the grab path skips their painted boxes outside the DNA band. */
-function targetAvoidingVertical(row:RowModel,index:RowIndex):Vertical {
-  const half=handleWidth/2,boxes:{x0:number;x1:number;y0:number;y1:number}[]=[];
+/** Keep the ink clear of map names and the wider grab path clear of all interactive shapes. */
+function targetAvoidingVertical(row:RowModel,index:RowIndex,ink=false):Vertical {
+  if(ink&&!row.mapLabels?.length)return plainVertical;
+  const half=ink?1:handleWidth/2,boxes:{x0:number;x1:number;y0:number;y1:number}[]=[];
   const add=(x:number,y:number,width:number,height:number)=>boxes.push({x0:index.left+x-half,x1:index.left+x+width+half,y0:row.top+y,y1:row.top+y+height});
-  for(const glyph of row.glyphs)for(const rect of glyph.paintRects)add(glyph.xStart+rect.x,glyph.y+rect.y,rect.width,rect.height);
+  if(!ink)for(const glyph of row.glyphs)for(const rect of glyph.paintRects)add(glyph.xStart+rect.x,glyph.y+rect.y,rect.width,rect.height);
   for(const label of row.mapLabels??[])add(label.left,label.top,label.width,label.height);
   const band={y0:row.top+row.sequenceTop,y1:row.top+row.reverseBottom};
   return (x,y0,y1)=>{
@@ -30,12 +30,6 @@ function targetAvoidingVertical(row:RowModel,index:RowIndex):Vertical {
     if(cursor<y1)free.push(plainVertical(x,cursor,y1));
     return free.join(' ');
   };
-}
-function SelectionEdge({path,grab,side,draggable,color,agent=false}:{path:string;grab:string;side:'start'|'end';draggable:boolean;color:string;agent?:boolean}) {
-  return <g>
-    <path data-selection-edge={side} d={path} fill="none" stroke={color} strokeWidth={1.5} strokeDasharray={agent?'4 3':undefined} pointerEvents="none"/>
-    {draggable&&grab&&<path data-selection-handle={side} d={grab} fill="none" stroke="transparent" strokeWidth={handleWidth} style={{pointerEvents:'stroke',cursor:'ew-resize'}}/>}
-  </g>;
 }
 /** Clip physical endpoints on the same source grid as the frozen row, including origin turns. */
 function duplexEdge(row:RowModel,index:RowIndex,top:number,bottom:number,side:'start'|'end',vertical:Vertical=plainVertical) {
@@ -55,7 +49,7 @@ function duplexEdge(row:RowModel,index:RowIndex,top:number,bottom:number,side:'s
   return parts.join(' ');
 }
 function SelectionMarks({index,rows,selection,length,circular,isProtein,actor,label,color:providedColor,fragment,handles=false}:SelectionMarksProps) {
-  const agent=actor==='agent',highlight=actor==='highlight',color=providedColor??(agent?AGENT_SELECTION_COLOR:'#1769aa');
+  const agent=actor==='agent',highlight=actor==='highlight',color=providedColor??(agent?AGENT_SELECTION_COLOR:caretColor);
   const context={length,circular};
   const duplex=fragment?fragmentGeometry(fragment,context):null;
   const message=highlight?undefined:selection?.parts.flatMap(part=>{
@@ -73,12 +67,14 @@ function SelectionMarks({index,rows,selection,length,circular,isProtein,actor,la
       const y=strandIndex===0?top:middle,height=strandIndex===0?middle-top:bottom-middle;
       return start<end&&(strandIndex===0||index.display.reverseSequence||overview)?[<rect key={strandIndex+':'+row.number+':'+start} data-testid={agent?'agent-selection':'sequence-selection'} data-selection-strand={strandIndex===0?1:-1} data-row-number={row.number}
         data-selected-start={start} data-selected-end={end} x={index.left+(start-row.sourceSpan.start)*index.metrics.charWidth} y={y} width={(end-start)*index.metrics.charWidth} height={height}
-        fill={agent?color:'#2684ff'} fillOpacity={.32} stroke={agent?color:undefined} strokeDasharray={agent?'4 3':undefined} pointerEvents="none"><title>{message}</title></rect>]:[];
+        fill={agent?color:selectionFill} fillOpacity={selectionOpacity} stroke={agent?color:undefined} strokeDasharray={agent?'4 3':undefined} pointerEvents="none"><title>{message}</title></rect>]:[];
     })))}
     {duplex&&rows.flatMap(row=>(['start','end'] as const).map(side=>{
-      const path=duplexEdge(row,index,side==='start'?duplex.watsonStart:duplex.watsonEnd,side==='start'?duplex.crickStart:duplex.crickEnd,side);
-      const grab=handles&&!agent?duplexEdge(row,index,side==='start'?duplex.watsonStart:duplex.watsonEnd,side==='start'?duplex.crickStart:duplex.crickEnd,side,targetAvoidingVertical(row,index)):'';
-      return path?<SelectionEdge key={row.number+':'+side} path={path} grab={grab} side={side} draggable={handles&&!agent} color={color} agent={agent}/>:null;
+      const watson=side==='start'?duplex.watsonStart:duplex.watsonEnd,crick=side==='start'?duplex.crickStart:duplex.crickEnd;
+      const path=duplexEdge(row,index,watson,crick,side,targetAvoidingVertical(row,index,true));
+      if(!path)return null;
+      const grab=handles&&!agent?duplexEdge(row,index,watson,crick,side,targetAvoidingVertical(row,index)):undefined;
+      return <SelectionEdge key={row.number+':'+side} path={path} grab={grab} side={side} color={color} agent={agent}/>;
     }))}
     {!duplex&&selection?.parts.flatMap((part,partIndex)=>rows.flatMap(row=>part.span?splitSpan(part.span,{length,circular}).flatMap(span=>{
       const start=Math.max(span.start,row.sourceSpan.start),end=Math.min(span.end,row.sourceSpan.end);
@@ -89,21 +85,23 @@ function SelectionMarks({index,rows,selection,length,circular,isProtein,actor,la
         data-agent-selected-start={agent?start:undefined} data-agent-selected-end={agent?end:undefined}
         x={x} y={row.top}
         width={width} height={row.height}
-        fill={agent||highlight?color:'#2684ff'} fillOpacity={(agent||highlight) ? .22 : .32} stroke={agent?color:undefined} strokeDasharray={agent?'4 3':undefined} style={{pointerEvents:'none'}}>{!highlight&&<title>{message}</title>}</rect>
+        fill={agent||highlight?color:selectionFill} fillOpacity={(agent||highlight) ? .22 : selectionOpacity} stroke={agent?color:undefined} strokeDasharray={agent?'4 3':undefined} style={{pointerEvents:'none'}}>{!highlight&&<title>{message}</title>}</rect>
         {!agent&&!highlight&&(['start','end'] as const).map(side=>{
           const endpoint=original[side],position=endpoint>length?endpoint%length:endpoint;
           const actual=position===(side==='start'?start:end);
           const coincident=original.end-original.start===length;
           const top=row.top+(actual&&coincident&&side==='end'?row.height/2:0),bottom=row.top+(actual&&coincident&&side==='start'?row.height/2:row.height);
           const edgeX=side==='start'?x:x+width;
-          return <SelectionEdge key={side} side={side} path={plainVertical(edgeX,top,bottom)} grab={handles?targetAvoidingVertical(row,index)(edgeX,top,bottom):''} draggable={handles&&actual&&selection.parts.length===1} color="#202b33"/>;
+          return <SelectionEdge key={side} side={side} path={targetAvoidingVertical(row,index,true)(edgeX,top,bottom)} color={selectionInk}
+            grab={handles&&actual&&selection.parts.length===1?targetAvoidingVertical(row,index)(edgeX,top,bottom):undefined}
+            pairedWidth={start===original.start&&end===original.end&&!coincident?width:undefined}/>;
         })}
       </g>]:[];
     }):part.boundary&&part.boundary.position>=row.sourceSpan.start&&part.boundary.position<=row.sourceSpan.end
-      ?[<path key={partIndex+':'+row.number} data-testid={agent?'agent-caret':'sequence-caret'}
+      ?[<SelectionCaret key={partIndex+':'+row.number} data-testid={agent?'agent-caret':'sequence-caret'}
         data-caret-position={agent?undefined:part.boundary.position} data-agent-caret-position={agent?part.boundary.position:undefined}
-        d={'M'+(index.left+(part.boundary.position-row.sourceSpan.start)*index.metrics.charWidth)+' '+(row.top+row.sequenceY-12)+' v'+((index.display.reverseSequence?row.reverseY-row.sequenceY:0)+24)}
-        stroke={color} strokeWidth={2} strokeDasharray={agent?'3 3':undefined}/>]:[]))}
+        x={index.left+(part.boundary.position-row.sourceSpan.start)*index.metrics.charWidth} y={row.top+row.sequenceY}
+        extraHeight={index.display.reverseSequence?row.reverseY-row.sequenceY:0} color={color} agent={agent}/>]:[]))}
   </g>;
 }
 

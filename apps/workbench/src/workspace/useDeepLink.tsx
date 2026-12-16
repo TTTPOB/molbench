@@ -1,9 +1,9 @@
 import React from 'react';
-import { Alert, Button, Snackbar } from '@mui/material';
+import { Alert, AlertTitle, Box, Button, Snackbar } from '@mui/material';
 import { deepLinkDigest, deepLinkMaterial, resolveDeepLinkTarget } from '@molbench/core/document/deepLinks';
 import { type DeepLink } from '@molbench/protocol/deepLinks';
 import { errorDisplayMessage, useTranslation } from '@molbench/i18n';
-import { mainEditorPanels, mapLayoutPanels, openSequencePanel } from '@molbench/ui/config/sequenceViewPanels';
+import { mainEditorPanels, openSequencePanel } from '@molbench/ui/config/sequenceViewPanels';
 import { resolveDeepLinkFile } from '../session/projectReferences.ts';
 import type { WorkbenchWorkspaceRuntime } from '../session/createRuntime.ts';
 import { WorkspaceDeepLinkContext } from './WorkspaceGateway.tsx';
@@ -36,10 +36,9 @@ async function navigate(workspace: WorkbenchWorkspaceRuntime, link: DeepLink): P
     const mode = !link.view || link.view === 'process' ? 'sequence' : link.view;
     const [map, rows] = mainEditorPanels[0];
     const panel = mode === 'sequence' ? rows : map;
-    // A maximized pane in another group must not hide the linked view.
-    const visible = panels.map(group => group.some(item => item.id === panel.id) ? group : group.map(item => item.fullScreen ? { ...item, fullScreen: false } : item));
-    const opened = openSequencePanel(visible, panel);
-    owner.viewState.write('display', { panelsShown: mode === 'sequence' ? opened : mapLayoutPanels(opened, mode) }, workspace.activeDocument, 'user');
+    const opened = openSequencePanel(panels, panel);
+    if (mode !== 'sequence') owner.viewState.write('mapLayout', mode, workspace.activeDocument, 'user', 'map', material.id);
+    owner.viewState.write('display', { panelsShown: opened }, workspace.activeDocument, 'user');
   }
   const selection = { sequenceId: material.id, location: resolved.location, boundary: null };
   owner.selectRange(selection);
@@ -63,7 +62,11 @@ export function useDeepLink(workspace: WorkbenchWorkspaceRuntime | undefined, re
     try {
       if (authorize) await workspace.library.reauthorize(authorize, { reindex: false, activate: false });
       const result = await navigate(workspace, link);
-      if ('reason' in result) { setFailure(result); return; }
+      if ('reason' in result) {
+        const needsLocalFolder = result.reason === 'root-not-authorized' && result.rootId && !workspace.library.state.access[result.rootId]?.handle;
+        setFailure(needsLocalFolder ? { reason: 'root-not-attached' } : result);
+        return;
+      }
       setFailure(null);
       if (result.sourceId !== undefined) setGraphLocation({ key: result.key, sourceId: result.sourceId });
       setChanged(result.changed);
@@ -83,9 +86,15 @@ export function useDeepLink(workspace: WorkbenchWorkspaceRuntime | undefined, re
     graphLocation, clearGraphLocation,
     notice: <Snackbar open={!!(failure || error || changed)} anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
       onClose={(_, reason) => { if (reason !== 'clickaway') close(); }}>
-      <Alert severity={changed ? 'warning' : 'error'} closeText={t('ui:close')} onClose={close}
-        action={retry ? <Button variant="text" size="small" disabled={busy} onClick={() => void follow(deniedRoot)}>{t(deniedRoot ? 'library.roots.reauthorize' : 'common:loadingState.retry')}</Button> : undefined}>
+      <Alert severity={failure || error ? 'error' : 'warning'} closeText={t('ui:close')} onClose={close}
+        sx={{ maxWidth: 480, minWidth: 0, overflowWrap: 'anywhere' }}>
+        {(failure || error) && <AlertTitle>{t('deepLinks.notReached')}</AlertTitle>}
         {failure ? t('deepLinks.' + failure.reason) : error || (changed ? t('deepLinks.changed') : '')}
+        {retry && <Box sx={{ mt: 0.5 }}>
+          <Button variant="text" size="small" disabled={busy} onClick={() => void follow(deniedRoot)}>
+            {t(deniedRoot ? 'library.roots.reauthorize' : 'common:loadingState.retry')}
+          </Button>
+        </Box>}
       </Alert>
     </Snackbar>,
   };

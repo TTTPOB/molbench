@@ -3,10 +3,49 @@
 .cloning-graph-connections { position: absolute; inset: 0; pointer-events: none; z-index: 3; overflow: hidden; }
 .cloning-graph-dock-connectors { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
 .cloning-graph-dock-connectors path { fill: none; stroke-width: 1.8; }
-.cloning-graph-docked-node { position: absolute; pointer-events: auto; cursor: pointer; box-shadow: 0 2px 6px #1f293326; border-radius: 4px; }
-.cloning-graph-docked-node:hover, .cloning-graph-docked-node:focus-within { z-index: 2; }
-.cloning-graph-docked-node:focus-visible { outline: 2px solid var(--connection-color); outline-offset: 2px; }
-.cloning-graph-node-snapshot { width: 100%; height: 100%; pointer-events: none; overflow: hidden; border-radius: inherit; }
-/* Reserve the same footer lane in the snapshot at every graph zoom. */
-.cloning-graph-docked-node .cloning-node-footer { padding-left: 24px; }
-.cloning-graph-connection-direction { position: absolute; bottom: calc(4px * var(--connection-zoom)); left: calc(8px * var(--connection-zoom)); color: var(--connection-color); font-size: calc(18px * var(--connection-zoom)); line-height: calc(20px * var(--connection-zoom)); pointer-events: none; }
+.cloning-graph-docked-node {
+  position: absolute;
+  pointer-events: auto;
+  cursor: pointer;
+  padding: 0;
+  border: 0;
+  background: white;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  border-radius: 4px;
+  overflow: hidden;
+}
+.cloning-graph-dock-content {
+  /* Anchor the transformed content instead of letting the button center its unscaled box. */
+  position: absolute;
+  top: 0;
+  left: 0;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  transform-origin: top left;
+  padding: 7px 9px 5px;
+  border: 1px solid var(--workbench-border, #D8DEE5);
+  border-radius: inherit;
+  background: color-mix(in srgb, var(--connection-color) 6%, white);
+  font-size: 11px;
+  line-height: 15px;
+}
+.cloning-graph-dock-action {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  white-space: nowrap;
+  margin-top: auto;
+  color: var(--workbench-accent, #1769AA);
+  font-size: 13px;
+  line-height: 22px;
+  font-weight: 600;
+}
+.cloning-graph-dock-content > .cloning-node-status { line-height: 12px; }
+.cloning-graph-map-snapshot { display: flex; flex: 1; min-height: 0; pointer-events: none; }
+.cloning-graph-map-snapshot > .cloning-node-schematic { height: auto !important; }
+.cloning-graph-connection-direction { color: var(--connection-color); font-size: 18px; }
+.cloning-graph-docked-node:is(:hover, :focus-visible) .cloning-graph-dock-action { text-decoration: underline; }
+.cloning-graph-docked-node:focus-visible { outline: 2px solid var(--workbench-accent, #1769AA); outline-offset: -2px; }

@@ -36,7 +36,14 @@ export default function WorkspaceChooser({ currentId, beforeEnter, onEnter }: Pr
       await enter(id);
     }
   });
+  const otherWorkspaces = recent.filter(info => info.sessionId !== currentId);
   return <Stack spacing={2} data-testid="workspace-chooser">
+    {otherWorkspaces.length > 0 && <Box>
+      <Typography component="h3" variant="subtitle1">{t('workspaceSessions.recent')}</Typography>
+      <List disablePadding sx={{ maxHeight: 200, overflowY: 'auto' }}>{otherWorkspaces.map(info => <ListItemButton key={info.sessionId} disabled={busy} onClick={() => void run(() => enter(info.sessionId))}>
+          <ListItemText primary={info.label} secondary={info.label !== info.sessionId.slice(0, 6) ? info.sessionId.slice(0, 6) : null} />
+        </ListItemButton>)}</List>
+    </Box>}
     <Tabs value={mode} onChange={(_, value: 'new' | 'join') => { setMode(value); setError(''); }} aria-label={t('workspaceSessions.actions')}>
       <Tab value="new" label={t('workspaceSessions.create')} disabled={busy} />
       <Tab value="join" label={t('workspaceSessions.join')} disabled={busy} />
@@ -50,11 +57,5 @@ export default function WorkspaceChooser({ currentId, beforeEnter, onEnter }: Pr
     </Box>
     {busy && <LoadingState label={t('workspaceSessions.opening')} />}
     {error && <Alert severity="error">{error}</Alert>}
-    {recent.some(info => info.sessionId !== currentId) && <Box>
-      <Typography component="h2" variant="subtitle1">{t('workspaceSessions.recent')}</Typography>
-      <List disablePadding>{recent.filter(info => info.sessionId !== currentId).map(info => <ListItemButton key={info.sessionId} disabled={busy} onClick={() => void run(() => enter(info.sessionId))}>
-        <ListItemText primary={info.label} secondary={info.sessionId.slice(0, 6)} />
-      </ListItemButton>)}</List>
-    </Box>}
   </Stack>;
 }

@@ -2,7 +2,7 @@ import { t, errorDisplayMessage } from '@molbench/i18n';
 import { branchImpact } from '@molbench/core/operations/projectChanges';
 import { computePrimerDeletionImpact } from '@molbench/core/document/primerDeletion';
 import { file2base64 } from '@molbench/utils/browserFileReaders';
-import { businessError } from '@molbench/protocol/errors';
+import { businessError, businessErrorData } from '@molbench/protocol/errors';
 import { OPERATIONS } from '@molbench/protocol/operations';
 import type { Command } from '@molbench/protocol';
 import type { computeOperationCandidates } from '@molbench/core/executeOperation';
@@ -18,6 +18,7 @@ type OpenedDocument = SessionSnapshot['workspace']['openedDocuments'][number];
 type ProjectChangeOperation = { [Operation in keyof typeof OPERATIONS]: typeof OPERATIONS[Operation]['projectChange'] extends true ? Operation : never }[keyof typeof OPERATIONS];
 type FileStatus = WorkbenchFileStatus;
 type CommandRuntime = { run: WorkspaceRun; compositionGate: Parameters<typeof assertEditorCompositionAllowsCommand>[0];
+  operationPresentation: import('./operationPresentation.ts').OperationPresentation;
   fileStatus: FileStatus; updateFileStatus: (status: FileStatus) => void };
 function isProjectChangeCommand(command: Command): command is Command<ProjectChangeOperation> {
   return OPERATIONS[command.operation].projectChange;
@@ -29,29 +30,69 @@ export function installCommands({ getRuntime, c }: { getRuntime: () => CommandRu
   const primerDeletionImpact = (primerIds: Parameters<typeof computePrimerDeletionImpact>[1]) => ({ ...computePrimerDeletionImpact(c.getState().project, primerIds), baseState: c.getState().baseState });
   const commitProjectChange = async (command: Command) => {
     if (!isProjectChangeCommand(command)) throw businessError('UNKNOWN_OPERATION');
-    const preview = await getRuntime().run<Command<ProjectChangeOperation>>({ ...command, content: 'full', humanConfirmation: true });
-    if (preview === null || !('candidates' in preview)) throw businessError('STALE_PREVIEW');
-    const candidate = preview.candidates[0];
-    if (!candidate) throw businessError('CANDIDATE_REQUIRED');
-    await getRuntime().run({ operation: 'commitCandidate', candidateId: candidate.candidateId, baseState: preview.baseState });
-    return candidate;
+    const runtime = getRuntime();
+    const description = command.operation === 'previewProjectDetails' && command.name === undefined
+      && command.globalPrimerSettings === undefined && !command.actor ? command.description : undefined;
+    if (description !== undefined && c.getState().preview?.status === 'ready') throw businessError('DESCRIPTION_PENDING_REVIEW');
+    const matchesDescription = (preview: ReturnType<Controller['getState']>['preview']) => {
+      if (description === undefined || preview?.status !== 'ready' || preview.method !== 'previewProjectDetails' || preview.candidates.length !== 1) return false;
+      const candidate = preview.candidates[0];
+      return candidate.kind === 'project' && !candidate.warnings?.length && candidate.project.strategy.description === description;
+    };
+    const commit = async () => {
+      const preview = await runtime.run<Command<ProjectChangeOperation>>({ ...command, content: 'full', humanConfirmation: true });
+      if (preview === null || !('candidates' in preview)) throw businessError('STALE_PREVIEW');
+      const candidate = preview.candidates[0];
+      if (!candidate) throw businessError('CANDIDATE_REQUIRED');
+      const inline = matchesDescription(c.getState().preview) && c.getState().preview?.candidates[0].candidateId === candidate.candidateId;
+      const restorePresentation = inline ? runtime.operationPresentation.presentCommitInline(candidate.candidateId) : undefined;
+      await runtime.run({ operation: 'commitCandidate', candidateId: candidate.candidateId, baseState: preview.baseState }).catch(async error => {
+        restorePresentation?.();
+        // Inline details have no separate result to review if the commit does not complete.
+        const current = c.getState().preview;
+        if (command.operation === 'previewProjectDetails' && !command.actor && current?.status === 'ready'
+          && current.candidates.some(item => item.candidateId === candidate.candidateId)) {
+          await runtime.run({ operation: 'discardPreview' });
+        }
+        throw error;
+      });
+      return candidate;
+    };
+    return description === undefined ? commit() : runtime.operationPresentation.withInlinePreview(matchesDescription, commit);
   };
   const importVerification = async (sequenceId: NonNullable<Command<'previewVerificationImport'>['sequenceId']>, files: readonly File[], isCurrent: () => boolean) => {
-    const baseState = c.getState().baseState;
-    const inputs = await Promise.all(files.map(async file => ({ name: file.name, contentBase64: await file2base64(file) })));
-    const preview = await getRuntime().run<Command<'previewVerificationImport'>>({ operation: 'previewVerificationImport', content: 'full', sequenceId, files: inputs, baseState, humanConfirmation: true });
-    if (preview === null) throw businessError('STALE_PREVIEW');
-    const candidate = preview.candidates[0];
-    if (!candidate) throw businessError('CANDIDATE_REQUIRED');
-    if (!isCurrent()) {
-      if (c.getState().preview?.candidates.some(current => current.candidateId === candidate.candidateId)) {
-        await getRuntime().run({ operation: 'discardPreview' });
-      }
-      throw Object.assign(new Error(t('ui:sequencing_upload_cancelled')), { code: 'SEQUENCING_UPLOAD_CANCELLED' });
+    const { baseState, preview: pending } = c.getState();
+    if (pending?.status === 'ready') {
+      throw businessError('SEQUENCING_UPLOAD_PENDING_REVIEW');
     }
-    const result = await getRuntime().run({ operation: 'commitCandidate', candidateId: candidate.candidateId, baseState: preview.baseState });
-    if (candidate.warnings?.length) getRuntime().updateFileStatus({ ...getRuntime().fileStatus, messages: candidate.warnings.map(notice => ({ severity: 'warning', message: errorDisplayMessage(notice) })) });
-    return result;
+    const runtime = getRuntime();
+    return runtime.operationPresentation.withInlinePreview(preview => preview?.method === 'previewVerificationImport', async () => {
+      const inputs = await Promise.all(files.map(async file => {
+        try { return { name: file.name, contentBase64: await file2base64(file) }; }
+        catch (cause) {
+          const { code, params, details } = businessErrorData(cause, 'FILE_READ_FAILED');
+          throw businessError(code, params, { ...details, fileName: file.name });
+        }
+      }));
+      const preview = await getRuntime().run<Command<'previewVerificationImport'>>({ operation: 'previewVerificationImport', content: 'full', sequenceId, files: inputs, baseState, humanConfirmation: true });
+      if (preview === null) throw businessError('STALE_PREVIEW');
+      const candidate = preview.candidates[0];
+      if (!candidate) throw businessError('CANDIDATE_REQUIRED');
+      if (!isCurrent()) {
+        if (c.getState().preview?.candidates.some(current => current.candidateId === candidate.candidateId)) {
+          await getRuntime().run({ operation: 'discardPreview' });
+        }
+        throw Object.assign(new Error(t('ui:sequencing_upload_cancelled')), { code: 'SEQUENCING_UPLOAD_CANCELLED' });
+      }
+      // The imported tracks are the result; this receipt needs no separate candidate panel.
+      const restorePresentation = runtime.operationPresentation.presentCommitInline(candidate.candidateId);
+      const result = await runtime.run({ operation: 'commitCandidate', candidateId: candidate.candidateId, baseState: preview.baseState }).catch(error => {
+        restorePresentation();
+        throw error;
+      });
+      if (candidate.warnings?.length) getRuntime().updateFileStatus({ ...getRuntime().fileStatus, messages: candidate.warnings.map(notice => ({ severity: 'warning', message: errorDisplayMessage(notice) })) });
+      return result;
+    });
   };
   const saveReplayFile = (candidateId: string, kind: OpenedDocument['kind']) => {
     assertEditorCompositionAllowsCommand(getRuntime().compositionGate, 'exportNativeFile');

@@ -61,7 +61,7 @@ export function decodeArchiveManifest(bytes: Uint8Array, options: Pick<ArchiveOp
   requireCore(archive.format_version === 2, 'UNSUPPORTED_ARCHIVE_VERSION', 'Only MolBench native format version 2 is supported');
   requireCore(archive.kind === 1 || archive.kind === 2, 'INVALID_PROJECT_ARCHIVE', 'Native file has no project/molecule kind');
   const kind = archive.kind === 2 ? 'molecule' : 'project';
-  requireCore(!options.kind || kind === options.kind, 'ARCHIVE_KIND_MISMATCH', 'The file extension and native document kind do not match');
+  requireCore(!options.kind || kind === options.kind, 'ARCHIVE_KIND_MISMATCH', 'The file extension and native document kind do not match', { actualKind: kind, expectedKind: options.kind });
   requireCore(objectRecord(archive.envelope), 'INVALID_PROJECT_ARCHIVE', 'Missing typed Envelope record');
   validateWireHistoryEntryTypes(archive.envelope.historyHeader, 'history header');
   const components: unknown = decodeRecord(type('Envelope'), archive.envelope);

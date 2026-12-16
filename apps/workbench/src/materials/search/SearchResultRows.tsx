@@ -15,7 +15,7 @@ export function SearchHitRow({ children, onOpen, rowId, source }: { children: Re
 
 /** Native disclosure keeps each hierarchy level small without adding card chrome. */
 export function SearchResultGroup({ groupId, title, count, level = 4, badge, children }: {
-  groupId: string; title: string; count: string; level?: number; badge?: React.ReactNode; children: React.ReactNode;
+  groupId: string; title: string; count?: string; level?: number; badge?: React.ReactNode; children: React.ReactNode;
 }) {
   const [expanded, setExpanded] = React.useState(true);
   return <Box component="details" open={expanded} onToggle={event => setExpanded(event.currentTarget.open)}
@@ -23,7 +23,7 @@ export function SearchResultGroup({ groupId, title, count, level = 4, badge, chi
     <Box component="summary" role="button" aria-expanded={expanded} data-group-id={groupId}
       sx={{ cursor: 'pointer', py: 0.75, px: 0.5, borderRadius: 0.5, overflowWrap: 'anywhere', '&:focus-visible': { outline: '2px solid', outlineColor: 'primary.main' } }}>
       <Typography component="span" role="heading" aria-level={level} variant="subtitle2">{title}</Typography>{' '}
-      <Typography component="span" variant="caption" color="text.secondary">{count}</Typography>{' '}{badge}
+      {count && <><Typography component="span" variant="caption" color="text.secondary">{count}</Typography>{' '}</>}{badge}
     </Box>
     {children}
   </Box>;

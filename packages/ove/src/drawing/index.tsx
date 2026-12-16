@@ -1,5 +1,5 @@
 import '../style.css';
-import type { CSSProperties } from 'react';
+import type { CSSProperties, ReactNode } from 'react';
 import type { Molecule, Span } from '@molbench/protocol/schema';
 import type { AnnotationVisibility } from '@molbench/core/editor/viewTypes';
 import type { SourceColorRun } from '@molbench/core/editor/types';
@@ -59,6 +59,13 @@ export interface CircularDrawScene extends CircularCallbacks {
   readonly searchLayers?: readonly DrawingRange[];
   readonly annotationVisibility?: AnnotationVisibility;
   readonly annotationLabelVisibility?: Readonly<Record<string, boolean>>;
+  /** Optional host-owned label list shown in a reserved strip when full-ring SVG labels shrink too far. */
+  readonly compactLabelList?: {
+    readonly height: number;
+    readonly cameraArea: { readonly width: number; readonly height: number };
+    readonly render: (ids: readonly string[]) => ReactNode;
+  };
+  readonly overviewLabels?: boolean;
   readonly labelSize?: number;
   readonly labelLineIntensity?: number;
   readonly showCicularViewInternalLabels?: boolean;

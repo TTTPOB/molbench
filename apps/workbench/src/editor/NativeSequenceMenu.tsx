@@ -1,9 +1,17 @@
 import { useEffect, useReducer, useRef, useState } from 'react';
+import SelectAll from '@mui/icons-material/SelectAll';
+import Search from '@mui/icons-material/Search';
+import LabelOutlined from '@mui/icons-material/LabelOutlined';
+import ViewQuiltOutlined from '@mui/icons-material/ViewQuiltOutlined';
+import FactCheckOutlined from '@mui/icons-material/FactCheckOutlined';
+import ArrowDropDown from '@mui/icons-material/ArrowDropDown';
 import { flushSync } from 'react-dom';
 import { Button, Menu, MenuItem, Stack, Tooltip, Typography } from '@mui/material';
 
+const menuIcons = { select: SelectAll, find: Search, annotate: LabelOutlined, views: ViewQuiltOutlined, inspect: FactCheckOutlined };
+
 export interface SequenceMenuItem { cmd: string; text: string; shortcut?: string }
-export interface SequenceMenuGroup { id: string; text: string; submenu: readonly SequenceMenuItem[] }
+export interface SequenceMenuGroup { id: keyof typeof menuIcons; text: string; submenu: readonly SequenceMenuItem[] }
 export interface SequenceMenuCommand { isDisabled: () => string | false; handler: () => unknown }
 interface Props {
   groups: readonly SequenceMenuGroup[];
@@ -34,12 +42,17 @@ export default function NativeSequenceMenu({ groups, commands, onError, subscrib
     catch (cause) { onError(cause); }
   };
   return <Stack direction="row" data-testid="native-sequence-menu">
-    {groups.map(group => <Button key={group.id} size="small" sx={{ minWidth: 0, px: 1 }} aria-haspopup="menu" aria-expanded={open?.groupId === group.id}
-      onPointerDownCapture={() => { previousFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null; }}
-      onClick={event => {
-        if (event.detail === 0) previousFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-        setOpen({ anchor: event.currentTarget, groupId: group.id });
-      }}>{group.text}</Button>)}
+    {groups.map(group => {
+      const Icon = menuIcons[group.id];
+      return <Tooltip key={group.id} title={group.text}>
+        <Button aria-label={group.text} size="small" sx={{ minWidth: 0, px: 1 }} aria-haspopup="menu" aria-expanded={open?.groupId === group.id}
+          onPointerDownCapture={() => { previousFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null; }}
+          onClick={event => {
+            if (event.detail === 0) previousFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+            setOpen({ anchor: event.currentTarget, groupId: group.id });
+          }}><Icon className="sequence-menu-icon" /><span className="sequence-menu-label">{group.text}<ArrowDropDown sx={{ fontSize: 15 }} /></span></Button>
+      </Tooltip>;
+    })}
     <Menu anchorEl={open?.anchor} open={!!open} onClose={() => setOpen(null)} disableRestoreFocus MenuListProps={{ ref: menu }}>
       {groups.find(group => group.id === open?.groupId)?.submenu.map(item => {
         const command = commands[item.cmd], reason = command.isDisabled();

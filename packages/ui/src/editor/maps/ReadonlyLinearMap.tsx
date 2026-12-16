@@ -18,6 +18,7 @@ interface ReadonlyLinearMapProps extends Pick<React.ComponentProps<typeof RowVie
   analysis?:Analysis;
   display?:RowDisplay;
   wrapSequence?:boolean;
+  showHeading?:boolean;
   viewportWindow?:ViewportWindow;
   children?:React.ReactNode;
 }
@@ -31,7 +32,7 @@ export function useLinearMapEdgePadding(molecule:SequencedMolecule|undefined,dis
 }
 
 /** Natural-height, non-editable maps consume real frozen facts or the existing core producer. */
-export default function ReadonlyLinearMap({molecule,width,analysis,display=defaultRowDisplay,wrapSequence=false,selection=null,viewportWindow,children,...interaction}:ReadonlyLinearMapProps) {
+export default function ReadonlyLinearMap({molecule,width,analysis,display=defaultRowDisplay,wrapSequence=false,showHeading=true,selection=null,viewportWindow,children,...interaction}:ReadonlyLinearMapProps) {
   const {t}=useTranslation('ui');
   const length=moleculeLength(molecule);
   const rowDisplay=React.useMemo(()=>!wrapSequence&&length>=50?{...display,sequence:false,reverseSequence:false,translations:false}:display,[display,length,wrapSequence]);
@@ -40,8 +41,8 @@ export default function ReadonlyLinearMap({molecule,width,analysis,display=defau
   const map=<><RowView molecule={molecule} analysis={analysis} viewKind="linear" columns={wrapSequence?undefined:Math.max(1,length)} baseSpacing={wrapSequence?undefined:baseSpacing}
     full selectionHandles={!!interaction.onSelectionChange} selection={selection} {...interaction} display={rowDisplay} ariaLabel={t('map_display_linear')}/>{children}</>;
   return <div style={{width,minWidth:0}}>
-    {molecule.name&&<Typography variant="caption" component="div" title={molecule.name}>{molecule.name}</Typography>}
-    <Typography variant="caption" component="div">{t(molecule.isProtein?'readonlyLinearMap.proteinLength':'readonlyLinearMap.dnaLength',{length})}</Typography>
+    {showHeading&&molecule.name&&<Typography variant="caption" component="div" title={molecule.name}>{molecule.name}</Typography>}
+    {showHeading&&<Typography variant="caption" component="div">{t(molecule.isProtein?'readonlyLinearMap.proteinLength':'readonlyLinearMap.dnaLength',{length})}</Typography>}
     {viewportWindow?<ViewportWindowOverlay {...viewportWindow} length={length} left={edgePadding} width={baseSpacing*length}>{map}</ViewportWindowOverlay>:map}
   </div>;
 }

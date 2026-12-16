@@ -47,12 +47,13 @@ const SelectionTm = React.memo(function SelectionTm({ bases, conditionsKey, calc
     };
     void drain();
   }, [request]);
+  if (!bases.length) return null;
   const current = eligible && answer?.request === request ? answer : null;
   const pending = eligible && !current;
   const previous = pending && answer?.error == null ? answer?.value : null;
   const value = current?.value ?? previous;
   return <Box data-testid="selection-tm-slot" aria-busy={pending || undefined}
-    sx={{ width: 220, minWidth: 0, height: 32, display: 'flex', alignItems: 'center' }}>
+    sx={{ width: 102, flexGrow: 1, maxWidth: 220, minWidth: 102, height: 32, display: 'flex', alignItems: 'center' }}>
     <LoadingState active={pending} variant="inline" layout="inline" errorOverflow="ellipsis" label={t('ui:editorControls.tmPending')}
       error={current?.error != null ? t('ui:editorControls.tmFailed', { reason: errorDisplayMessage(current.error) }) : undefined}
       onRetry={current?.error != null ? () => setAttempt(attempt => attempt + 1) : undefined}>
@@ -66,17 +67,18 @@ const SelectionTm = React.memo(function SelectionTm({ bases, conditionsKey, calc
 
 const SelectionLength = React.memo(function SelectionLength({ count }: { count: number }) {
   const { t } = useTranslation();
-  return <Typography data-testid="selection-length" variant="caption" noWrap>{t('ui:editorControls.selectionLength', { count })}</Typography>;
+  return <Typography data-testid="selection-length" variant="caption" sx={{ whiteSpace: 'nowrap' }}>{t('ui:editorControls.selectionLength', { count })}</Typography>;
 });
 const SelectionGc = React.memo(function SelectionGc({ value }: { value: string | null }) {
   const { t } = useTranslation();
-  return value == null ? null : <Typography data-testid="selection-gc" variant="caption" noWrap>{t('ui:editorControls.selectionGc', { value })}</Typography>;
+  return value == null ? null : <Typography data-testid="selection-gc" variant="caption" sx={{ whiteSpace: 'nowrap' }}>{t('ui:editorControls.selectionGc', { value })}</Typography>;
 });
 
 export default React.memo(function SelectionInspector(props: SelectionInspectorProps) {
   const gc = useMemo(() => props.bases.length ? calculatePercentGC(props.bases).toFixed(1) : null, [props.bases]);
-  return <Stack direction="row" alignItems="center" spacing={2} sx={{ minWidth: 0, width: '100%', minHeight: 32 }}>
-    <SelectionLength count={props.bases.length} />
+  return <Stack direction="row" alignItems="center" spacing={1}
+    sx={{ display: props.bases.length ? 'flex' : 'none', flex: '1 1 215px', maxWidth: 360, minWidth: 'min-content', minHeight: 32 }}>
+    {props.bases.length > 0 && <SelectionLength count={props.bases.length} />}
     <SelectionGc value={gc} />
     <SelectionTm {...props} />
   </Stack>;

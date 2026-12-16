@@ -2,7 +2,7 @@ import type { OperationName } from '@molbench/protocol/operations';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { CliError } from './errors.ts';
-import { RESERVED_FLAGS, optionNames, paramHelp } from './registry.ts';
+import { RESERVED_FLAGS, diagnosticOptions, optionNames, paramHelp } from './registry.ts';
 import { suggestClosest } from './suggest.ts';
 
 const FLAG = /^--([^=]+)(?:=([\s\S]*))?$/;
@@ -91,7 +91,7 @@ export function bindOptions(operation: OperationName, raw: ReadonlyMap<string, s
     }
     if (isReserved(name)) { flags[name] = value === true ? true : value; continue; }
     if (!allowed.includes(name)) {
-      const candidates = [...allowed, 'doc', 'json', 'bridge', 'help', ...(operation === 'inspectSequence' ? ['all'] : [])];
+      const candidates = [...diagnosticOptions(operation, allowed), 'bridge', 'help'];
       const suggestion = suggestClosest(name, candidates);
       throw new CliError('CLI_UNKNOWN_FIELD', { params: { operation, field: name, suggestion, allowed } });
     }

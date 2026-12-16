@@ -1,10 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Box, Button, IconButton, Popover, Stack, SvgIcon, Tooltip, Typography } from '@mui/material';
+import { Box, Button, IconButton, Popover, Stack, Tooltip, Typography } from '@mui/material';
 import Close from '@mui/icons-material/Close';
 import FilterAltOutlined from '@mui/icons-material/FilterAltOutlined';
 import { useTranslation } from '@molbench/i18n';
 import EnzymeFilter, { type EnzymeFilterProps } from './EnzymeFilter';
 import EnzymeCatalogManager from '../EnzymeCatalogManager';
+import { editorDisplayOptionsSx } from './EditorLayerControls';
 import EnzymeSiteInfo, { type EnzymeSiteInfoProps } from '../properties/EnzymeSiteInfo';
 import type { CutsitePropertiesProps } from '../properties/CutsiteProperties';
 
@@ -33,12 +34,12 @@ export default function CutsiteFilterControl({ compact = false, sequenceDisplayO
   const showLabel = t('ove:showOptions', { type: t('ove:cutSite') });
   const hideLabel = t('ove:hideOptions', { type: t('ove:cutSite') });
   return <>
-    <Tooltip title={showLabel}><IconButton aria-label={showLabel} aria-haspopup="dialog" aria-expanded={!!anchor}
-      size="small" sx={compact ? { width: 24, height: 36, borderRadius: 1 } : undefined}
+    <Tooltip title={showLabel} placement={compact ? 'right' : 'bottom'}><IconButton aria-label={showLabel} aria-haspopup="dialog" aria-expanded={!!anchor}
+      size="small" sx={compact ? editorDisplayOptionsSx : undefined}
       onMouseDown={event => event.preventDefault()} onPointerDownCapture={captureFocus} onClick={event => {
         if (event.detail === 0 || !origin.current) captureFocus();
         onRequest(); setAnchor(event.currentTarget);
-      }}>{compact ? <SvgIcon sx={{ fontSize: 18 }}><path d="m9 6 6 6-6 6z" /></SvgIcon> : <FilterAltOutlined />}</IconButton></Tooltip>
+      }}><FilterAltOutlined fontSize={compact ? 'small' : 'medium'} /></IconButton></Tooltip>
     <Popover data-testid="main-enzyme-filter" open={!!anchor} anchorEl={anchor} onClose={close} disableRestoreFocus
       anchorOrigin={compact ? { vertical: 'top', horizontal: 'right' } : { vertical: 'bottom', horizontal: 'left' }}>
       <Box role="dialog" aria-label={t('ove:filterCutSitesLabel')} sx={{ p: 2, width: 440, maxWidth: 'calc(100vw - 32px)', maxHeight: '70vh', overflowY: 'auto' }}>

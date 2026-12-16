@@ -3,7 +3,8 @@ import useDragCursor from '../hooks/useDragCursor';
 import { useTranslation } from '@molbench/i18n';
 import { useSelector, shallowEqual } from 'react-redux';
 import { visibleProjectSources } from '@molbench/utils/projectMaterials';
-import { Button, IconButton, Tooltip } from '@mui/material';
+import SearchIcon from '@mui/icons-material/Search';
+import { Autocomplete, Button, IconButton, TextField, Tooltip } from '@mui/material';
 import CheckIcon from '@mui/icons-material/Check';
 import FitIcon from '@mui/icons-material/CenterFocusStrong';
 import ZoomInIcon from '@mui/icons-material/ZoomIn';
@@ -41,7 +42,32 @@ const ZOOM_STEP = 0.1;
 // not depend on how far a single notch reports.
 const WHEEL_ZOOM_SENSITIVITY = 0.002;
 const PAN_THRESHOLD = 3;
-const roundScale = (value: number) => Math.round(value * 100) / 100;
+const ZOOM_EPSILON = 1e-6;
+
+// Resizing can change the fit floor without changing the current zoom. Never
+// jump in the opposite direction just to reach a newly measured floor.
+function directionalZoom(previous: number, target: number, minimum: number) {
+  return target > previous ? clampZoom(target, 0) : Math.min(previous, clampZoom(target, minimum));
+}
+
+function resultScrollport(root: HTMLElement) {
+  for (let parent = root.parentElement; parent; parent = parent.parentElement) {
+    const style = getComputedStyle(parent);
+    if (style.overflowY === 'auto' || style.overflowY === 'scroll') {
+      const { top, bottom } = parent.getBoundingClientRect();
+      return { parent, top: top + Number.parseFloat(style.borderTopWidth), bottom: bottom - Number.parseFloat(style.borderBottomWidth) };
+    }
+  }
+  return null;
+}
+
+function revealFittedResult(root: HTMLElement) {
+  const scrollport = resultScrollport(root);
+  if (!scrollport) return;
+  const { top, bottom } = root.getBoundingClientRect();
+  if (top < scrollport.top) scrollport.parent.scrollTop += Math.floor(top - scrollport.top);
+  else if (bottom > scrollport.bottom) scrollport.parent.scrollTop += Math.ceil(bottom - scrollport.bottom);
+}
 
 /**
  * Ids of the active card plus everything it is built from and everything built
@@ -82,7 +108,8 @@ interface CloningGraphCanvasProps extends GraphLocation {
   renderNode: (props: React.ComponentProps<typeof NetworkNode>) => React.ReactNode;
   onOpenDetails: (id: number) => void;
   toolbar?: React.ReactNode;
-  statusPanel?: (locate: (id: number) => void) => React.ReactNode;
+  showCardFinder?: boolean;
+  statusPanel?: (locate: ((id: number) => void) | undefined) => React.ReactNode;
   emptyContent?: React.ReactNode;
   startingMaterial?: React.ReactNode;
   isolateInteractions?: boolean;
@@ -92,7 +119,7 @@ interface CloningGraphCanvasProps extends GraphLocation {
 
 /** Shared graph presentation; callers own the recorded or preview projection. */
 export function CloningGraphCanvas({ sources, sequences, readMolecule: getConfirmedSequenceData,
-  mainSequenceId = null, documentViewState, renderNode, onOpenDetails, toolbar, statusPanel,
+  mainSequenceId = null, documentViewState, renderNode, onOpenDetails, toolbar, showCardFinder, statusPanel,
   emptyContent, startingMaterial, isolateInteractions = false, sizeToContent = false, showConnectionDocks = true, locateSourceId, onLocated }: CloningGraphCanvasProps) {
   const { t } = useTranslation('ui');
   // ELK lays out asynchronously; the previous layout stays on screen until the
@@ -100,6 +127,8 @@ export function CloningGraphCanvas({ sources, sequences, readMolecule: getConfir
   const [{ graph, layoutSources }, setLayout] = React.useState({ graph: EMPTY_GRAPH, layoutSources: sources });
   const [layoutError, setLayoutError] = React.useState<unknown>(null);
   const [layoutAttempt, setLayoutAttempt] = React.useState(0);
+  const rootRef = React.useRef<HTMLDivElement>(null);
+  const revealAfterFit = React.useRef(false);
   const viewportRef = React.useRef<HTMLDivElement>(null);
   const sizerRef = React.useRef<HTMLDivElement>(null);
   const cursor = useDragCursor();
@@ -117,13 +146,19 @@ export function CloningGraphCanvas({ sources, sequences, readMolecule: getConfir
   const [zoom, setZoom] = React.useState(() => {
     const value = savedViewport.current;
     const saved = value && typeof value === 'object' && 'zoom' in value ? value.zoom : undefined;
-    return typeof saved === 'number' && Number.isFinite(saved) && saved >= MIN_ZOOM && saved <= MAX_ZOOM ? saved : 1;
+    return typeof saved === 'number' && Number.isFinite(saved) && saved > 0 && saved <= MAX_ZOOM ? saved : 1;
+  });
+  const [overviewEnabled, setOverviewEnabled] = React.useState(() => {
+    const saved = savedViewport.current;
+    return !!saved && typeof saved === 'object' && 'overviewEnabled' in saved && saved.overviewEnabled === true;
   });
   const viewportRestored = React.useRef(false);
   const rememberViewport = React.useCallback(() => {
     const viewport = viewportRef.current;
-    if (viewportRestored.current && viewport) documentViewState?.write('graphViewport', { zoom, left: viewport.scrollLeft, top: viewport.scrollTop }, viewportIntent.current);
-  }, [documentViewState, zoom]);
+    if (viewportRestored.current && viewport) documentViewState?.write('graphViewport', {
+      zoom, left: viewport.scrollLeft, top: viewport.scrollTop, ...(overviewEnabled ? { overviewEnabled } : {}),
+    }, viewportIntent.current);
+  }, [documentViewState, overviewEnabled, zoom]);
   React.useLayoutEffect(() => {
     viewportIntent.current = 'projection';
     if (viewportRestored.current || !graph.nodes.length) return;
@@ -137,15 +172,23 @@ export function CloningGraphCanvas({ sources, sequences, readMolecule: getConfir
     viewportRestored.current = true;
   }, [graph.nodes]);
   React.useEffect(() => { rememberViewport(); }, [rememberViewport]);
-  const locateNode = React.useCallback((id: Node['id']) => {
+  const pendingAnchor = React.useRef<{ x: number; y: number; offsetX: number; offsetY: number } | null>(null);
+  const locateNode = React.useCallback((id: Node['id'], readable = false) => {
     const node = graph.nodes.find(item => item.id === id);
     const viewport = viewportRef.current;
     const sizer = sizerRef.current;
     if (!node || !viewport || !sizer) return false;
     setLocatedId(id);
     viewportIntent.current = 'user';
-    viewport.scrollTo({ left: sizer.offsetLeft + (node.x + node.width / 2) * zoom - viewport.clientWidth / 2,
-      top: sizer.offsetTop + (node.y + node.height / 2) * zoom - viewport.clientHeight / 2, behavior: 'instant' });
+    const x = node.x + node.width / 2, y = node.y + node.height / 2;
+    const offsetX = viewport.clientWidth / 2, offsetY = viewport.clientHeight / 2;
+    if (readable && zoom < 1) {
+      pendingAnchor.current = { x, y, offsetX, offsetY };
+      setZoom(1);
+    } else {
+      viewport.scrollTo({ left: sizer.offsetLeft + x * zoom - offsetX,
+        top: sizer.offsetTop + y * zoom - offsetY, behavior: 'instant' });
+    }
     return true;
   }, [graph.nodes, zoom]);
   React.useLayoutEffect(() => {
@@ -155,7 +198,6 @@ export function CloningGraphCanvas({ sources, sequences, readMolecule: getConfir
   }, [layoutSources, sources, locateSourceId, locateNode, onLocated]);
   // Overlay-only state: highlighting never re-runs layout or analysis.
   const activeId = useGraphHover(viewportRef, graph.nodes, zoom);
-  const pendingAnchor = React.useRef<{ x: number; y: number; offsetX: number; offsetY: number } | null>(null);
   const detachPan = React.useRef<(() => void) | null>(null);
   const markerId = `cloning-graph-arrow-${React.useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
 
@@ -200,19 +242,73 @@ export function CloningGraphCanvas({ sources, sequences, readMolecule: getConfir
     return () => { active = false; };
   }, [sources, schematicHeight, layoutAttempt, hasStartingMaterial]);
 
+  const readFitScale = React.useCallback((viewport: HTMLDivElement) => {
+    // Fitting removes scrollbars, so use the full border box, not clientWidth.
+    const { width, height } = viewport.getBoundingClientRect();
+    const root = rootRef.current;
+    let usableHeight = height;
+    if (sizeToContent && root) {
+      // A candidate's own height follows its zoom, so measure the outer budget.
+      // Use the whole result scrollport, not the sliver currently below this
+      // route's header; fitting will bring the chosen route into view.
+      const cap = Number.parseFloat(getComputedStyle(root).maxHeight);
+      const scrollport = resultScrollport(root);
+      const chrome = root.getBoundingClientRect().height - height;
+      // Leave one CSS pixel for the scrollport's discrete scroll position.
+      const budget = Math.min(Number.isFinite(cap) ? cap : Infinity,
+        scrollport ? scrollport.bottom - scrollport.top - 1 : Infinity);
+      if (Number.isFinite(budget)) usableHeight = budget - chrome;
+    }
+    return fitScale(width, usableHeight, graph.width, graph.height);
+  }, [graph.width, graph.height, sizeToContent]);
+  const readMinimumZoom = React.useCallback((viewport: HTMLDivElement) =>
+    overviewEnabled ? Math.min(MIN_ZOOM, readFitScale(viewport)) : MIN_ZOOM, [overviewEnabled, readFitScale]);
+  const [minimumZoom, setMinimumZoom] = React.useState(MIN_ZOOM);
+  React.useLayoutEffect(() => {
+    const viewport = viewportRef.current;
+    if (!viewport || !overviewEnabled) return;
+    const update = () => setMinimumZoom(readMinimumZoom(viewport));
+    update();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(update);
+    observer.observe(viewport, { box: 'border-box' });
+    return () => observer.disconnect();
+  }, [overviewEnabled, readMinimumZoom]);
+
   const percent = Math.round(zoom * 100);
-  const zoomBy = (delta: number) => { viewportIntent.current = 'user'; setZoom(roundScale(clampZoom(zoom + delta))); };
+  const zoomBy = (delta: number) => {
+    const viewport = viewportRef.current;
+    if (!viewport) return;
+    viewportIntent.current = 'user';
+    const minimum = readMinimumZoom(viewport);
+    setZoom(previous => {
+      const target = previous + delta;
+      // Visit the readable default even when a fitted fractional step crosses it.
+      return delta > 0 && previous < 1 - ZOOM_EPSILON && target >= 1 - ZOOM_EPSILON
+        ? 1 : directionalZoom(previous, target, minimum);
+    });
+  };
   const fitToView = () => {
     const viewport = viewportRef.current;
     if (!viewport) return;
     viewportIntent.current = 'user';
-    const rect = viewport.getBoundingClientRect();
-    const fittedZoom = roundScale(fitScale(rect.width, rect.height, graph.width, graph.height));
+    const fittedZoom = readFitScale(viewport);
     viewport.scrollLeft = sizerRef.current?.offsetLeft ?? 0;
     viewport.scrollTop = sizerRef.current?.offsetTop ?? 0;
+    setOverviewEnabled(true);
+    setMinimumZoom(Math.min(MIN_ZOOM, fittedZoom));
+    if (sizeToContent && rootRef.current) {
+      if (fittedZoom === zoom) revealFittedResult(rootRef.current);
+      else revealAfterFit.current = true;
+    }
     setZoom(fittedZoom);
-    if (fittedZoom === zoom) rememberViewport();
+    if (fittedZoom === zoom && overviewEnabled) rememberViewport();
   };
+  React.useLayoutEffect(() => {
+    if (!revealAfterFit.current) return;
+    revealAfterFit.current = false;
+    if (rootRef.current) revealFittedResult(rootRef.current);
+  }, [zoom]);
 
   // Ctrl+wheel zooms around the pointer instead of the top-left corner, so the
   // card under the cursor stays under it. A plain wheel keeps native scrolling.
@@ -227,8 +323,9 @@ export function CloningGraphCanvas({ sources, sequences, readMolecule: getConfir
       const offsetX = event.clientX - rect.left;
       const offsetY = event.clientY - rect.top;
       const factor = Math.exp(-event.deltaY * WHEEL_ZOOM_SENSITIVITY);
+      const minimum = readMinimumZoom(viewport);
       setZoom(previous => {
-        const next = roundScale(clampZoom(previous * factor));
+        const next = directionalZoom(previous, previous * factor, minimum);
         if (next === previous) return previous;
         pendingAnchor.current = {
           x: (viewport.scrollLeft + offsetX - (sizerRef.current?.offsetLeft ?? 0)) / previous,
@@ -241,7 +338,7 @@ export function CloningGraphCanvas({ sources, sequences, readMolecule: getConfir
     };
     viewport.addEventListener('wheel', onWheel, { passive: false });
     return () => viewport.removeEventListener('wheel', onWheel);
-  }, []);
+  }, [readMinimumZoom]);
 
   React.useLayoutEffect(() => {
     const anchor = pendingAnchor.current;
@@ -257,9 +354,12 @@ export function CloningGraphCanvas({ sources, sequences, readMolecule: getConfir
   // and release listen on the window so a drag continues past the viewport edge.
   React.useEffect(() => () => detachPan.current?.(), []);
 
+  // The transparent hover bridge is still empty canvas for clicks and drags.
+  const isCardTarget = (target: EventTarget) => target instanceof Element
+    && !target.matches('.cloning-node-extend') && target.closest('.cloning-graph-slot, button');
   const onPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
     const viewport = viewportRef.current;
-    if (!viewport || event.button !== 0 || (event.target instanceof Element && event.target.closest('.cloning-graph-slot, button'))) return;
+    if (!viewport || event.button !== 0 || isCardTarget(event.target)) return;
     viewportIntent.current = 'user';
     panned.current = false;
     const pan = {
@@ -384,17 +484,18 @@ export function CloningGraphCanvas({ sources, sequences, readMolecule: getConfir
     return highlight.has(edge.from) && highlight.has(edge.to) ? 'related' : 'dim';
   };
 
-  return <div className="cloning-graph-root" data-testid="cloning-graph" onKeyDown={event => { if (event.key === 'Escape') dismissHighlight(); }}>
+  return <div ref={rootRef} className="cloning-graph-root" data-testid="cloning-graph" onKeyDown={event => { if (event.key === 'Escape') dismissHighlight(); }}>
     <div className="cloning-graph-toolbar" onClick={isolateInteractions ? event => {
       if (event.target instanceof Element && event.target.closest('button, .cloning-graph-zoom-controls')) event.stopPropagation();
     } : undefined} role="toolbar" aria-label={t('ui:process_graph')}>
       {toolbar}
+      {showCardFinder && sources.length > 0 && <CardFinder sources={sources} disabled={layoutSources !== sources || !graph.nodes.length || !!layoutError} onLocate={id => locateNode(id, true)} />}
       <span className="cloning-graph-zoom-controls">
         <Tooltip title={t('ui:processGraph.fitView')} arrow>
           <span><IconButton size="small" aria-label={t('ui:processGraph.fitView')} onClick={fitToView}><FitIcon fontSize="small" /></IconButton></span>
         </Tooltip>
         <Tooltip title={t('ui:processGraph.zoomOut')} arrow>
-          <span><IconButton size="small" aria-label={t('ui:processGraph.zoomOut')} disabled={zoom <= MIN_ZOOM + 0.001} onClick={() => zoomBy(-ZOOM_STEP)}><ZoomOutIcon fontSize="small" /></IconButton></span>
+          <span><IconButton size="small" aria-label={t('ui:processGraph.zoomOut')} disabled={zoom <= minimumZoom + ZOOM_EPSILON} onClick={() => zoomBy(-ZOOM_STEP)}><ZoomOutIcon fontSize="small" /></IconButton></span>
         </Tooltip>
         <span data-testid="process-graph-zoom" className="cloning-graph-zoom-level" aria-label={t('ui:processGraph.zoomLevel', { percent })}>{percent}%</span>
         <Tooltip title={t('ui:processGraph.zoomIn')} arrow>
@@ -415,7 +516,7 @@ export function CloningGraphCanvas({ sources, sequences, readMolecule: getConfir
       onClick={event => {
         // Releasing a pan drag is not a click on empty canvas.
         if (panned.current) { panned.current = false; event.stopPropagation(); return; }
-        if (!(event.target instanceof Element && event.target.closest('.cloning-graph-slot, button'))) dismissHighlight();
+        if (!isCardTarget(event.target)) dismissHighlight();
       }}
       onScroll={rememberViewport}
     >
@@ -487,19 +588,50 @@ export function CloningGraphCanvas({ sources, sequences, readMolecule: getConfir
           </div>
         </div></div>}
     </div>
-    {showConnectionDocks && <GraphConnectionOverlay graph={graph} activeId={activeId ?? locatedId} relatedIds={highlight} edgeColors={edgeColors} zoom={zoom} viewportRef={viewportRef} />}
+    {showConnectionDocks && <GraphConnectionOverlay onLocate={locateNode} graph={graph} activeId={activeId ?? locatedId} relatedIds={highlight} edgeColors={edgeColors} zoom={zoom} viewportRef={viewportRef} />}
     </div>
-    {statusPanel?.(locateNode)}
+    {statusPanel?.(layoutSources === sources && graph.nodes.length && !layoutError ? locateNode : undefined)}
     </div>
 
   </div>;
+}
+
+function CardFinder({ sources, disabled, onLocate }: Pick<CloningGraphCanvasProps, 'sources'> & { disabled: boolean; onLocate: (id: number) => void }) {
+  const { t } = useTranslation('ui');
+  const { getMaterialDisplayName } = useWorkbenchView();
+  const [query, setQuery] = React.useState('');
+  const label = t('ui:processGraph.findCard');
+  const name = (id: number) => getMaterialDisplayName(id) || t('ui:materialUnnamed');
+  return <Autocomplete size="small" autoHighlight forcePopupIcon={false} disabled={disabled}
+    sx={{
+      width: 'clamp(160px, 32cqw, 240px)',
+      '& .MuiInputBase-root': { height: 30, minHeight: 30, fontSize: 13, bgcolor: 'background.paper' },
+      '& .MuiInputBase-input::placeholder': { opacity: 1, color: 'text.secondary' },
+    }}
+    slotProps={{ popper: { sx: { minWidth: 'min(310px, 90vw)', overflowWrap: 'anywhere' } } }}
+    options={sources} value={null} inputValue={query}
+    onInputChange={(_, text, reason) => setQuery(reason === 'input' ? text : '')}
+    getOptionLabel={({ id }) => `#${id} ${name(id)}`}
+    filterOptions={(items, { inputValue }) => {
+      const text = inputValue.trim().toLowerCase();
+      if (/^#\d+$/.test(text)) return items.filter(({ id }) => id === Number(text.slice(1)));
+      const matches = items.filter(({ id }) => name(id).toLowerCase().includes(text));
+      const exact = items.find(({ id }) => String(id) === text);
+      return exact ? [exact, ...matches.filter(item => item !== exact)] : matches;
+    }}
+    noOptionsText={t('ui:processGraph.noCards')}
+    onChange={(_, item) => { if (item) onLocate(item.id); }}
+    renderInput={params => <TextField {...params} placeholder={label}
+      inputProps={{ ...params.inputProps, 'aria-label': label }}
+      InputProps={{ ...params.InputProps, startAdornment: <SearchIcon fontSize="small" color="action" /> }} />} />;
 }
 
 function CloningGraph({ onInspectSequence, ...location }: GraphLocation & { onInspectSequence?: (id: number) => void }) {
   const { t } = useTranslation('ui');
   const confirmed = useSelector((state: GraphState) => state.cloning);
   const sources = useSelector(({ cloning }: GraphState) => visibleProjectSources(cloning), shallowEqual);
-  const { getDocumentViewState, getScheme, getConfirmedSequenceData } = useWorkbenchView();
+  const { getDocumentViewState, getScheme, getConfirmedSequenceData, getHasDraft } = useWorkbenchView();
+  const canAddMaterial = !onInspectSequence && !getHasDraft();
   const scheme = getScheme(), documentViewState = getDocumentViewState();
   const [panelOpen, setPanelOpen] = React.useState(() => documentViewState?.read('graphSchemeStatusOpen') !== false);
   const [detailsId, setDetailsId] = React.useState<number | null>(null);
@@ -508,10 +640,10 @@ function CloningGraph({ onInspectSequence, ...location }: GraphLocation & { onIn
   // The guided demo reserves the viewport for the actual cards, not docked copies.
   return <>
     <CloningGraphCanvas {...location} sources={sources} sequences={confirmed.sequences || NO_SEQUENCES}
-      showConnectionDocks={!onInspectSequence}
+      showConnectionDocks={!onInspectSequence} showCardFinder={!onInspectSequence}
       readMolecule={getConfirmedSequenceData} mainSequenceId={confirmed.mainSequenceId} documentViewState={documentViewState}
       renderNode={props => <NetworkNode {...props} readOnly={!!onInspectSequence} />} onOpenDetails={onInspectSequence ?? setDetailsId}
-      emptyContent={onInspectSequence ? undefined : <NewSourceBox presentation="button" />} startingMaterial={onInspectSequence ? undefined : <NewSourceBox presentation="ghost" />}
+      emptyContent={!canAddMaterial ? undefined : <NewSourceBox presentation="button" />} startingMaterial={!canAddMaterial ? undefined : <NewSourceBox presentation="ghost" />}
       toolbar={scheme && <Button variant="text" size="small" aria-pressed={panelOpen} onClick={() => togglePanel(!panelOpen)}>
         {t('collab:scheme.status')}
         {scheme.pending.length > 0 ? <span className="cloning-graph-pending-count" data-testid="scheme-pending-count" aria-label={t('collab:scheme.pending', { count: scheme.pending.length })}>{scheme.pending.length}</span>

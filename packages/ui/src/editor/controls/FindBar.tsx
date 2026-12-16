@@ -1,5 +1,5 @@
-import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Box, FormControlLabel, IconButton, List, ListItemButton, ListItemText, Popover, Stack, Switch, TextField, Tooltip, Typography } from '@mui/material';
+import React, { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { Box, FormControlLabel, IconButton, List, ListItemButton, ListItemText, Stack, Switch, TextField, Tooltip, Typography } from '@mui/material';
 import Close from '@mui/icons-material/Close';
 import ExpandLess from '@mui/icons-material/ExpandLess';
 import ExpandMore from '@mui/icons-material/ExpandMore';
@@ -32,7 +32,9 @@ export interface FindBarProps {
 export default function FindBar({ state, onChange, onMatchNumber, onClose, onFocusConsumed, annotationMatches = [], onAnnotationSelect, context, preserveWhitespace = false, allowEnzymeSearch = false, enzymeSearchStatus }: FindBarProps) {
   const { t } = useTranslation();
   const input = useRef<HTMLInputElement | HTMLTextAreaElement>(null);
-  const [optionsAnchor, setOptionsAnchor] = useState<HTMLElement | null>(null);
+  const [optionsOpen, setOptionsOpen] = useState(false);
+  const optionsId = useId();
+  const optionsButton = useRef<HTMLButtonElement>(null);
   const { matchesTotal, matchNumber, isInline } = state;
   const annotationGroups = new Map<string, AnnotationSearchMatch[]>();
   for (const match of annotationMatches) {
@@ -51,7 +53,8 @@ export default function FindBar({ state, onChange, onMatchNumber, onClose, onFoc
   const navigate = (step: number) => {
     if (matchesTotal > 0) onMatchNumber(((matchNumber + step) % matchesTotal + matchesTotal) % matchesTotal);
   };
-  const options = <Stack spacing={1} sx={{ minWidth: 220, p: isInline ? 1.5 : 0 }}>
+  const options = <Box sx={isInline ? { display: 'grid', gap: 1, alignItems: 'start', maxWidth: 720,
+    gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 155px), 1fr))' } : { display: 'grid', gap: 1, width: 220, maxWidth: '100%' }}>
     <TextField select SelectProps={{ native: true }} label={t('ui:editorControls.searchMode')} value={state.dnaOrAA}
       onChange={event => onChange({ dnaOrAA: event.target.value === 'AA' ? 'AA' : 'DNA' })}>
       <option value="DNA">{t('ui:editorControls.dna')}</option><option value="AA">{t('ove:aminoAcids')}</option>
@@ -71,10 +74,17 @@ export default function FindBar({ state, onChange, onMatchNumber, onClose, onFoc
     </Tooltip>
     {allowEnzymeSearch && <FormControlLabel label={t('ove:searchAllEnzymes')} control={<Switch checked={!!state.searchAllEnzymes} onChange={(_, checked) => onChange({ searchAllEnzymes: checked })} />} />}
     <FormControlLabel label={t('ove:expanded')} control={<Switch checked={!isInline} onChange={(_, checked) => {
-      setOptionsAnchor(null); onChange({ isInline: !checked });
+      setOptionsOpen(false); onChange({ isInline: !checked });
     }} />} />
-  </Stack>;
-  return <Box role="search" aria-label={t('ove:sequenceSearch')} sx={{ p: 1, borderTop: '1px solid', borderColor: 'divider', bgcolor: 'background.paper', minWidth: 0 }}>
+  </Box>;
+  return <Box role="search" aria-label={t('ove:sequenceSearch')} sx={{ p: 1, borderTop: '1px solid', borderColor: 'divider', bgcolor: 'background.paper', minWidth: 0 }}
+    onKeyDownCapture={event => {
+      if (!isInline || !optionsOpen || event.key !== 'Escape' || event.nativeEvent.isComposing) return;
+      event.preventDefault();
+      event.stopPropagation();
+      setOptionsOpen(false);
+      optionsButton.current?.focus();
+    }}>
     <Stack direction={isInline ? 'column' : { xs: 'column', sm: 'row' }} spacing={1}>
       <Stack spacing={.5} sx={{ flex: 1, minWidth: 0 }}>
         <TextField label={t('ove:sequenceSearch')} inputRef={input} fullWidth multiline={!isInline} minRows={isInline ? undefined : 4}
@@ -104,14 +114,15 @@ export default function FindBar({ state, onChange, onMatchNumber, onClose, onFoc
       {!isInline && options}
       <Stack direction="row" alignItems="center" spacing={.5} sx={{ alignSelf: 'flex-start' }}>
         {isInline && <Tooltip title={t('ui:editorControls.searchOptions')}><IconButton aria-label={t('ui:editorControls.searchOptions')}
-          onClick={event => setOptionsAnchor(event.currentTarget)}><Tune /></IconButton></Tooltip>}
+          ref={optionsButton} aria-expanded={optionsOpen} aria-controls={optionsOpen ? optionsId : undefined}
+          onClick={() => setOptionsOpen(open => !open)}><Tune /></IconButton></Tooltip>}
         <Typography data-testid="sequence-search-position" variant="caption" sx={{ whiteSpace: 'nowrap' }}>{matchesTotal > 0 ? matchNumber + 1 : 0}/{matchesTotal}</Typography>
         <Tooltip title={t('ove:previousSearchMatch')}><span><IconButton aria-label={t('ove:previousSearchMatch')} disabled={matchesTotal <= 0} onClick={() => navigate(-1)}><ExpandLess /></IconButton></span></Tooltip>
         <Tooltip title={t('ove:nextSearchMatch')}><span><IconButton aria-label={t('ove:nextSearchMatch')} disabled={matchesTotal <= 0} onClick={() => navigate(1)}><ExpandMore /></IconButton></span></Tooltip>
         <Tooltip title={t('ove:closeSequenceSearch')}><IconButton aria-label={t('ove:closeSequenceSearch')} onClick={onClose}><Close /></IconButton></Tooltip>
       </Stack>
     </Stack>
-    <Popover open={isInline && Boolean(optionsAnchor)} anchorEl={optionsAnchor} onClose={() => setOptionsAnchor(null)}
-      anchorOrigin={{ vertical: 'bottom', horizontal: 'left' }}>{options}</Popover>
+    {isInline && optionsOpen && <Box id={optionsId} role="group" aria-label={t('ui:editorControls.searchOptions')}
+      sx={{ mt: 0.5, p: 1, borderTop: '1px solid', borderColor: 'divider', maxHeight: '28vh', overflowY: 'auto' }}>{options}</Box>}
   </Box>;
 }

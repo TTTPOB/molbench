@@ -1,3 +1,4 @@
+import { editorViews } from '../editor/controllerPort.ts';
 import { CoreError } from '@molbench/core/document/shared';
 import { businessError, businessErrorData } from '@molbench/protocol/errors';
 import type { Identifier } from '@molbench/protocol/schema';
@@ -35,7 +36,7 @@ function proposalTarget(value: unknown) {
 }
 function hasNumericTarget(value: { targetId: unknown }): value is { targetId: number } { return typeof value.targetId === 'number'; }
 type Controller = ReturnType<typeof createSessionMirror>;
-type EditContext = Pick<DocumentData, 'workspace' | 'key' | 'snapshot' | 'replaceRejectedMirror' | 'primerPaint'> & Pick<WorkspaceData, 'busy' | 'activeDocument' | 'documents'> & {
+type EditContext = Pick<DocumentData, 'kind' | 'workspace' | 'key' | 'snapshot' | 'replaceRejectedMirror' | 'primerPaint'> & Pick<WorkspaceData, 'busy' | 'activeDocument' | 'documents'> & {
   toolRecords: ReturnType<typeof installProjection>['toolRecords'];
   openSequenceDocument: ReturnType<typeof installDocuments>['openSequenceDocument'];
   showDocument: ReturnType<typeof installDocuments>['showDocument'];
@@ -84,7 +85,7 @@ export function installEdits({ getRuntime, c, store, selectedData, guardedDispat
   };
   // The annotation-list delete reuses the generic in-place annotation command, so it
   // shares one preview, one deletion impact and one Undo step with the Agent path.
-  const actionRemoveAnnotations = async ({ annotationIds }: { annotationIds: NonNullable<Parameters<WorkbenchView['setAnnotationsHidden']>[0]> }) => {
+  const actionRemoveAnnotations = async ({ annotationIds }: { annotationIds: Parameters<NonNullable<WorkbenchView['setAnnotationsHidden']>>[0] }) => {
     const sequenceId = getRuntime().toolRecords().currentRecord?.sequenceId;
     if (sequenceId == null) throw Object.assign(new Error(t('collab:workbenchEdits.annotationTargetRequired')), { code: 'WORKBENCH_EDITS_ANNOTATION_TARGET_REQUIRED' });
     const preview = await getRuntime().run<Command<'previewAnnotationChange'>>({ operation: 'previewAnnotationChange', content: 'full', changes: [{ sequenceId, removeIds: annotationIds }] });
@@ -127,7 +128,10 @@ export function installEdits({ getRuntime, c, store, selectedData, guardedDispat
     await projectView(); await getRuntime().activateDraftDocument();
     return c.getState().baseState;
   };
-  const actionRecordEditorEdit = (request: unknown): boolean | Promise<boolean> => {
+  // A native first step promotes the live project canvas, not a new editing surface.
+  let promotingInput: number | null = null;
+  const endInputPromotion = () => { promotingInput = null; };
+  const actionRecordEditorEdit = (request: unknown, nativeInput = false): boolean | Promise<boolean> => {
     const { targetId: rawTarget, baseSequenceData, events, observedSequence } = proposalFields(request);
     const targetId = proposalTarget(rawTarget);
     if (!Array.isArray(events)) throw new CoreError('EDIT_BASIS_CHANGED', t('collab:business.EDIT_BASIS_CHANGED'));
@@ -143,13 +147,27 @@ export function installEdits({ getRuntime, c, store, selectedData, guardedDispat
     }
     // Every UI intent crosses the same annotation-ID normalization boundary before replay.
     const prepared = prepareSequenceEdit(current, events.map(event => normalizeEditEvent(event)));
+    const firstInput = nativeInput && getRuntime().kind === 'project' && !c.getState().draft
+      && getRuntime().activeDocument === getRuntime().key;
     const result = guardedDispatch({ type: 'recordEdit', targetId, baseSequenceData: current, events: prepared.events,
       observedSequence, actor: 'human' });
     // This is the first write to the real editor, after consent and the transaction.
     const projectAccepted = (next: ReturnType<Controller['getState']>) => {
       const accepted = next.draft;
-      if (!accepted) return true;
-      getRuntime().activateDraftDocument().catch(error);
+      if (!accepted || promotingInput === accepted.targetId) return true;
+      // A later edit can keep the original canvas active beyond the tab receipt.
+      // Successful promotion ends at the actual viewport switch, not the HTTP reply.
+      if (firstInput) {
+        promotingInput = accepted.targetId;
+        editorViews(store).state.invalidate();
+      }
+      getRuntime().activateDraftDocument().catch(cause => {
+        if (firstInput) {
+          endInputPromotion();
+          editorViews(store).state.invalidate();
+        }
+        error(cause);
+      });
       return true;
     };
     return result instanceof Promise ? result.then(projectAccepted) : projectAccepted(result);
@@ -168,7 +186,7 @@ export function installEdits({ getRuntime, c, store, selectedData, guardedDispat
   };
   const actionCompositionGate = createEditorCompositionGate((proposal: unknown) => {
     try {
-      const accepted = actionRecordEditorEdit(proposal);
+      const accepted = actionRecordEditorEdit(proposal, true);
       return accepted instanceof Promise ? accepted.catch(rejectNativeEdit) : accepted;
     }
     catch (cause) { return rejectNativeEdit(cause); }
@@ -241,5 +259,8 @@ export function installEdits({ getRuntime, c, store, selectedData, guardedDispat
     getRuntime().selectRange(selection);
     getRuntime().viewState.navigate(c.getState().selection, { edge: 'start' });
   };
-  return { locateToolRange: actionLocateToolRange, addAnnotations: actionAddAnnotations, removeAnnotations: actionRemoveAnnotations, attachExistingPrimer: actionAttachExistingPrimer, inspectTerminalState: actionInspectTerminalState, previewTerminalEdit: actionPreviewTerminalEdit, applyTerminalEdit: actionApplyTerminalEdit, recordEditorEdit: actionRecordEditorEdit, compositionGate: actionCompositionGate, recordEditorInput: actionRecordEditorInput, searchPrimerBindings: actionSearchPrimerBindings, searchDisplayPrimerBindings: actionSearchDisplayPrimerBindings, findGatewaySites: actionFindGatewaySites, recordPrimerEdit: actionRecordPrimerEdit, inspectPrimerBinding: actionInspectPrimerBinding };
+  const continuingInput = (id: number | string) => promotingInput === id && isActive()
+    && getRuntime().activeDocument === getRuntime().key && c.getState().draft?.targetId === id
+    && getRuntime().currentSequenceId() === id ? actionRecordEditorInput : undefined;
+  return { continuingInput, endInputPromotion, locateToolRange: actionLocateToolRange, addAnnotations: actionAddAnnotations, removeAnnotations: actionRemoveAnnotations, attachExistingPrimer: actionAttachExistingPrimer, inspectTerminalState: actionInspectTerminalState, previewTerminalEdit: actionPreviewTerminalEdit, applyTerminalEdit: actionApplyTerminalEdit, recordEditorEdit: actionRecordEditorEdit, compositionGate: actionCompositionGate, recordEditorInput: actionRecordEditorInput, searchPrimerBindings: actionSearchPrimerBindings, searchDisplayPrimerBindings: actionSearchDisplayPrimerBindings, findGatewaySites: actionFindGatewaySites, recordPrimerEdit: actionRecordPrimerEdit, inspectPrimerBinding: actionInspectPrimerBinding };
 }

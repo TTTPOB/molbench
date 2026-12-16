@@ -4,17 +4,18 @@ import CircularFragmentOverlay from './CircularFragmentOverlay';
 import { selectionForKey, resolveNavigationBoundary, selectionAnchor, selectionFromAnchor, selectionIncludingLocation, selectionIncludingCleavage } from '@molbench/core/editor/interactions';
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent, MouseEvent, PointerEvent, ReactNode } from 'react';
+import { toDisplay } from '@molbench/protocol/coordinates';
 import type { Identifier } from '@molbench/protocol/schema';
 import type { SequencedMolecule } from '@molbench/utils/sequenceValidation';
 import type { MapHighlight, SourceColorRun } from '@molbench/core/editor/types';
 import { moleculeLength } from '@molbench/utils/sequenceContent';
 import type { EnzymeRegistry, RecordedMapCut } from '@molbench/core/editor/cutsites';
-import { Box, IconButton, Paper, Slider, Stack, Tooltip, Typography } from '@mui/material';
+import { Box, Button, IconButton, Paper, Slider, Stack, Tooltip, Typography } from '@mui/material';
 import Add from '@mui/icons-material/Add';
 import Remove from '@mui/icons-material/Remove';
 import RotateLeft from '@mui/icons-material/RotateLeft';
 import RotateRight from '@mui/icons-material/RotateRight';
-import { useTranslation } from '@molbench/i18n';
+import { t, useTranslation } from '@molbench/i18n';
 import EnzymeViewer from "../../components/form/EnzymeViewer";
 import FloatingTooltip from '../annotations/FloatingTooltip';
 import { AnnotationLabelMenu } from '../annotations/AnnotationLabelGroup';
@@ -71,6 +72,7 @@ type RangeGesture = { kind: 'range'; pointerId: number; before: ViewSelection | 
   start: Point; hit: MapHit | null; moved: boolean; selection: ViewSelection; activate?: () => void };
 type PinchGesture = { kind: 'pinch'; distance: number; angle: number; camera: MapCamera };
 const empty = {};
+const cameraArea = { width: 286, height: 36 };
 const tau = Math.PI * 2;
 const normalizeAngle = (angle: number) => (angle % tau + tau) % tau;
 const signedAngle = (angle: number) => normalizeAngle(angle + Math.PI) - Math.PI;
@@ -112,20 +114,43 @@ const MapCameraControls = memo(function MapCameraControls({ camera, rotation, zo
     </Stack>;
 });
 
+export function circularGroupLabel(hit: MapHit, molecule: SequencedMolecule) {
+  const name = hit.label;
+  // A multipart annotation may have a single selection envelope. Cut labels already include their position.
+  if (hit.cutsite || hit.recordedCut || hit.annotation.location?.parts.length !== 1) return name;
+  const parts = hit.selection?.location?.parts;
+  const range = hit.selection?.boundary ?? (parts?.length === 1 ? parts[0].span : undefined);
+  if (!range) return name;
+  const coordinate = toDisplay(range, { length: moleculeLength(molecule), circular: !!molecule.circular });
+  const position = coordinate.position === undefined ? `${coordinate.start}–${coordinate.end}` : String(coordinate.position);
+  return t('ove:annotationGroup.positionedLabel', { name, position });
+}
+
 export default function CircularMapCanvas(props: CircularMapCanvasProps) {
   const { t } = useTranslation('ove');
   const length = moleculeLength(props.molecule);
   const [prepare] = useState(createCircularDrawingAdapter), [analyze] = useState(createCircularMapAnalysis);
   const [hover, setHover] = useState<{ id: string; hit: MapHit; target: Element | { getBoundingClientRect: () => DOMRect; contextElement: Element } } | null>(null);
   const tooltipAnchor = useRef<{ point: NonNullable<typeof hover>['target']; getBoundingClientRect(): DOMRect; contextElement: Element } | null>(null);
-  const [group, setGroup] = useState<{ hits: MapHit[]; trigger: Element; pinned: boolean } | null>(null);
+  const [group, setGroup] = useState<{ entries: { hit: MapHit; name: string }[]; trigger: Element; pinned: boolean } | null>(null);
   const root = useRef<HTMLDivElement>(null);
+  const compactTrigger = useRef<HTMLButtonElement | null>(null);
+  const bindCompactTrigger = useCallback((node: HTMLButtonElement | null) => {
+    const removed = compactTrigger.current;
+    compactTrigger.current = node;
+    if (!node && removed) setGroup(open => open?.trigger === removed ? null : open);
+  }, []);
   const latest = useRef(props); latest.current = props;
   const camera = useRef<MapCamera>(props.camera ?? empty);
   useEffect(() => { camera.current = props.camera ?? empty; }, [props.camera]);
   const pointers = useRef(new Map<number, Point>());
   const gesture = useRef<RangeGesture | PinchGesture | null>(null);
   const suppressClick = useRef(false);
+  const [inlineCut, setInlineCut] = useState<string | null>(null);
+  useLayoutEffect(() => {
+    const id = hover?.hit.ref.collection === 'cutsites' ? hover.id : null;
+    setInlineCut(id && root.current?.querySelector(`[data-complete-cut="${CSS.escape(id)}"]`) ? id : null);
+  }, [hover, props.camera?.zoom, props.width, props.height, props.display, props.molecule]);
   const tooltipOpen = hover !== null;
   useEffect(() => {
     if (!tooltipOpen) return;
@@ -168,7 +193,16 @@ export default function CircularMapCanvas(props: CircularMapCanvasProps) {
   const analysis = useMemo(() => props.analysis ?? (props.analyze === false ? undefined : analyze(props.molecule, analysisSettings, catalog, groups, props.primerProjections)),
     [analyze, props.analysis, props.analyze, props.molecule, analysisSettings, catalog, groups, props.primerProjections]);
   const maxZoom = Math.max(5, Math.floor(length / 100));
-  const scene = prepare({ ...props, analysis, hoveredId: hover?.id });
+  const labelListHeight = 36;
+  const compactLabelList = props.showControls && props.onCameraChange && !props.fitToContent &&
+    (props.onSelectionChange || props.onAnnotationActivate) ? {
+      height: labelListHeight, cameraArea,
+      render: (ids: readonly string[]) => <Box sx={{ height: labelListHeight, display: 'flex', justifyContent: 'center', alignItems: 'center' }}>
+        <Button ref={bindCompactTrigger} size="small" sx={{ minHeight: 28 }} data-drawing-group={JSON.stringify(ids)}
+          aria-haspopup="menu" aria-expanded="false">{t('annotationGroup.list')}</Button>
+      </Box>,
+    } : undefined;
+  const scene = prepare({ ...props, analysis, hoveredId: hover?.id, compactLabelList });
   // Published from the committed layout only; hosts such as the print legend may not observe a discarded render.
   const { onScene } = props;
   useLayoutEffect(() => { onScene?.({ hitIndex: scene.hitIndex }); }, [onScene, scene.hitIndex]);
@@ -211,6 +245,7 @@ export default function CircularMapCanvas(props: CircularMapCanvasProps) {
       event.preventDefault(); event.stopPropagation();
       if (gesture.current?.kind === 'range') return;
       latest.current.onInteractionStart?.();
+      setHover(null);
       const current = camera.current;
       if (event.ctrlKey || event.metaKey) {
         const limit = Math.max(5, Math.floor((latest.current.molecule.sequence ?? '').length / 100));
@@ -218,7 +253,12 @@ export default function CircularMapCanvas(props: CircularMapCanvasProps) {
         camera.current = { ...current, zoom }; latest.current.onCameraChange({ zoom }, 'user');
       } else {
         const delta = Math.abs(event.deltaX) > Math.abs(event.deltaY) ? event.deltaX : event.deltaY;
-        const rotation = normalizeAngle((current.rotation ?? 0) - delta * Math.PI / 720);
+        // On a magnified arc, move one screen pixel per wheel pixel regardless of radius.
+        const axis = (current.zoom ?? 1) > 1 && event.deltaMode === WheelEvent.DOM_DELTA_PIXEL
+          ? element.querySelector<SVGCircleElement>('circle[data-drawing-axis]') : null;
+        const matrix = axis?.getScreenCTM();
+        const radius = axis && matrix ? axis.r.baseVal.value * Math.hypot(matrix.a, matrix.b) : 0;
+        const rotation = normalizeAngle((current.rotation ?? 0) - delta * (radius > 0 ? 1 / radius : Math.PI / 720));
         camera.current = { ...current, rotation }; latest.current.onCameraChange({ rotation }, 'user');
       }
     };
@@ -228,8 +268,11 @@ export default function CircularMapCanvas(props: CircularMapCanvasProps) {
   const openGroup = (trigger: Element, pinned: boolean) => {
     const ids: string[] = JSON.parse(trigger.getAttribute('data-drawing-group') ?? '[]');
     setHover(null);
-    setGroup(previous => previous?.trigger === trigger && (previous.pinned || !pinned) ? previous : {
-      hits: ids.flatMap(id => { const hit = scene.hitIndex.get(id); return hit ? [hit] : []; }), trigger, pinned,
+    setGroup(previous => {
+      if (previous?.trigger === trigger && (previous.pinned || !pinned)) return previous;
+      const hits = ids.flatMap(id => { const hit = scene.hitIndex.get(id); return hit ? [hit] : []; });
+      const entries = hits.map(hit => ({ hit, name: circularGroupLabel(hit, props.molecule) }));
+      return { entries, trigger, pinned };
     });
   };
   const extendHit = (hit: MapHit | null, shift: boolean): MapHit | null => shift && hit?.selection?.location && !hit.selection.fragment ? { ...hit,
@@ -304,16 +347,19 @@ export default function CircularMapCanvas(props: CircularMapCanvasProps) {
       if (angle === null) return;
       updateCircularCursor(event, root.current?.querySelector<SVGCircleElement>('[data-drawing-axis]'));
       const previousDistance = current.distance, wasMoved = current.moved;
-      current.distance = clamp(current.distance + signedAngle(angle - current.previousAngle) / tau * length, -length, length);
+      // Preserve overshoot so reversing must cross the anchor before a full turn shrinks.
+      current.distance += signedAngle(angle - current.previousAngle) / tau * length;
       current.previousAngle = angle; current.moved ||= Math.hypot(event.clientX - current.start.x, event.clientY - current.start.y) > 3;
+      const extent = (distance: number) => clamp(Math.round(distance), -length, length);
+      if (wasMoved && extent(previousDistance) === extent(current.distance)) return;
       current.selection = selectRange(current.anchor, current.distance);
-      if (current.moved && (!wasMoved || previousDistance !== current.distance)) {
+      if (current.moved) {
         lockDragCursor(); props.onSelectionChange?.(current.selection, 'projection'); props.onHeldNavigate?.(current.selection);
       }
       return;
     }
     const trigger = event.target instanceof Element ? event.target.closest('[data-drawing-group]') : null;
-    if (trigger) { openGroup(trigger, false); return; }
+    if (trigger) { if (trigger instanceof SVGElement) openGroup(trigger, false); return; }
     if (group) return;
     const hit = hitAt(event.target, event.clientX, event.clientY);
     if (props.onSelectionChange) updateCircularCursor(event, root.current?.querySelector<SVGCircleElement>('[data-drawing-axis]'));
@@ -398,13 +444,24 @@ export default function CircularMapCanvas(props: CircularMapCanvasProps) {
     <CircularFragmentOverlay root={root} selection={props.selection} peers={props.selectionOverlays} length={length} circular={!!props.molecule.circular} paint={scene.paint} />
     {props.showControls && props.onCameraChange && <MapCameraControls camera={camera} rotation={props.camera?.rotation ?? 0} zoom={props.camera?.zoom ?? 1}
       length={length} maxZoom={maxZoom} changeCamera={changeCamera} />}
-    {hover && !gesture.current && <FloatingTooltip open targetRef={tooltipAnchor} style={{ pointerEvents: 'none' }}>
+    {hover && hover.id !== inlineCut && !gesture.current && <FloatingTooltip open targetRef={tooltipAnchor} style={{ pointerEvents: 'none' }}>
       <Paper sx={{ p: 1, maxWidth: 360 }}>
         {props.renderTooltip?.(hover.hit) ?? <MapAnnotationTooltip hit={hover.hit} />}
       </Paper>
     </FloatingTooltip>}
-    {group && <AnnotationLabelMenu trigger={group.trigger} pinned={group.pinned} onClose={() => setGroup(null)}
-      labels={group.hits.map(hit => ({ id: hit.ref.collection + ':' + hit.ref.id, name: hit.label, onSelect: event => {
+        {group && <AnnotationLabelMenu trigger={group.trigger} pinned={group.pinned} onClose={() => setGroup(null)}
+      within={root.current ?? undefined}
+      avoid={group.trigger === compactTrigger.current ? () => {
+        const backbone = root.current?.querySelector<SVGGElement>('[data-map-backbone]');
+        const matrix = backbone?.getScreenCTM();
+        if (!backbone || !matrix) return root.current?.getBoundingClientRect();
+        const bounds = backbone.getBBox();
+        const centerX = matrix.a * (bounds.x + bounds.width / 2) + matrix.c * (bounds.y + bounds.height / 2) + matrix.e;
+        // A rotated SVG box overestimates the footprint of the full circle.
+        const radiusX = bounds.width / 2 * Math.hypot(matrix.a, matrix.c);
+        return { left: centerX - radiusX, right: centerX + radiusX };
+      } : undefined}
+      labels={group.entries.map(({ hit, name }) => ({ id: hit.ref.collection + ':' + hit.ref.id, name, onSelect: event => {
         const selected = extendHit(clickHit(hit, event), event.shiftKey) ?? hit;
         if (props.onAnnotationActivate) props.onAnnotationActivate(selected, event.shiftKey || event.ctrlKey || event.metaKey);
         else if (selected.selection) props.onSelectionChange?.(selected.selection, 'user');

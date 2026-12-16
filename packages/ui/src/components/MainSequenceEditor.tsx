@@ -36,6 +36,7 @@ import PropertiesPane from '../editor/properties/PropertiesPane';
 import CutsiteProperties from '../editor/properties/CutsiteProperties';
 import CutsiteFilterControl from '../editor/controls/CutsiteFilterControl';
 import AuthoredAnnotationProperties from '../editor/properties/AuthoredAnnotationProperties';
+import type { PropertyTableReadingState } from '../editor/properties/PropertyTable';
 import TranslationProperties from '../editor/properties/TranslationProperties';
 import OrfProperties from '../editor/properties/OrfProperties';
 import EditSequenceNameDialog from './EditSequenceNameDialog';
@@ -44,10 +45,15 @@ import CanonicalMainRow from '../editor/row/CanonicalMainRow';
 import { MainSelectionActions } from '../editor/row/SelectionToolbar';
 import CanonicalFindBar from '../editor/CanonicalFindBar';
 import { defaultFindState } from '@molbench/core/editor/viewTypes';
-import SequencingAlignmentPanel from './verification/SequencingAlignmentPanel';
+import SequencingAlignmentPanel, { useSequencingReading, type SequencingReading } from './verification/SequencingAlignmentPanel';
 import useAnnotatedCopy from '../hooks/useAnnotatedCopy';
 
+type PropertyReading = { features: PropertyTableReadingState; primers: PropertyTableReadingState };
+export type TabReading = { properties?: PropertyReading; sequencing: SequencingReading };
+
 export interface MainSequenceEditorProps {
+  tabReading?: TabReading;
+  renderNavigation?: (split: boolean) => React.ReactNode;
   editorToolbarHost?: EditorShellProps['toolbarPortalTarget'];
   height?: EditorShellProps['height'];
   readOnly?: boolean;
@@ -91,7 +97,7 @@ function CanonicalDigestPanel({ digestPanelProps, digestMenuSource, tabHeight = 
 function CanonicalStatusBar({ molecule, sequenceId, readOnly }: CanonicalSourceProps) {
   const selection = useMainSelection();
   const { t } = useTranslation();
-  const { getEditorSelection } = useWorkbenchView();
+  const { getEditorSelection, getContinuingEditorInput } = useWorkbenchView();
   const { getPrimerDetails, globalPrimerSettings } = usePrimerDetailsEndpoints();
   const menu = useEditorContextMenu(() => ({ molecule, sequenceId, selection: getEditorSelection(), readOnly }));
   const context = { length: molecule.sequence.length, circular: !!molecule.circular };
@@ -104,7 +110,7 @@ function CanonicalStatusBar({ molecule, sequenceId, readOnly }: CanonicalSourceP
     const result = await getPrimerDetails(selectedBases);
     return result.melting_temperature_status === 'calculated' && Number.isFinite(result.melting_temperature) ? result.melting_temperature : null;
   }, [getPrimerDetails]);
-  return <><EditorStatusBar context={context} selection={currentSelection} readOnly={readOnly} bases={bases}
+  return <><EditorStatusBar context={context} selection={currentSelection} readOnly={readOnly && !getContinuingEditorInput(sequenceId)} bases={bases}
     conditionsKey={conditionsKey} calculateTm={calculateTm} onInverse={menu.selectInverse}
     inverseDisabledReason={context.length && !menu.canSelectInverse ? t('ui:editorStatus.inverseUnsupported') : undefined} />{menu.element}</>;
 }
@@ -129,12 +135,12 @@ function PhysicalPrimersPanel({ physicalPrimersComponent: Panel, physicalPrimerD
   return Panel ? <Panel key={physicalPrimerDocumentKey} {...props} /> : null;
 }
 
-function MainSequenceEditor({ editorToolbarHost, height = 800, readOnly = false, sequenceTools, displayToolbar }: MainSequenceEditorProps) {
+function MainSequenceEditor({ editorToolbarHost, renderNavigation, height = 800, readOnly = false, sequenceTools, displayToolbar, tabReading }: MainSequenceEditorProps) {
   const { MainSequenceAnalysisProvider } = useWorkbenchView();
-  return <MainSequenceAnalysisProvider><MainEditorFrame {...{ editorToolbarHost, height, readOnly, sequenceTools, displayToolbar }} /></MainSequenceAnalysisProvider>;
+  return <MainSequenceAnalysisProvider><MainEditorFrame {...{ editorToolbarHost, renderNavigation, height, readOnly, sequenceTools, displayToolbar, tabReading }} /></MainSequenceAnalysisProvider>;
 }
 
-function MainEditorFrame({ editorToolbarHost, height, readOnly, sequenceTools, displayToolbar }: MainSequenceEditorProps & { readOnly: boolean }) {
+function MainEditorFrame({ editorToolbarHost, renderNavigation, height, readOnly, sequenceTools, displayToolbar, tabReading }: MainSequenceEditorProps & { readOnly: boolean }) {
   const { t } = useTranslation('ui');
   const [fragmentNotice,setFragmentNotice]=React.useState(false);
   const { getCurrentEditorSource, getEditorSelection, onCanonicalSelectionChange, getDocumentViewState, requestDecision, getRecordEditorInput, onEditorUndo, onEditorRedo, canEditorUndo, canEditorRedo } = useWorkbenchView();
@@ -161,6 +167,7 @@ function MainEditorFrame({ editorToolbarHost, height, readOnly, sequenceTools, d
       ? group.map(panel => panel.id === 'physicalPrimers' ? { ...panel, name } : panel)
       : index === 0 ? [...group, { id: 'physicalPrimers', name }] : group) }, 'projection');
   }, [paint?.physicalPrimersPanel, panelsShown, documentViewState, t]);
+  const sequencingReading = useSequencingReading(tabReading?.sequencing);
   const currentSource = mainAnalysis.phase === 'ready' ? mainAnalysis.source : null;
   const previewMolecule = currentSource?.molecule;
   // UI callbacks and panel state do not change the native primer geometry.
@@ -224,12 +231,20 @@ function MainEditorFrame({ editorToolbarHost, height, readOnly, sequenceTools, d
       { selection: { sequenceId: currentSource.sequenceId, location: boundary ? null : site.recognition, boundary } }),
     onOpenDigest: () => documentViewState.write('display', { panelsShown: openSequencePanel(panelsShown, { id: 'digestTool', active: true, canClose: true }) }, 'user'),
   } : null;
+  const tabPropertyReading = tabReading?.properties;
+  const propertySequenceId = currentSource?.sequenceId;
+  const propertyReading = React.useMemo<PropertyReading | undefined>(() => (
+    tabPropertyReading ?? (documentViewState && propertySequenceId != null ? { features: {}, primers: {} } : undefined)
+  ), [tabPropertyReading, documentViewState, propertySequenceId]);
+  // Follow the visible category across pane moves, never revive checks from a previous visit.
+  const propertiesVisible = panelsShown.some(group => group.some(panel => panel.id === 'properties' && panel.active));
+  const propertyChecks = React.useMemo(() => propertiesVisible && propertyReading && (propertyTab === 'features' || propertyTab === 'primers') ? {} : undefined, [propertyReading, propertyTab, propertiesVisible]);
   const propertyTabs = [
     ...(currentSource ? [
       { id: 'general', title: t('ove:general'), content: <CanonicalGeneralProperties molecule={currentSource.molecule} sequenceId={currentSource.sequenceId} readOnly={readOnly} /> },
-      { id: 'features', title: t('ove:features'), content: <AuthoredAnnotationProperties collection="features" readOnly={readOnly} /> },
+      { id: 'features', title: t('ove:features'), content: <AuthoredAnnotationProperties key={documentViewState?.documentKey} collection="features" readOnly={readOnly} readingState={propertyReading?.features} checks={propertyChecks} /> },
       ...(!currentSource.molecule.isProtein ? [
-        { id: 'primers', title: t('ove:primers'), content: <AuthoredAnnotationProperties collection="primers" readOnly={readOnly} /> },
+        { id: 'primers', title: t('ui:primerAnnotations'), content: <AuthoredAnnotationProperties key={documentViewState?.documentKey} collection="primers" readOnly={readOnly} readingState={propertyReading?.primers} checks={propertyChecks} /> },
         { id: 'translations', title: t('ove:translations'), content: <TranslationProperties readOnly={readOnly} /> },
       ] : []),
     ] : []),
@@ -249,9 +264,13 @@ function MainEditorFrame({ editorToolbarHost, height, readOnly, sequenceTools, d
   const collapsePanel = (id: string) => writePanels(collapseSequencePanels(panelsShown, id));
   const markActivePanel = (id: string) => { if (activeSequencePanel(panelsShown)?.id !== id) activatePanel(id); };
   const fullscreenPanel = (id: string) => writePanels(toggleSequencePanelFullscreen(panelsShown, id));
-  const renderTabs: EditorShellProps["renderTabs"] = (group, index) => <EditorPaneTabs panels={group} group={index} split={panelsShown.length > 1}
+  const split = panelsShown.length > 1;
+  const activePanel = activeSequencePanel(panelsShown);
+  const renderTabs: EditorShellProps["renderTabs"] = (group, index) => <EditorPaneTabs panels={group} group={index} split={split}
+    navigation={index === (fullscreenGroup >= 0 ? fullscreenGroup : panelsShown.length - 1) && renderNavigation?.(split)}
+    focused={group.some(panel => panel === activePanel)}
     renderLabel={panel => <EditorPanelLabel id={panel.id} name={panel.name} fallback={panel.name || panel.id} />}
-    onActivate={activatePanel} onClose={closePanel} onSplit={splitPanel} onCollapse={collapsePanel} onClosePane={() => writePanels(closeSequencePane(panelsShown, index))} onCancelSplit={() => writePanels(collapseSequencePanels(panelsShown))} onFullscreen={fullscreenPanel} />;
+    onActivate={activatePanel} onClose={closePanel} onSplit={splitPanel} onCollapse={collapsePanel} onClosePane={() => writePanels(closeSequencePane(panelsShown, index))} onFullscreen={fullscreenPanel} />;
   const moveTab: EditorShellProps["onMoveTab"] = result => {
     const destination = result.destination;
     if (!destination) return;
@@ -262,7 +281,7 @@ function MainEditorFrame({ editorToolbarHost, height, readOnly, sequenceTools, d
     if (sourceIndex === destinationIndex) {
       next = panelsShown.map((group, index) => {
         if (index !== sourceIndex) return group;
-        const ordered = group.map((panel, position) => ({ ...panel, active: position === result.source.index }));
+        const ordered = [...group];
         const [panel] = ordered.splice(result.source.index, 1); ordered.splice(destination.index, 0, panel);
         return ordered;
       });
@@ -271,11 +290,11 @@ function MainEditorFrame({ editorToolbarHost, height, readOnly, sequenceTools, d
         if (index === sourceIndex) return group.filter((_, position) => position !== result.source.index)
           .map((panel, position) => ({ ...panel, ...(moving.active && position === 0 ? { active: true } : {}) }));
         if (index !== destinationIndex) return group;
-        const target = group.map(panel => ({ ...panel, active: false }));
-        target.splice(destination.index, 0, { ...moving, active: true }); return target;
+        const target = [...group];
+        target.splice(destination.index, 0, moving); return target;
       });
     }
-    writePanels(next);
+    writePanels(activateSequencePanel(next, moving.id));
   };
   const rail = displayToolbar && React.cloneElement(displayToolbar, {
     filterControl: cutsiteProperties && digestCatalog && currentSource && <CutsiteFilterControl {...cutsiteProperties} compact catalog={digestCatalog} phase={digestPhase}
@@ -292,18 +311,28 @@ function MainEditorFrame({ editorToolbarHost, height, readOnly, sequenceTools, d
   const renderPanel: EditorShellProps["renderPanel"] = panel => {
     switch (panel.type || panel.id) {
       case 'sequence': return <CanonicalSequencePanel id={panel.id} canonicalRowReadOnly={readOnly || !canEdit} displayToolbar={rail} baseSpacing={mainAnalysis.phase === 'ready' && typeof mainAnalysis.display.charWidth === 'number' ? mainAnalysis.display.charWidth : MAIN_CHAR_WIDTH} />;
-      case 'map': return <DisplayMapView {...panel} editorName={editorName} displayToolbar={rail} primerDisplayProjection={primerDisplayProjection} minBasesPerRow={minBasesPerRow} maxBasesPerRow={maxBasesPerRow} rowFontSize={rowFontSize} />;
+      case 'map': return <DisplayMapView {...panel} readOnly={readOnly || !canEdit} editorName={editorName} displayToolbar={rail} primerDisplayProjection={primerDisplayProjection} minBasesPerRow={minBasesPerRow} maxBasesPerRow={maxBasesPerRow} rowFontSize={rowFontSize} />;
       case 'properties': return <PropertiesPane tabs={propertyTabs} selectedId={propertyTab} onSelect={id => {
         if (!documentViewState) return;
         documentViewState.write('propertiesTool', { ...documentViewState.read('propertiesTool'), tabId: id }, 'user');
       }} />;
-      case 'sequencing': return <SequencingAlignmentPanel />;
+      case 'sequencing': return <SequencingAlignmentPanel reading={sequencingReading} />;
       case 'digestTool': return <CanonicalDigestPanel digestPanelProps={digestPanelProps} digestMenuSource={digestMenuSource} />;
       case 'physicalPrimers': return paint?.physicalPrimersPanel ? <PhysicalPrimersPanel editorName={editorName} readOnly={readOnly} physicalPrimersComponent={paint.physicalPrimersPanel} physicalPrimerDocumentKey={paint.physicalPrimerDocumentKey} physicalPrimerVisibility={paint.physicalPrimerVisibility} dnaName={paint.documentName} onDeleteAnnotations={paint.onDeleteAnnotations} /> : <div>{t('ove:noPanel')}</div>;
       default: return <div>{t('ove:noPanel')}</div>;
     }
   };
   const fullscreenGroup = panelsShown.findIndex(group => group.some(panel => panel.fullScreen));
+  const recoverDrawingPanel = () => {
+    const visibleGroups = fullscreenGroup < 0 ? panelsShown : [panelsShown[fullscreenGroup]];
+    const drawing = activeSequencePanel(visibleGroups.map(group => group.filter(panel => {
+      const type = panel.type || panel.id;
+      return type === 'sequence' || type === 'map';
+    })));
+    if (drawing) return drawing.id;
+    writePanels(openSequencePanel(panelsShown, { id: 'sequence' }));
+    return 'sequence';
+  };
   const annotationDialogs = useEditorContextMenu(() => {
     const source = getCurrentEditorSource();
     if (!source) throw new Error(t('collab:sequenceToolCommands.synchronizing'));
@@ -311,21 +340,21 @@ function MainEditorFrame({ editorToolbarHost, height, readOnly, sequenceTools, d
   });
   const [printOpen, setPrintOpen] = React.useState(false);
   const toolbar = <EditorToolbar
-    tabs={sequenceTools && <div className="ve-toolbar-view-tabs">{panelsShown.map((group, index) => fullscreenGroup < 0 || index === fullscreenGroup ? <React.Fragment key={index}>{renderTabs(group, index)}</React.Fragment> : null)}</div>}
-    commands={sequenceTools && React.cloneElement(sequenceTools, { onFind: openFind, panelsShown,
+    tabs={(!editorToolbarHost || fullscreenGroup >= 0) && !split && sequenceTools && <div className="ve-toolbar-view-tabs">{renderTabs(panelsShown[0] ?? [], 0)}</div>}
+    commands={sequenceTools && React.cloneElement(sequenceTools, { readOnly: readOnly || !canEdit, onFind: openFind, panelsShown,
       onPanelsChange: (panels: readonly (readonly EditorViewPanel[])[]) => documentViewState?.write('display', { panelsShown: panels }, 'user'),
       onNewFeature: () => annotationDialogs.createAnnotation('features'), onNewPrimer: () => annotationDialogs.createAnnotation('primers'),
       onPrint: () => setPrintOpen(true) })}
     controls={null}
-    history={{ onUndo: onEditorUndo, onRedo: onEditorRedo, canUndo: canEditorUndo(), canRedo: canEditorRedo() }}
+    history={(!editorToolbarHost || fullscreenGroup >= 0) ? { onUndo: onEditorUndo, onRedo: onEditorRedo, canUndo: canEditorUndo(), canRedo: canEditorRedo() } : undefined}
     />;
   const notices = paint && primerPaintMatchesTemplate(paint, currentSource?.sequenceId, previewMolecule) && paint.query && <Alert severity="info" action={<Button size="small" onClick={paint.clearQuery}>{t('ui:clear_temporary_query')}</Button>}>
     {t('ui:temporary_primer_query', { name: paint.query.name, count: paint.query.count })
       + (paint.query.hiddenCount > 0 ? t('ui:hidden_primer_sites', { count: paint.query.hiddenCount, tm: paint.minimumDisplayedTm ?? 40 }) : '')
       + (paint.query.failures > 0 ? t('ui:unavailable_primer_results', { count: paint.query.failures }) : '')}
   </Alert>;
-  return <MainSelectionActions rootRef={topDivRef} readOnly={readOnly || !canEdit}>
-    <EditorShell editorName={editorName} height={height} containerRef={topDivRef} panels={panelsShown} compactTabs={!!sequenceTools} selectionDock
+  return <MainSelectionActions rootRef={topDivRef} recoverDrawingPanel={recoverDrawingPanel} readOnly={readOnly || !canEdit}>
+    <EditorShell editorName={editorName} height={height} containerRef={topDivRef} panels={panelsShown} compactTabs={!!sequenceTools && (!editorToolbarHost || fullscreenGroup >= 0)} selectionDock
       toolbar={toolbar} toolbarPortalTarget={editorToolbarHost} notices={<>{fragmentNotice&&<Alert severity="warning" onClose={()=>setFragmentNotice(false)}>{t('ove:fragmentSelectionUnavailable')}</Alert>}{notices}</>} renderTabs={renderTabs} renderPanel={renderPanel}
       onActivatePanel={markActivePanel} onMoveTab={moveTab} onResize={fractions => writePanels(panelsShown.map((group, index) => group.map(panel => ({ ...panel, flex: fractions[index] }))))}
       splitterLabel={t('ui:editorShell.resizePane')}

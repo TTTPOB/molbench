@@ -9,10 +9,10 @@ import { dnaNonEmpty } from '@molbench/utils/sequenceValidation';
 import type { Primer } from '@molbench/protocol/schema';
 
 type FormPrimer = { id?: Primer['id'] | null; name: NonNullable<Primer['name']>; sequence: NonNullable<Primer['sequence']> };
-type Props = { primer?: FormPrimer; submitPrimer: (primer: FormPrimer) => unknown; cancelForm: () => void; existingNames: readonly string[]; sequenceHelpText?: React.ComponentProps<typeof ValidatedTextField>['initialHelperText'] };
+type Props = { primer?: FormPrimer; submitPrimer: (primer: FormPrimer) => unknown; cancelForm: () => void; onSavingChange?: (saving: boolean) => void; existingNames: readonly string[]; sequenceHelpText?: React.ComponentProps<typeof ValidatedTextField>['initialHelperText'] };
 
 function PrimerForm({
-  primer = { name: '', sequence: '', id: null }, submitPrimer, cancelForm, existingNames, sequenceHelpText = '',
+  primer = { name: '', sequence: '', id: null }, submitPrimer, cancelForm, onSavingChange, existingNames, sequenceHelpText = '',
 }: Props) {
   const { t } = useTranslation('ui');
   const [errorStatus, setErrorStatus] = React.useState<Record<string, boolean>>(primer.id ? { name: false, sequence: false } : { name: true, sequence: true });
@@ -44,11 +44,12 @@ function PrimerForm({
     setSubmissionAttempted(true);
     if (!submissionAllowed || saving) return;
     setSaving(true);
+    onSavingChange?.(true);
     try {
       await submitPrimer({ ...primer, name, sequence });
       cancelForm();
     } catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)); }
-    finally { setSaving(false); }
+    finally { setSaving(false); onSavingChange?.(false); }
   };
 
   const onSequenceChange: React.ComponentProps<typeof ValidatedTextField>['onInputChange'] = (event) => {
@@ -67,6 +68,7 @@ function PrimerForm({
     <Box component="form" onSubmit={onSubmit} sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'flex-start', gap: 1.5, width: '100%' }}>
       {error && <Alert severity="error" sx={{ width: '100%' }}>{error}</Alert>}
       <ValidatedTextField
+        disabled={saving}
         id="name"
         autoFocus
         label={t('ui:name')}
@@ -80,6 +82,7 @@ function PrimerForm({
         floatingHelperText
       />
       <ValidatedTextField
+        disabled={saving}
         id="sequence"
         inputRef={sequenceInput}
         label={t('ui:sequence')}
@@ -99,8 +102,8 @@ function PrimerForm({
       />
       <PrimerSequenceTools inputRef={sequenceInput} value={sequence} disabled={saving} />
       <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap" sx={{ width: '100%', justifyContent: 'flex-end' }}>
-        <Button variant="text" onClick={cancelForm} type="button">{t('ui:cancel')}</Button>
-        {touched && <Button variant="contained" type="submit" disabled={saving || !submissionAllowed}>{t('ui:save_changes')}</Button>}
+        <Button variant="text" disabled={saving} onClick={cancelForm} type="button">{t('ui:cancel')}</Button>
+        <Button variant="contained" type="submit" disabled={saving || !touched || !submissionAllowed}>{t('ui:save_changes')}</Button>
       </Stack>
     </Box>
   );

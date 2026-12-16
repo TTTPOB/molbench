@@ -28,3 +28,12 @@ export function suggestClosest<Value>(input: unknown, candidates: Iterable<Value
   const limit = Math.max(2, Math.floor(wanted.length / 3));
   return best !== null && bestDistance <= limit ? best : null;
 }
+
+/** Prefer a unique command missing one noninitial word, including the last. */
+export function suggestCommand(input: string, candidates: readonly string[]) {
+  const matches = candidates.filter(candidate => {
+    const parts = candidate.split(/(?=[A-Z][a-z])/);
+    return parts.some((_, i) => i > 0 && parts.toSpliced(i, 1).join('') === input);
+  });
+  return matches.length === 1 ? matches[0] : suggestClosest(input, candidates);
+}

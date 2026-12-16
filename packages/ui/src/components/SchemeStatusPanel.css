@@ -14,6 +14,7 @@
 .scheme-status-panel h3 { margin: 0 0 5px; font-size: 13px; font-weight: 600; }
 .scheme-status-panel p { margin: 4px 0 10px; }
 .scheme-status-product { margin-bottom: 16px; }
+.scheme-status-product h3 { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; }
 .scheme-status-product .MuiButton-root { max-width: 100%; text-align: left; overflow-wrap: anywhere; justify-content: flex-start; }
 .scheme-status-product-name { overflow-wrap: anywhere; }
 .scheme-status-recompute { display: block; margin-bottom: 16px; }

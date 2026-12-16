@@ -33,6 +33,10 @@ export function prepareRowLabelGroups(glyphs: RowGlyph[], metrics: Metrics, widt
   groups: RowLabelPlacements, mode: 'sequence' | 'linear' | 'backbone') {
   const footprints = glyphs.flatMap(glyph => {
     const label = glyph.geometry?.label ?? glyph.label;
+    // Overlapping single-span bodies can stack even when their short names do not collide.
+    if (mode !== 'backbone' && glyph.kind === 'annotation' && glyph.ref.collection === 'features' && glyph.segments.length === 1) {
+      return [{ glyph, left: glyph.xStart + glyph.bounds.x, width: glyph.bounds.width }];
+    }
     if (!label.text || mode === 'backbone' && !glyph.label.inside) return [];
     // Disjoint binding strips can have a wide envelope with empty space inside it.
     // Only the painted name (or the enzyme's label block) takes a disclosure lane.
@@ -53,7 +57,7 @@ export function prepareRowLabelGroups(glyphs: RowGlyph[], metrics: Metrics, widt
     const left = Math.min(bounds.x, x), right = Math.max(bounds.x + bounds.width, x + chipWidth);
     groups.set(primary.key, { relative, glyphs: [primary, ...overflow.map(item => item.glyph)] });
     for (const item of overflow) {
-      if (mode === 'sequence' && item.glyph.kind !== 'primer') hidden.add(item.glyph);
+      if (mode === 'sequence' && item.glyph.kind !== 'primer' || mode === 'linear' && item.glyph.ref.collection === 'features') hidden.add(item.glyph);
       else replacements.set(item.glyph, withoutName(item.glyph));
     }
     replacements.set(primary, { ...primary, paintRects: [...primary.paintRects, relative],

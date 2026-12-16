@@ -22,7 +22,7 @@ import { CircularZoomMinimap } from "./CircularZoomMinimap";
 import { normalizeAngleRange } from "./normalizeAngleRange";
 import { centerNameMidWidth, CENTER_NAME_LINE_HEIGHT, CENTER_NAME_MAX_FONT_SIZE, CENTER_NAME_MAX_LINES, fitCenterName } from "./centerNameFit";
 import { createCanvasTextMeasurer } from "../utils/canvasTextWidth";
-import { CircularDnaSequence } from "./CircularDnaSequence";
+import { CircularDnaSequence, letterInset } from "./CircularDnaSequence";
 import { VeTopRightContainer } from "./VeTopRightContainer";
 import type { CircularDrawScene, DrawingAnnotationLayerName } from '../drawing/index.tsx';
 import type { PaintAnnotation, Label, DrawProps } from './drawAnnotations';
@@ -239,10 +239,14 @@ export function CircularView(props: CircularDrawScene) {
 
   // Static geometry is independent of canonical caret/range updates.
   const scene = useMemo(() => {
+    let compactLabelIds: readonly string[] | undefined;
     let radius = initialRadius, mapPrimerTrackRadius = initialRadius + 4, mapPrimerInnerRadius = initialRadius;
     let labels: Label[] = [], annotationsSvgs: React.ReactNode[] = [];
   const primerTrackLanes = { forward: new Map<number, number>(), reverse: new Map<number, number>() };
   const hasInnerPrimers = annotationVisibility.primers && Object.values(sequenceData.primers || {}).some(annotation => !annotation.forward);
+  const axisInsetPixels = annotationVisibility.axis
+    ? (hasInnerPrimers ? 14 : 0) + axisInnerDepth({ showNumbers: !!annotationVisibility.axisNumbers, screenScale: 1 }) + 3
+    : 0;
   const layersToDraw: Layer[] = [
     { zIndex: 10, layerName: "sequenceChars" },
     {
@@ -261,18 +265,17 @@ export function CircularView(props: CircularDrawScene) {
             Annotation: frame => Axis({ ...frame, sourceColors: props.sourceColors, rangeToShow,
               showNumbers: !!annotationVisibility.axisNumbers, screenScale: mapScreenScale,
               innerClearance: hasInnerPrimers ? 14 / mapScreenScale : 0 }),
-            spaceBefore: (hasInnerPrimers ? 14 / mapScreenScale : 0)
-              + axisInnerDepth({ showNumbers: !!annotationVisibility.axisNumbers, screenScale: mapScreenScale }) + 3 / mapScreenScale,
+            spaceBefore: axisInsetPixels / mapScreenScale,
             spaceAfter: 5
           }
 
         ] satisfies Layer[]
       : []),
     {
-      zIndex: 10,
+      zIndex: showSeq && showSeqText && annotationVisibility.sequence ? 25 : 10,
       layerName: "cutsites",
       fontStyle: "italic",
-      hideAnnotation: showSeqText,
+      detailRows: showSeq && showSeqText && annotationVisibility.sequence ? (annotationVisibility.reverseSequence ? 2 : 1) : undefined,
       useStartAngle: true,
       allOnSameLevel: true,
       noHeight: true,
@@ -312,7 +315,7 @@ export function CircularView(props: CircularDrawScene) {
             addHeight: true,
             alwaysShow: true,
             showLabels: false,
-            spaceBefore: 5,
+            spaceBefore: letterInset,
             spaceAfter: annotationVisibility.reverseSequence ? 20 : 5
           }
         ] satisfies Layer[]
@@ -452,7 +455,11 @@ export function CircularView(props: CircularDrawScene) {
         outerRadius: radius,
         noRedux,
         isProtein,
+        overviewDiameter: props.overviewLabels ? Math.min(svgWidth, svgHeight) : undefined,
         smartCircViewLabelRender,
+        isZoomedIn,
+        compactLabelViewport: props.compactLabelList ? { width: svgWidth, height: svgHeight, camera: props.compactLabelList.cameraArea,
+          axisInsetPixels, radiusWithoutAxisInset: radius - axisInsetPixels / mapScreenScale } : undefined,
         extraSideSpace: Math.max(0, width - height),
         circularViewWidthVsHeightRatio: width / height,
         textScalingFactor: 700 / Math.min(width, height),
@@ -522,6 +529,7 @@ export function CircularView(props: CircularDrawScene) {
         if (layerName === "axis" && 'innerRadius' in results && 'outerRadius' in results) { mapPrimerInnerRadius = results.innerRadius; mapPrimerTrackRadius = results.outerRadius; }
         //tnr: we had been storing labels as a keyed-by-id object but that caused parts and features with the same id to override eachother
         labels = [...map(labels), ...map('labels' in results ? results.labels : {})];
+        if ("compactLabelIds" in results) compactLabelIds = results.compactLabelIds;
         comp = results.component;
       }
       radius += spaceAfter;
@@ -536,14 +544,19 @@ export function CircularView(props: CircularDrawScene) {
     return arr.concat(result);
   }, []);
 
-    return { radius, annotationsSvgs };
+    return { radius, annotationsSvgs, compactLabelIds };
   // Annotation callbacks/options are part of the static scene contract.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sequenceData, mapScreenScale, fitToContent, annotationVisibility, annotationLabelVisibility, readOnly, noRedux, width, height, smallZoom, isZoomedIn, rotationRadians, rangeToShow.start, rangeToShow.end, rangeToShowLength, visibleAngleRange?.start, visibleAngleRange?.end, sequenceLength, initialRadius, innerRadius, annotationHeight, spaceBetweenAnnotations, showSeq, showSeqText, showCicularViewInternalLabels, smartCircViewLabelRender, editorName, props.sourceColors, labelLineIntensity, labelSize, fontHeightMultiplier, t,
+  }, [sequenceData, mapScreenScale, fitToContent, props.overviewLabels, Boolean(props.compactLabelList), annotationVisibility, annotationLabelVisibility, readOnly, noRedux, width, height, smallZoom, isZoomedIn, rotationRadians, rangeToShow.start, rangeToShow.end, rangeToShowLength, visibleAngleRange?.start, visibleAngleRange?.end, sequenceLength, initialRadius, innerRadius, annotationHeight, spaceBetweenAnnotations, showSeq, showSeqText, showCicularViewInternalLabels, smartCircViewLabelRender, editorName, props.sourceColors, labelLineIntensity, labelSize, fontHeightMultiplier, t,
     props.featureClicked, props.featureDoubleClicked, props.featureRightClicked, props.featureOptions, props.primerClicked, props.primerDoubleClicked, props.primerRightClicked, props.primerOptions, props.cutsiteClicked, props.cutsiteDoubleClicked, props.cutsiteRightClicked, props.cutsiteOptions, props.partClicked, props.partDoubleClicked, props.partRightClicked, props.partOptions, props.orfClicked, props.orfDoubleClicked, props.orfRightClicked, props.orfOptions, props.replacementLayerClicked, props.replacementLayerDoubleClicked, props.replacementLayerRightClicked, props.replacementLayerOptions, props.deletionLayerClicked, props.deletionLayerDoubleClicked, props.deletionLayerRightClicked, props.deletionLayerOptions, props.lineageAnnotationClicked, props.lineageAnnotationDoubleClicked, props.lineageAnnotationRightClicked, props.lineageAnnotationOptions, props.assemblyPieceClicked, props.assemblyPieceDoubleClicked, props.assemblyPieceRightClicked, props.assemblyPieceOptions, props.warningClicked, props.warningDoubleClicked, props.warningRightClicked, props.warningOptions]);
   radius = scene.radius;
   annotationsSvgs = scene.annotationsSvgs;
 
+  const labelStrip = scene.compactLabelIds ? props.compactLabelList : undefined;
+  const cameraInset = labelStrip?.cameraArea.height ?? 0;
+  const availableHeight = Math.max(1, svgHeight - cameraInset - (labelStrip?.height ?? 0));
+  const drawingHeight = labelStrip ? Math.min(svgWidth, availableHeight) : availableHeight;
+  const drawingTop = cameraInset + (availableHeight - drawingHeight) / 2;
   const widthToUse = Math.max(Number(width) || 300);
   const heightToUse = Math.max(Number(height) || 300);
   // The editor keeps breathing room; a read-only thumbnail fits its actual scene.
@@ -665,7 +678,8 @@ export function CircularView(props: CircularDrawScene) {
             key="circViewSvg"
             style={{
               overflow: "visible",
-              display: "block"
+              display: "block",
+              marginTop: drawingTop
             }}
             className="circularViewSvg"
               data-drawing-root=""
@@ -678,7 +692,7 @@ export function CircularView(props: CircularDrawScene) {
                 : `-${radius} -${radius} ${radius * 2} ${radius * 2}`
             }
             width={svgWidth}
-            height={svgHeight}
+            height={drawingHeight}
           >
             <g transform={`rotate(${rotationRadians * 180 / Math.PI})`}>
               {/* {isZoomedIn && (
@@ -731,6 +745,7 @@ export function CircularView(props: CircularDrawScene) {
               )}
             </g>
           </svg>
+          {scene.compactLabelIds && labelStrip?.render(scene.compactLabelIds)}
           <VeTopRightContainer {...{ fullScreen }}>
             {isZoomedIn && (
               <CircularZoomMinimap

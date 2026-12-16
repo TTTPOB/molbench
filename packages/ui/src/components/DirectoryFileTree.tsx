@@ -1,8 +1,10 @@
 import React, { createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Alert, Button, ListItemButton, Tooltip, Typography, type SxProps, type Theme } from '@mui/material';
+import Check from '@mui/icons-material/Check';
 import ChevronRight from '@mui/icons-material/ChevronRight';
 import ExpandMore from '@mui/icons-material/ExpandMore';
 import EntityTypeIcon from './EntityTypeIcon';
+import CompactName from './CompactName';
 import { t, useTranslation } from '@molbench/i18n';
 import { entriesOf, supportedFile, DIRECTORY_MAX_ENTRIES } from '@molbench/utils/browserDirectory';
 
@@ -56,6 +58,7 @@ interface DirectoryBranchProps {
   onOpenFile: (handle: FileSystemFileHandle, path: string, directory: FileSystemDirectoryHandle) => unknown;
   onSelectDirectory?: (handle: FileSystemDirectoryHandle, path: string) => void;
   selectedDirectory?: FileSystemDirectoryHandle;
+  selectedFilePaths?: ReadonlySet<string>;
   onEntryContextMenu?: (position: { left: number; top: number }, entry: DirectoryTreeEntry) => void;
   disabled?: boolean;
   refresh?: number;
@@ -73,14 +76,15 @@ interface DirectoryBranchProps {
     onDrop: (entry: DirectoryTreeEntry) => void;
   };
 }
-const treeEntrySx = { width: '100%', minWidth: 0, minHeight: 32, px: 1.25, py: .5, gap: .75, textAlign: 'left', fontSize: 13, borderRadius: .75, '& .MuiSvgIcon-root': { flexShrink: 0, fontSize: 20 } } satisfies SxProps<Theme>;
+const treeIconWidth = 16;
+const treeEntrySx = { width: '100%', minWidth: 0, minHeight: 32, px: .5, py: .5, gap: .5, textAlign: 'left', fontSize: 13, borderRadius: .75, '& .MuiSvgIcon-root': { flexShrink: 0, fontSize: treeIconWidth } } satisfies SxProps<Theme>;
 function sameListing(previous: DirectoryListing, next: DirectoryListing) {
   return previous.entries.length === next.entries.length && previous.entries.every((entry, index) => entry.name === next.entries[index].name && entry.handle.kind === next.entries[index].handle.kind)
     && previous.excluded.join('\0') === next.excluded.join('\0');
 }
 
 
-export const DirectoryBranch = React.memo(function DirectoryBranchView({ directory, path = '', onOpenFile, onSelectDirectory, selectedDirectory, onEntryContextMenu, disabled, refresh, isFileSupported = supportedFile, hideUnsupported = false, excludedDirectoryNames, actionLabel = t('ui:localFilePicker.openFile'), reveal, stickyLevels, drag }: DirectoryBranchProps) {
+export const DirectoryBranch = React.memo(function DirectoryBranchView({ directory, path = '', onOpenFile, onSelectDirectory, selectedDirectory, selectedFilePaths, onEntryContextMenu, disabled, refresh, isFileSupported = supportedFile, hideUnsupported = false, excludedDirectoryNames, actionLabel = t('ui:localFilePicker.openFile'), reveal, stickyLevels, drag }: DirectoryBranchProps) {
   useTranslation('ui');
   const watch = useContext(FolderWatchContext);
   const [listing, setListing] = useState<DirectoryListing>({ entries: [], excluded: [] });
@@ -154,13 +158,13 @@ export const DirectoryBranch = React.memo(function DirectoryBranchView({ directo
         onKeyDown={onEntryContextMenu ? event => { if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) { event.preventDefault(); event.stopPropagation(); const rect = (event.target instanceof Element ? event.target : event.currentTarget).getBoundingClientRect(); if (!disabled) onEntryContextMenu({ left: rect.left, top: rect.bottom }, entry); } } : undefined}>
       {handle.kind === 'directory' ? <>
         <div className="workbench-folder-branch-heading" data-sticky={sticky && entry.expanded ? true : undefined} {...(drag ? dropTargetProps(drag, entry.path, () => drag.onDrop(entry)) : undefined)} style={sticky ? { '--workbench-folder-depth': depth } as React.CSSProperties : undefined}>
-          <ListItemButton component="button" draggable={drag !== undefined} onDragStart={drag ? event => drag.onDragStart(entry, event) : undefined} onDragEnd={drag ? () => drag.onDragEnd() : undefined} sx={{ ...treeEntrySx, scrollMarginBlockStart }} aria-expanded={entry.expanded} disabled={disabled} selected={selectedDirectory === handle} onClick={event => {
+          <ListItemButton component="button" draggable={drag !== undefined} onDragStart={drag ? event => drag.onDragStart(entry, event) : undefined} onDragEnd={drag ? () => drag.onDragEnd() : undefined} sx={{ ...treeEntrySx, scrollMarginBlockStart }} aria-expanded={entry.expanded} title={name} disabled={disabled} selected={selectedDirectory === handle} onClick={event => {
             onSelectDirectory?.(handle, entry.path);
             toggle(event.currentTarget);
-          }}>{entry.expanded ? <ExpandMore fontSize="small" /> : <ChevronRight fontSize="small" />}<EntityTypeIcon type="folder" /><Typography component="span" variant="body2" noWrap sx={{ minWidth: 0, flex: 1 }}>{name}</Typography></ListItemButton>
+          }}>{entry.expanded ? <ExpandMore fontSize="small" /> : <ChevronRight fontSize="small" />}<EntityTypeIcon type="folder" /><CompactName name={name} /></ListItemButton>
         </div>
-        {expanded[name] && <div style={{ paddingLeft: 26 }}><DirectoryBranch directory={handle} path={`${path}${name}/`} onOpenFile={onOpenFile} onSelectDirectory={onSelectDirectory} selectedDirectory={selectedDirectory} disabled={disabled} refresh={(refresh ?? 0) + (childRefresh[name] ?? 0)} onEntryContextMenu={onEntryContextMenu} isFileSupported={isFileSupported} hideUnsupported={hideUnsupported} excludedDirectoryNames={excludedDirectoryNames} actionLabel={actionLabel} reveal={reveal} stickyLevels={stickyLevels} drag={drag} /></div>}
-      </> : <ListItemButton component="button" draggable={drag !== undefined} onDragStart={drag ? event => drag.onDragStart(entry, event) : undefined} onDragEnd={drag ? () => drag.onDragEnd() : undefined} data-testid={'directory-file-' + path + name} ref={reveal?.path === path + name ? revealedRow : undefined} aria-current={reveal?.path === path + name ? 'true' : undefined} sx={{ ...treeEntrySx, scrollMarginBlockStart, bgcolor: reveal?.path === path + name ? 'action.hover' : undefined }} disabled={disabled || !isFileSupported(name)} title={isFileSupported(name) ? `${actionLabel} ${name}` : t('ui:localFilePicker.unsupported')} onClick={() => onOpenFile(handle, `${path}${name}`, directory)}><span aria-hidden="true" style={{ flex: '0 0 20px' }} /><EntityTypeIcon type={/\.mbproj$/i.test(name) ? 'project' : 'dna'} /><Typography component="span" variant="body2" noWrap sx={{ minWidth: 0, flex: 1 }}>{name}</Typography></ListItemButton>}
+        {expanded[name] && <div style={{ paddingInlineStart: 'var(--directory-branch-indent, 20px)' }}><DirectoryBranch directory={handle} path={`${path}${name}/`} onOpenFile={onOpenFile} onSelectDirectory={onSelectDirectory} selectedDirectory={selectedDirectory} selectedFilePaths={selectedFilePaths} disabled={disabled} refresh={(refresh ?? 0) + (childRefresh[name] ?? 0)} onEntryContextMenu={onEntryContextMenu} isFileSupported={isFileSupported} hideUnsupported={hideUnsupported} excludedDirectoryNames={excludedDirectoryNames} actionLabel={actionLabel} reveal={reveal} stickyLevels={stickyLevels} drag={drag} /></div>}
+      </> : <ListItemButton component="button" draggable={drag !== undefined} onDragStart={drag ? event => drag.onDragStart(entry, event) : undefined} onDragEnd={drag ? () => drag.onDragEnd() : undefined} aria-pressed={selectedFilePaths?.has(entry.path)} selected={selectedFilePaths?.has(entry.path)} data-testid={'directory-file-' + path + name} ref={reveal?.path === path + name ? revealedRow : undefined} aria-current={reveal?.path === path + name ? 'true' : undefined} sx={{ ...treeEntrySx, scrollMarginBlockStart, bgcolor: reveal?.path === path + name ? 'action.hover' : undefined }} disabled={disabled || !isFileSupported(name)} title={isFileSupported(name) ? `${actionLabel} ${name}` : t('ui:localFilePicker.unsupported')} onClick={() => onOpenFile(handle, `${path}${name}`, directory)}><span aria-hidden="true" style={{ flex: `0 0 ${treeIconWidth}px` }} />{selectedFilePaths?.has(entry.path) ? <Check /> : <EntityTypeIcon type={/\.mbproj$/i.test(name) ? 'project' : 'dna'} />}<CompactName name={name} /></ListItemButton>}
     </li>; })}
     {excluded.length > 0 && <li><Tooltip title={t('ui:localFilePicker.skippedDirectoriesDetail', { names: excluded.join(', ') })} describeChild><Typography component="span" tabIndex={0} variant="caption" color="text.secondary" noWrap sx={{ display: 'block', px: 1.25, py: .5 }}>{t('ui:localFilePicker.skippedDirectories', { count: excluded.length })}</Typography></Tooltip></li>}
     {!error && listed.length === 0 && excluded.length === 0 && <li className="workbench-tree-empty">{t('ui:localFilePicker.emptyFolder')}</li>}

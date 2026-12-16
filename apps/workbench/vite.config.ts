@@ -13,7 +13,7 @@ export const workbenchOptimizeDeps = {
   // A reused prebundle is keyed on lockfile/config, not the current source import graph.
   // Scan it on startup so newly used packages don't reload an open workbench.
   force: true,
-  entries: ['index.html', 'src/**/*.worker.ts'],
+  entries: ['index.html', 'guide.html', 'src/**/*.worker.ts'],
   include: [
     'react',
     'react-dom',
@@ -78,6 +78,9 @@ export default (): UserConfig => {
     optimizeDeps: workbenchOptimizeDeps,
     build: {
       outDir: 'build',
+      rolldownOptions: {
+        input: ['index.html', 'guide.html'].map(file => resolve(import.meta.dirname, file)),
+      },
       cssMinify: 'esbuild',
       // Keep the existing growth budget; actual module ownership is checked by yarn build.
       // html2canvas, compression and the layout worker load separately.

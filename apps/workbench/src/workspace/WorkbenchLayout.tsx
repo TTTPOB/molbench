@@ -10,13 +10,16 @@ import { useBrowserPreference } from '../preferences/browserPreferences.ts';
 import BottomInspectors from './BottomInspectors';
 import SidebarResizer, { useMeasuredWidth } from './SidebarResizer.tsx';
 
-type Props = React.PropsWithChildren<Partial<Record<'toolbar' | 'notice' | 'sidebar' | 'documentTabs', React.ReactNode>> & React.ComponentProps<typeof BottomInspectors>>;
+type Props = React.PropsWithChildren<{ busy?: boolean; filesPanel?: React.ReactElement<{ editorCommands?: React.ReactNode }>; documentTabs?: React.ReactElement<{ collapsed?: boolean }> } & Partial<Record<'projectReturn' | 'toolbar' | 'notice' | 'sidebar' | 'draftNotice' | 'currentDocument', React.ReactNode>> & React.ComponentProps<typeof BottomInspectors>>;
 type CssVariables = React.CSSProperties & Record<`--${string}`, string | number>;
 
+export const EditorCommandsHost = React.createContext<HTMLDivElement | null>(null);
+
 // Layout only: authoritative state and transactions remain in WorkbenchContext/runtime.
-export default function WorkbenchLayout({ toolbar, notice, sidebar, documentTabs, children, history, diagnostics }: Props) {
+export default function WorkbenchLayout({ busy, currentDocument, draftNotice, projectReturn, filesPanel, toolbar, notice, sidebar, documentTabs, children, history, diagnostics }: Props) {
   const { t, i18n } = useTranslation('common');
   const language = i18n.resolvedLanguage;
+  const [commands, setCommands] = React.useState<HTMLDivElement | null>(null);
   const toolbarRef = useRef<HTMLElement>(null);
   useLayoutEffect(() => {
     document.body.classList.add('workbench-page');
@@ -52,15 +55,30 @@ export default function WorkbenchLayout({ toolbar, notice, sidebar, documentTabs
   const resourcesStyle: CssVariables = { "--workbench-resources-width": visibleFilesWidth + "px" };
   return <ThemeProvider theme={theme}><GlobalStyles styles={workbenchGlobalStyles} /><div className="cloning-workbench" style={spacingStyle}>
     <header ref={toolbarRef} className="workbench-toolbar" aria-label={t('toolbar')}>
+      {filesPanel && React.cloneElement(filesPanel, {
+        editorCommands: <div className="workbench-editor-commands" ref={setCommands} {...{ inert: busy ? '' : undefined }} />,
+      })}
+      {!filesVisible && currentDocument && <div className="workbench-collapsed-identity">
+        {projectReturn}
+        {currentDocument}
+      </div>}
+      {!filesVisible && draftNotice}
       {toolbar}
     </header>
     {notice && <div className="workbench-notice">{notice}</div>}
     <div ref={shellRef} className="workbench-document-shell" data-resources-visible={filesVisible && !!sidebar} data-has-sidebar={!!sidebar} style={resourcesStyle}>
-      {sidebar && <FileSidebarContext.Provider value={collapseFiles}><div id="workbench-resources" data-testid="workbench-resources" className="workbench-resources" hidden={!filesVisible}>{sidebar}</div></FileSidebarContext.Provider>}
-      {sidebar && !filesVisible && <div className="workbench-files-rail"><Tooltip title={t('expandResources')} placement="right"><IconButton aria-label={t('expandResources')} aria-expanded={false} aria-controls="workbench-resources" onClick={() => setFilesVisible(true)}><FolderOpen fontSize="small" /></IconButton></Tooltip></div>}
+      {sidebar && <div className="workbench-left-column">
+        {documentTabs && <div className="workbench-open-files">{React.cloneElement(documentTabs, { collapsed: !filesVisible })}</div>}
+        <div className="workbench-project-navigation">
+          {filesVisible && projectReturn}
+          {filesVisible && draftNotice}
+        </div>
+        <FileSidebarContext.Provider value={collapseFiles}><div id="workbench-resources" data-testid="workbench-resources" className="workbench-resources" hidden={!filesVisible}>{sidebar}</div></FileSidebarContext.Provider>
+        {!filesVisible && <div className="workbench-files-rail"><Tooltip title={t('expandResources')} placement="right"><IconButton aria-label={t('expandResources')} aria-expanded={false} aria-controls="workbench-resources" onClick={() => setFilesVisible(true)}><FolderOpen fontSize="small" /></IconButton></Tooltip></div>}
+      </div>}
       {sidebar && filesVisible && <SidebarResizer side="left" controls="workbench-resources" label={t('resizeResources')} width={visibleFilesWidth} min={minFilesWidth} max={maxFilesWidth} onResize={setFilesWidth} />}
-      <div className="workbench-document-main">{documentTabs}
-        <main className="workbench-content" aria-label={t('workspace')}>{children}</main>
+      <div className="workbench-document-main">
+        <main className="workbench-content" aria-label={t('workspace')}><EditorCommandsHost.Provider value={commands}>{children}</EditorCommandsHost.Provider></main>
       </div>
     </div>
     {inspectors}

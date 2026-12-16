@@ -1,5 +1,6 @@
+import { useLengthField } from './useLengthField';
 import { useTaskParameter } from './sourceParameters';
-import { sourceNumberFieldSx } from './sourceFieldStyles';
+import { sourceLengthFieldSx, sourceCountFieldSx } from './sourceFieldStyles';
 import { t, useTranslation } from '@molbench/i18n';
 import React from 'react';
 import { useSelector, shallowEqual } from 'react-redux';
@@ -47,7 +48,7 @@ function SourceAssembly({ source, requestStatus, previewOperation, hideInputs = 
   const [forwardPrimerId, reversePrimerId] = primerIds;
   const setForwardPrimerId = (id: number | null | '') => setPrimerIds(previous => [id, previous[1]]);
   const setReversePrimerId = (id: number | null | '') => setPrimerIds(previous => [previous[0], id]);
-  const [minimalAnnealing, setMinimalAnnealing] = useTaskParameter<number | string>('minimalAnnealing', 12);
+  const [minimalAnnealing, setMinimalAnnealing, annealingHint] = useLengthField(source.id, 'minimalAnnealing', 12);
   const [allowedMismatches, setAllowedMismatches] = useTaskParameter<number | string>('allowedMismatches', 0);
 
   const { id: sourceId, input: sourceInput } = source;
@@ -55,7 +56,7 @@ function SourceAssembly({ source, requestStatus, previewOperation, hideInputs = 
   const inputSequences = useSelector((state: AssemblyState) => inputIds.flatMap(id => state.cloning.sequences.filter(sequence => sequence.id === id)), shallowEqual);
   const inputContainsTemplates = inputSequences.some((sequence) => sequence.type === 'TemplateSequence');
   useSelector((state: AssemblyState) => state.cloning);
-  const [minimalHomology, setMinimalHomology] = useTaskParameter<number | string>('minimalHomology', 20);
+  const [minimalHomology, setMinimalHomology, homologyHint] = useLengthField(source.id, 'minimalHomology', 20);
   const [allowPartialOverlap, setAllowPartialOverlap] = useTaskParameter('allowPartialOverlap', false);
   const [circularOnly, setCircularOnly] = useTaskParameter('circularOnly', assemblyType === 'GatewaySource');
   const [bluntLigation, setBluntLigation] = useTaskParameter('bluntLigation', false);
@@ -126,17 +127,17 @@ function SourceAssembly({ source, requestStatus, previewOperation, hideInputs = 
           <FormControlLabel control={<Checkbox checked={useOuterPrimers} onChange={event => { setUseOuterPrimers(event.target.checked); if (event.target.checked) setCircularOnly(false); }} />} label={t('ui:overlapPcr.outerPrimers')} />
           {useOuterPrimers && <>
             <PCRUnitForm sourceId={sourceId} primers={primers} forwardPrimerId={forwardPrimerId} reversePrimerId={reversePrimerId} onChangeForward={setForwardPrimerId} onChangeReverse={setReversePrimerId} />
-            <TextField label={t('ui:minimal_annealing_length')} InputProps={{ endAdornment: <InputAdornment position="end">bp</InputAdornment> }} type="number" sx={sourceNumberFieldSx} value={minimalAnnealing} onChange={event => setMinimalAnnealing(event.target.value)} />
-            <TextField label={t('ui:mismatches_allowed')} type="number" sx={sourceNumberFieldSx} value={allowedMismatches} onChange={event => setAllowedMismatches(event.target.value)} />
+            <TextField label={t('ui:minimal_annealing_length')} InputProps={{ endAdornment: <InputAdornment position="end">bp</InputAdornment> }} type="number" sx={sourceLengthFieldSx} helperText={annealingHint} value={minimalAnnealing} onChange={event => setMinimalAnnealing(event.target.value)} />
+            <TextField label={t('ui:mismatches_allowed')} type="number" sx={sourceCountFieldSx} value={allowedMismatches} onChange={event => setAllowedMismatches(event.target.value)} />
           </>}
         </>}
         { ['GibsonAssemblySource', 'OverlapExtensionPCRLigationSource', 'InFusionSource', 'InVivoAssemblySource'].includes(assemblyType) && (
           <FormControl fullWidth>
             <TextField
               label={t('ui:minimal_homology_length')}
-              value={minimalHomology}
+              helperText={homologyHint} value={minimalHomology}
               onChange={(e) => { setMinimalHomology(e.target.value); }}
-              type="number" sx={sourceNumberFieldSx}
+              type="number" sx={sourceLengthFieldSx}
               InputProps={{
                 endAdornment: <InputAdornment position="end">bp</InputAdornment>,
               }}

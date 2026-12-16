@@ -4,7 +4,7 @@ import type { Span } from '@molbench/protocol/schema';
 import type { SequencedMolecule } from '@molbench/utils/sequenceValidation';
 import type { WorkbenchView } from '@molbench/ui/components/WorkbenchViewContext';
 import { applyCanonicalSequenceEdit } from '@molbench/utils/canonicalSequenceEdits';
-import { activateSequencePanel, mapLayoutPanels } from '@molbench/ui/config/sequenceViewPanels';
+import { editorPanelName, activateSequencePanel, activeSequencePanel, canSplitSequencePane, splitSequencePanel } from '@molbench/ui/config/sequenceViewPanels';
 import { CoordinateError, contiguousSpan, fromDisplay, fromOve, rangeLength, toOve, validateSpan } from '@molbench/protocol/coordinates';
 import { inverseFragmentSelection } from '@molbench/core/editor/fragmentSelection';
 import { invertRange } from '@molbench/utils/coordinates';
@@ -27,7 +27,8 @@ export function sharedSequenceSelection(selection: ViewSelection | null | undefi
   return { ...Object.fromEntries(Object.entries(selection).filter(([, value]) => value !== undefined)),
     sequenceId: selection.sequenceId, location: selection.location ?? null, boundary: selection.boundary ?? null };
 }
-export const sequenceToolMenu = (): SequenceMenuGroup[] => {
+export const sequenceToolMenu = (panels?: SequenceToolContext['panelsShown']): SequenceMenuGroup[] => {
+  const active = panels && activeSequencePanel(panels);
   const groups: SequenceMenuGroup[] = [{
   id: 'select', text: t('collab:sequenceToolCommands.select'),
   submenu: [
@@ -44,7 +45,10 @@ export const sequenceToolMenu = (): SequenceMenuGroup[] => {
     { cmd: 'reverseComplementSelection', text: t('collab:shortcuts.reverseComplementSelection') },
     { cmd: 'editSequenceEnds', text: t('collab:sequenceToolCommands.editEnds') },
   ],
-}, { id: 'views', text: t('collab:shortcuts.views'), submenu: ['viewMap', 'viewSequence', 'toggleMapLayout', 'viewAlignments'].map(cmd => ({ cmd, text: t('collab:shortcuts.' + cmd) }))
+}, { id: 'views', text: t('collab:shortcuts.views'), submenu: [
+  ...['viewMap', 'viewSequence', 'toggleMapLayout', 'viewAlignments'].map(cmd => ({ cmd, text: t('collab:shortcuts.' + cmd) })),
+  { cmd: 'splitView', text: active ? t('ove:viewSplit', { view: editorPanelName(active, t) || active.id }) : t('ove:splitViews.generic') },
+]
 }, { id: 'inspect', text: t('collab:sequenceToolCommands.inspect'), submenu: [
     { cmd: 'compareMaterials', text: t('collab:sequenceToolCommands.compare') },
     { cmd: 'openVerification', text: t('collab:sequenceToolCommands.sequencing') },
@@ -56,7 +60,12 @@ export const sequenceToolMenu = (): SequenceMenuGroup[] => {
     shortcut: sequenceShortcuts.find(key => key.id === item.cmd)?.label ?? (item.cmd === 'selectAll' ? 'Ctrl/Cmd+A' : undefined) })) }));
 };
 
-const writeCommands = new Set(['newFeature', 'newPrimer', 'openVerification', 'annotationList', 'reverseComplementSelection']);
+function splitCandidate({ panelsShown, onPanelsChange }: SequenceToolContext) {
+  return onPanelsChange && panelsShown?.length === 1 && canSplitSequencePane(panelsShown[0])
+    ? activeSequencePanel(panelsShown) : undefined;
+}
+
+const writeCommands = new Set(['newFeature', 'newPrimer', 'openVerification', 'annotationList', 'editSequenceEnds', 'reverseComplementSelection']);
 export function sequenceToolsUnavailable(context: SequenceToolContext, source: EditorSource | null, write = false): string | false {
   if (context.disabled) return t('collab:sequenceToolCommands.busy');
   if (context.sequenceDataId == null || source?.sequenceId !== context.sequenceDataId) return t('collab:sequenceToolCommands.synchronizing');
@@ -94,9 +103,12 @@ export function createSequenceToolCommands({ view, getContext, getSource, openRa
 }): Record<string, SequenceMenuCommand> {
   const unavailable = (id: string): string | false => {
     const context = getContext(), source = getSource();
-    const reason = sequenceToolsUnavailable(context, source, writeCommands.has(id));
+    const write = writeCommands.has(id);
+    if (write && context.readOnly && view.getHasDraft()) return t('ui:navigationScope.draftReadOnly');
+    const reason = sequenceToolsUnavailable(context, source, write);
     if (reason || !source) return reason;
     const selection = view.getDocumentViewState()?.read('selection') ?? null;
+    if (id === 'splitView') return splitCandidate(context) ? false : t('collab:shortcuts.unavailable');
     if (id === 'selectInverse') return inverseSelectionUnavailable(selection, source);
     if ((id === 'reverseComplementSelection' || id === 'newPrimer') && source.molecule.isProtein) return t('collab:sequenceToolCommands.dnaRequired');
     if(id==='reverseComplementSelection'&&selection?.sequenceId===source.sequenceId&&selection.fragment)return t('ove:fragmentSelectionRequiresRange');
@@ -104,6 +116,7 @@ export function createSequenceToolCommands({ view, getContext, getSource, openRa
       const selected = selectedSequenceSpan(selection, source);
       return selected.error || (!selected.span ? t('collab:sequenceToolCommands.selectContinuousRange') : !view.getRecordEditorEdit() ? t('collab:sequenceToolCommands.readOnly') : false);
     }
+    if (id === 'openVerification' && view.getHasDraft()) return t('collab:workbenchShell.resolveDraftBeforeSequencingOpen');
     if (id === 'openVerification' && !context.onOpenVerification) return t('collab:sequenceToolCommands.sequencingDisconnected');
     const panel = sequenceShortcuts.find(shortcut => shortcut.id === id && 'panel' in shortcut)?.panel;
     if (panel && (!context.onPanelsChange || !context.panelsShown?.some(group => group.some(item => item.id === panel)))) return t('collab:shortcuts.unavailable');
@@ -121,6 +134,11 @@ export function createSequenceToolCommands({ view, getContext, getSource, openRa
     if (id === 'newFeature') return context.onNewFeature?.();
     if (id === 'newPrimer') return context.onNewPrimer?.();
     if (id === 'print') return context.onPrint?.();
+    if (id === 'splitView') {
+      const panel = splitCandidate(context);
+      if (panel && context.panelsShown) return context.onPanelsChange?.(splitSequencePanel(context.panelsShown, panel.id));
+      return;
+    }
     if (id === 'openVerification') return context.onOpenVerification?.({ editorName: context.editorName, sequenceId: source.sequenceId });
     if (id === 'selectAll' || id === 'selectInverse') {
       if(id==='selectInverse'&&selection?.fragment){
@@ -145,8 +163,11 @@ export function createSequenceToolCommands({ view, getContext, getSource, openRa
     }
     const shortcut = sequenceShortcuts.find(item => item.id === id && 'panel' in item);
     if (shortcut?.panel && context.panelsShown) {
-      const layout = context.panelsShown.flat().find(item => item.id === 'map')?.mapLayout ?? 'linear';
-      return context.onPanelsChange?.(activateSequencePanel(shortcut.toggleMapLayout ? mapLayoutPanels(context.panelsShown, layout === 'linear' ? 'circular' : 'linear') : context.panelsShown, shortcut.panel));
+      if (shortcut.toggleMapLayout) {
+        const layout = context.panelsShown.flat().find(item => item.id === 'map')?.mapLayout ?? 'linear';
+        owner.write('mapLayout', layout === 'linear' ? 'circular' : 'linear', 'user');
+      }
+      return context.onPanelsChange?.(activateSequencePanel(context.panelsShown, shortcut.panel));
     }
     return context.onOpenTool?.(id);
   };

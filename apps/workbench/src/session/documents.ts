@@ -27,6 +27,7 @@ import type { ConfiguredDisplaySettings } from '@molbench/core/editor/viewTypes'
 import { defaultAnnotationView } from '../preferences/annotationVisibility.ts';
 import { file2base64 } from '@molbench/utils/browserFileReaders';
 import { bindFileHandle } from '../files/fileBindings.ts';
+import { documentQualifiers, projectMaterials, tabLabel } from '../workspace/tabPaths.ts';
 import { locateLibraryFile } from '../library/browserRoots.ts';
 import type { WorkspaceData, RuntimeSelection, RuntimeOptions, DocumentData, WorkbenchDocumentRuntime } from './createRuntime.ts';
 import type { installProjection } from './projection.ts';
@@ -53,7 +54,7 @@ function isFindState(value: unknown): value is FindState {
     && typeof value.highlightAll === 'boolean' && typeof value.matchNumber === 'number' && typeof value.searchText === 'string'
     && (value.dnaOrAA === 'DNA' || value.dnaOrAA === 'AA') && (value.ambiguousOrLiteral === 'LITERAL' || value.ambiguousOrLiteral === 'AMBIGUOUS') && typeof value.mismatchesAllowed === 'number';
 }
-type SearchHit = (ReturnType<typeof searchRecords>['hits'][number] | LibraryLocatedHit) & { documentKey?: string };
+type SearchHit = ReturnType<typeof searchRecords>['hits'][number] | LibraryLocatedHit;
 type DocumentContext = Pick<DocumentData, 'kind' | 'key' | 'binding' | 'pendingSelection' | 'selectionVersion'> & {
   currentSequenceId: (viewKey?: string | null) => number | null;
   selectedData: ReturnType<typeof installProjection>['selectedData'];
@@ -61,7 +62,7 @@ type DocumentContext = Pick<DocumentData, 'kind' | 'key' | 'binding' | 'pendingS
   recordEditorEdit: NonNullable<ReturnType<WorkbenchView['getRecordEditorEdit']>>;
   selectRange: (selection: RuntimeSelection | null, intent?: ViewIntent) => unknown;
 };
-type WorkspaceDocumentInput = WorkspaceData & { run: import('./workspaceCommands.ts').WorkspaceRun; bindEditor: (target: WorkbenchDocumentRuntime) => void; resetTransientTools: () => void };
+type WorkspaceDocumentInput = WorkspaceData & { run: import('./workspaceCommands.ts').WorkspaceRun; refreshDocuments: () => void; bindEditor: (target: WorkbenchDocumentRuntime) => void; resetTransientTools: () => void };
 type WorkspaceOptions = Pick<RuntimeOptions, 'runtime' | 'store' | 'setDocuments' | 'setActiveDocument' | 'setState' | 'setFileStatus' | 'setCandidateId' | 'setReplayResult' | 'setAnalysis' | 'setReplacements' | 'setView'> & { getWorkspace: () => WorkspaceDocumentInput };
 
 export function installDocumentWorkspace({ getWorkspace, runtime, store, setDocuments, setActiveDocument, setState, setFileStatus,
@@ -97,6 +98,7 @@ export function installDocumentWorkspace({ getWorkspace, runtime, store, setDocu
       flushSync(() => {
         store.dispatch(viewActions.publishSequencing(null));
         markReady();
+        previous?.endInputPromotion();
         getWorkspace().activeDocument = key; runtime.current = null;
         setDocuments(getWorkspace().documents); setState(null); setActiveDocument(null); setFileStatus({ state: 'unsaved', notice: 'empty' });
         setCandidateId(null); setReplayResult(null); setAnalysis(null); setReplacements({});
@@ -114,6 +116,7 @@ export function installDocumentWorkspace({ getWorkspace, runtime, store, setDocu
     // Publish one complete viewport. No render may pair a new owner with the old tab.
     flushSync(() => {
       markReady();
+      if (changed) previous?.endInputPromotion();
       getWorkspace().activeDocument = key; runtime.current = target;
       if (target.kind === 'project') getWorkspace().activeProjectKey = target.key;
       setState(target.c.getState()); setDocuments(getWorkspace().documents); setActiveDocument(key); setFileStatus(target.fileStatus);
@@ -210,7 +213,8 @@ export function installDocumentWorkspace({ getWorkspace, runtime, store, setDocu
     const result = await getWorkspace().run<Command<'open'>>({ operation: 'open', file: { name: file.name, contentBase64: await file2base64(file) }, ...(binding ? { binding } : {}) });
     const r = actionDocumentSession(result.documentKey);
     if (!r) throw businessError('DOCUMENT_NOT_OPEN');
-    r.handle = handle; r.origin = { directory, sourceHandle: handle, path: path || file.name, suggestedName: file.name };
+    r.handle = handle; r.origin = { directory, sourceHandle: handle, sourceBindingId: binding?.bindingId, path: path || file.name, suggestedName: file.name };
+    getWorkspace().refreshDocuments();
     return r;
   }
   function actionAssertCanPickOpen(): void {
@@ -252,10 +256,17 @@ export function installDocumentWorkspace({ getWorkspace, runtime, store, setDocu
     const r = actionDocumentSession(key);
     if (!r) return;
     const owner = key === r.key;
+    const closeName = () => {
+      const roots = new Map(r.workspace.library.state.roots.map(root => [root.rootId, root.label]));
+      const tabs = getWorkspace().documents.map(tab => ({ key: tab.key, ...tabLabel(tab, actionDocumentSession(tab.key), roots) }));
+      return documentQualifiers(tabs).get(key)?.fullName ?? tabs.find(tab => tab.key === key)?.name ?? r.fileStatus.fileName;
+    };
     const draft = r.c.getState().draft;
     if (!discard && owner && draft && r.c.getState().history.requiresDraftResolution) {
+      const target = r.kind === 'project' ? projectMaterials(r.c.getState().project).find(row => row.id === draft.targetId) : undefined;
+      const material = target ? (target.choicePrefix ?? '') + target.name : r.selectedData(draft.targetId).name || '#' + draft.targetId;
       const choice = await getWorkspace().requestDecision({ title: t('collab:documentMenu.draftCloseTitle'),
-        message: t('collab:documentMenu.draftDetails', { material: r.selectedData(draft.targetId).name || '#' + draft.targetId, steps: draft.events.length, actor: draft.actor === 'human' ? t('collab:documentMenu.humanActor') : draft.actor === 'agent' ? t('collab:documentMenu.agentActor') : draft.actor }),
+        message: t('collab:documentMenu.draftDetails', { name: closeName(), material, steps: draft.events.length, actor: draft.actor === 'human' ? t('collab:documentMenu.humanActor') : draft.actor === 'agent' ? t('collab:documentMenu.agentActor') : draft.actor }),
         options: [{ value: 'activate', label: t('collab:documentMenu.switchDocument'), primary: true },
           { value: 'discardDraft', label: t('collab:documentMenu.discardDraftClose'), destructive: true },
           { value: 'cancel', label: t('ui:cancel') }] });
@@ -268,13 +279,19 @@ export function installDocumentWorkspace({ getWorkspace, runtime, store, setDocu
       await getWorkspace().run<Command<'cancelDraft'>>({ operation: 'cancelDraft', documentKey: r.key });
     }
     if (owner && !discard && r.c.getState().taskDraft) {
-      const choice = await getWorkspace().requestDecision({ title: t('ui:taskDraft.closeTitle'), message: t('ui:taskDraft.closeWarning'),
+      const choice = await getWorkspace().requestDecision({ title: t('ui:taskDraft.closeTitle'), message: t('ui:taskDraft.closeWarning', { name: closeName() }),
         options: [{ value: 'discard', label: t('ui:taskDraft.discard'), destructive: true }, { value: 'cancel', label: t('ui:cancel'), primary: true }] });
       if (choice !== 'discard') return 'cancelled';
       await r.discardTaskDraft();
     }
     if (owner && !discard && r.unsavedInput().any) {
-      const choice = await getWorkspace().requestDecision({ title: t('collab:documentSessions.closeTitle', { name: r.fileStatus.fileName }),
+      const importedWithoutBinding = !r.binding && r.origin.recordIndex != null;
+      const name = closeName();
+      const choice = await getWorkspace().requestDecision({
+        title: importedWithoutBinding
+          ? t('collab:documentSessions.closeImportedTitle', { name })
+          : t('collab:documentSessions.closeTitle', { name }),
+        message: importedWithoutBinding ? t('collab:documentSessions.closeImportedWarning') : undefined,
         options: ['save', 'discard', 'cancel'].map(value => ({ value, label: t('collab:documentSessions.' + value), primary: value === 'save', destructive: value === 'discard' })) });
       if (choice !== 'save' && choice !== 'discard') return 'cancelled';
       if (choice === 'save' && !await r.save()) return 'cancelled';
@@ -283,33 +300,39 @@ export function installDocumentWorkspace({ getWorkspace, runtime, store, setDocu
     await getWorkspace().run<Command<'closeDocument'>>({ operation: 'closeDocument', documentKey: r.key, viewKey: key, discard });
   }
   async function actionLocateSearchHit(hit: SearchHit): Promise<void> {
+    const changedHit = () => Object.assign(new Error(t('collab:workbenchDocuments.changedHit')), { code: 'WORKBENCH_DOCUMENTS_CHANGED_HIT' });
     if (hit.kind === 'library') {
-      if (!await actionOpenFile(await hit.handle.getFile(), hit.handle)) return;
-      const document = runtime.current;
-      if (!document) throw businessError('DOCUMENT_NOT_OPEN');
-      if (document.kind === 'project' && hit.recordIndex !== null) {
+      const document = await actionOpenFile(await hit.handle.getFile(), hit.handle);
+      if (!document) return;
+      let sequenceId: number | undefined;
+      if (hit.recordIndex !== null) {
         const sequence = document.c.getState().project.strategy.sequences[hit.recordIndex];
-        if (!sequence) throw businessError('DNA_NOT_FOUND', { v0: hit.recordIndex });
-        await document.openSequenceDocument(sequence.id);
+        if (!sequence) throw changedHit();
+        sequenceId = sequence.id;
+        if (document.kind === 'project') await document.openSequenceDocument(sequenceId);
+        // An old index may still refer to a retained precursor until the next directory scan.
+        else if (sequenceId !== document.nativeDocument.rootMoleculeId) throw changedHit();
       }
-      const current = runtime.current?.toolRecords().currentRecord;
-      if (hit.location && current) await runtime.current?.locateToolRange({ source: { key: current.key, sequenceId: current.sequenceId }, location: hit.location });
+      const current = document.toolRecords().currentRecord;
+      if (!hit.location) return;
+      if (runtime.current !== document || !current || (sequenceId !== undefined && current.sequenceId !== sequenceId)) throw changedHit();
+      await document.locateToolRange({ source: current, location: hit.location });
       return;
     }
-    if (hit.documentKey) await actionActivate(hit.documentKey);
-    else if (hit.key?.startsWith('dna:')) await actionActivate(hit.key);
-    else if (hit.sequenceId != null) {
-      const document = runtime.current;
-      if (!document) throw businessError('DOCUMENT_NOT_OPEN');
+    // Sequence IDs are local to a document, including imported molecules with the same root ID.
+    const document = hit.documentKey && getWorkspace().sessions.get(hit.documentKey);
+    if (!document) throw Object.assign(new Error(t('collab:workbenchDocuments.closedDocument')), { code: 'WORKBENCH_DOCUMENTS_CLOSED_DOCUMENT' });
+    if (document.kind === 'project') {
       if (typeof hit.sequenceId !== 'number') throw businessError('DNA_NOT_FOUND', { v0: hit.sequenceId });
       await document.openSequenceDocument(hit.sequenceId);
-    } else if (hit.key) await actionActivate(hit.key);
-    if (hit.kind !== 'motif' || !hit.location) return;
-    const r = runtime.current;
-    if (!r) throw businessError('DOCUMENT_NOT_OPEN');
-    const current = r.toolRecords().currentRecord;
-    if (!current || (hit.matchedSequence && extractLocation(current.data, hit.location) !== hit.matchedSequence)) throw Object.assign(new Error(t('collab:workbenchDocuments.changedHit')), { code: 'WORKBENCH_DOCUMENTS_CHANGED_HIT' });
-    return r.locateToolRange({ source: { key: current.key, sequenceId: current.sequenceId }, location: hit.location });
+    } else {
+      await actionActivate(document.key);
+    }
+    const current = document.toolRecords().currentRecord;
+    if (runtime.current !== document || !current || current.key !== hit.key || current.sequenceId !== hit.sequenceId) throw changedHit();
+    if (hit.kind !== 'motif') return;
+    if (extractLocation(current.data, hit.location) !== hit.matchedSequence) throw changedHit();
+    await document.locateToolRange({ source: current, location: hit.location });
   }
   return { documentSession: actionDocumentSession, assertCanLeave: actionAssertCanLeave, projectFor: actionProjectFor, activeProjectSession: actionActiveProjectSession, applyActiveDocument: actionApplyActiveDocument, activate: actionActivate, findOpenNativeFile: actionFindOpenNativeFile, addMolecule: actionAddMolecule, openMaterials: actionOpenMaterials, openHandle: actionOpenHandle, openFile: actionOpenFile, assertCanPickOpen: actionAssertCanPickOpen, pickOpen: actionPickOpen, addProject: actionAddProject, newProject: actionNewProject, openProjectDocument: actionOpenProjectDocument, duplicateProject: actionDuplicateProject, previewOpenProject: actionPreviewOpenProject, previewOpenFile: actionPreviewOpenFile, previewNewProject: actionPreviewNewProject, pendingOpenCandidate: actionPendingOpenCandidate, commitPendingOpen: actionCommitPendingOpen, discardPendingOpen: actionDiscardPendingOpen, closeDocument: actionCloseDocument, locateSearchHit: actionLocateSearchHit };
 }
@@ -585,7 +608,7 @@ export function installDocuments({ getRuntime, c, w, runtime, store }: Pick<Runt
       views.bind('mainEditor', sceneKey(key));
       commit();
       captureSelection(c.getState().selection);
-      w.setProjectSection(state.draft ? 'sequence' : section, { intent: 'projection' });
+      w.setProjectSection(section, { intent: 'projection' });
       if (target) owner.navigate(sceneKey(key), target, { edge: 'start' });
     };
   };

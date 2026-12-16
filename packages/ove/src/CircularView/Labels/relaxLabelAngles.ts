@@ -38,7 +38,8 @@ function relaxLabelAngles(
   _labelPoints: readonly SourceLabel[],
   spacing: number,
   maxradius: number,
-  positionLabel: (label: LabelGroup) => PositionedLabelGroup
+  positionLabel: (label: LabelGroup) => PositionedLabelGroup,
+  overviewLastRow?: number
 ) {
   const maxLabelsPerQuadrant = Math.floor(maxradius / spacing) + 4;
   // Packing mutates only layout/grouping state, never the immutable annotation metadata.
@@ -46,7 +47,13 @@ function relaxLabelAngles(
     const copy: LabelMember = { ...label, labelIds: { [String(label.id)]: true } };
     return Object.assign(copy, { labelAndSublabels: [copy] });
   });
-  if (labels.length > maxLabelsPerQuadrant * 4) {
+  if (overviewLastRow !== undefined) {
+    // Near-coincident feature leaders are indistinguishable in a small overview.
+    // Keep recorded cuts and primers out of feature buckets.
+    const features = labels.filter(label => label.annotationType === "feature");
+    labels = [...combineLabels(features, Math.ceil(2 * Math.PI * maxradius / (spacing / 4))),
+      ...labels.filter(label => label.annotationType !== "feature")];
+  } else if (labels.length > maxLabelsPerQuadrant * 4) {
     //group overlapping labels together
     labels = combineLabels(labels, maxLabelsPerQuadrant * 4);
   }
@@ -89,9 +96,9 @@ function relaxLabelAngles(
     let lastlabel: PositionedLabelGroup;
     return labels
       .map(function (label, idx) {
-        if (Math.abs(lastLabelYPosition) > maxradius + 80) {
-          lastlabel.labelAndSublabels.push(label);
-          lastlabel.labelIds[String(label.id)] = true;
+        if (idx > 0 && Math.abs(lastLabelYPosition) > (overviewLastRow ?? maxradius + 80)) {
+          lastlabel.labelAndSublabels.push(...label.labelAndSublabels);
+          Object.assign(lastlabel.labelIds, label.labelIds);
           return false;
         }
         lastlabel = label;

@@ -91,6 +91,8 @@ const DISPLAY_KEYS: Record<string, string> = {
   WORKBENCH_COMMANDS_MISSING_CANDIDATE_PRIMER: 'collab:workbenchCommands.missingCandidatePrimer',
   WORKBENCH_COMMANDS_INVALID_PRIMER: 'collab:workbenchCommands.invalidPrimer',
   WORKBENCH_COMMANDS_RESOLVE_DRAFT_BEFORE_SEQUENCING: 'collab:workbenchCommands.resolveDraftBeforeSequencing',
+  SEQUENCING_UPLOAD_PENDING_REVIEW: 'ui:sequencing_upload_pending_review',
+  DESCRIPTION_PENDING_REVIEW: 'ui:project_description_review_pending',
   WORKBENCH_COMMANDS_ALIGNMENT_STALE: 'collab:workbenchCommands.alignmentStale', STALE_VERIFICATION: 'collab:workbenchCommands.alignmentStale',
   WORKBENCH_COMMANDS_INVALID_PRIMERS: 'collab:workbenchCommands.invalidPrimers',
   WORKBENCH_COMMANDS_TEMPLATE_CHANGED: 'collab:workbenchCommands.templateChanged',
@@ -111,6 +113,10 @@ export function errorDisplayMessage(value: unknown): string {
   const params: Record<string, unknown> = { ...record(error.params), code };
   const details = record(error.details);
   if (code === 'OVERLAP_PCR_UNSUPPORTED') return algorithmErrorDetail({ ...error, ...params }) || '';
+  if (params.nativeFileName && code === 'ARCHIVE_KIND_MISMATCH' && typeof details.expectedKind === 'string') {
+    const extension = details.actualKind === 'project' ? '.mbproj' : details.actualKind === 'molecule' ? '.mbmol' : null;
+    if (extension) return i18n.t('collab:sessionViewport.nativeFileWrongExtension', { name: params.nativeFileName, extension, code });
+  }
   if (params.nativeFileName) return i18n.t('collab:sessionViewport.nativeFileInvalid', { name: params.nativeFileName, code: code });
   if (code === 'INVALID_MANUAL_PRIMER') return errorDisplayMessage(params.reason);
   if (code === 'HUMAN_EDIT_PENDING' && params.browserDisconnected) return i18n.t('collab:sessionViewport.humanPageDisconnected', { ...params, retryAfterSeconds: Math.ceil(Number(params.retryAfterMs) / 1000) });
@@ -128,7 +134,6 @@ export function errorDisplayMessage(value: unknown): string {
   if (params.detail !== undefined) params.detail = algorithmErrorDetail(params.detail);
   if (code === 'UNSUPPORTED_GENBANK_QUALIFIER' && !params.name) params.name = i18n.t('ui:inputErrors.annotation');
   if (code === 'FILE_READ_FAILED' && !params.reason) return i18n.t('ui:inputErrors.readTextFailed');
-  if (code === 'SEQUENCE_PARSE_FAILED' && !params.message) params.message = i18n.t('ui:inputErrors.parseFailed');
   if (code === 'REFERENCE_FILE_INACCESSIBLE' && typeof params.reason === 'string') {
     params.reason = i18n.t('collab:projectReferences.reasons.' + params.reason, { defaultValue: params.reason });
   }

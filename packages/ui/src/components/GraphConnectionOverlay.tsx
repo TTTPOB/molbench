@@ -1,6 +1,7 @@
 import React from 'react';
 import { useTranslation } from '@molbench/i18n';
 import { dockGraphConnections } from './graphConnectionDock';
+import { NetworkNodeReferenceTitle } from './NetworkNode';
 import './GraphConnectionOverlay.css';
 
 type DockArgs = Parameters<typeof dockGraphConnections>;
@@ -8,6 +9,7 @@ type Graph = DockArgs[0];
 type GraphNode = Graph['nodes'][number];
 type ViewportRef = React.RefObject<HTMLDivElement>;
 interface OverlayProps {
+  onLocate: (id: number) => void;
   graph: Graph; activeId: DockArgs[1]; relatedIds?: DockArgs[4]; zoom: number; viewportRef: ViewportRef;
   edgeColors: ReadonlyMap<string, { color: string }>;
 }
@@ -68,7 +70,10 @@ export function useGraphHover(viewportRef: ViewportRef, nodes: Graph['nodes'], z
       if (!event.relatedTarget) point.current = null;
       syncPointer(event.relatedTarget);
     };
+    let tabbing = false;
     const focus = (event: FocusEvent) => {
+      const reveal = tabbing && event.type === 'focusin';
+      if (event.type === 'focusin') tabbing = false;
       // During focusout activeElement is temporarily body; relatedTarget names the
       // destination and keeps a focused dock mounted until its click is delivered.
       const target = event.type === 'focusout' ? event.relatedTarget : event.target;
@@ -76,6 +81,10 @@ export function useGraphHover(viewportRef: ViewportRef, nodes: Graph['nodes'], z
       if (slot && viewport.contains(slot)) {
         if (keyboard.current) {
           setInputSource('focus');
+          // Tab can leave a partially visible card clipped. Reveal it once, never on scroll.
+          if (reveal && target instanceof Element && target.matches('.cloning-node')) {
+            slot.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+          }
           setFocusId(Number(slot.dataset.graphNodeId));
         } else {
           // A pressed card keeps only the pointer's own hover.
@@ -94,7 +103,11 @@ export function useGraphHover(viewportRef: ViewportRef, nodes: Graph['nodes'], z
         }
       } else setFocusId(null);
     };
-    const key = (event: KeyboardEvent) => { if (!event.metaKey && !event.altKey && !event.ctrlKey) keyboard.current = true; };
+    const key = (event: KeyboardEvent) => {
+      if (event.metaKey || event.altKey || event.ctrlKey) return;
+      keyboard.current = true;
+      tabbing = event.key === 'Tab';
+    };
     const press = (event: PointerEvent) => {
       keyboard.current = false;
       setInputSource('pointer');
@@ -142,21 +155,17 @@ export function useGraphHover(viewportRef: ViewportRef, nodes: Graph['nodes'], z
   return activeId;
 }
 
-// Copy the actual NetworkNode presentation, including its already-rendered map.
-// No second NetworkNode/MiniSequenceMap is mounted and no biological model is built.
-function NodeSnapshot({ node, zoom, viewportRef }: { node: GraphNode; zoom: number; viewportRef: ViewportRef }) {
+// Only the already rendered drawing is reused. Navigation owns its own text and focus.
+function MapSnapshot({ original }: { original: HTMLElement }) {
   const ref = React.useRef<HTMLDivElement>(null);
   const prefix = React.useId().replace(/[^a-zA-Z0-9_-]/g, '');
   React.useLayoutEffect(() => {
-    const original = viewportRef.current?.querySelector<HTMLElement>('[data-graph-node-id="' + node.id + '"] .cloning-node');
     const container = ref.current;
-    if (!original || !container) return undefined;
+    if (!container) return undefined;
     const update = () => {
       const clone = original.cloneNode(true);
       if (!(clone instanceof HTMLElement)) return;
-      clone.removeAttribute('role'); clone.removeAttribute('tabindex'); clone.setAttribute('aria-hidden', 'true');
-      clone.removeAttribute('data-source-id');
-      for (const control of clone.querySelectorAll('button, a, [tabindex]')) control.setAttribute('tabindex', '-1');
+      clone.inert = true;
       // SVG definitions must stay local to the copied map, not duplicate document ids.
       const ids = new Map([...clone.querySelectorAll('[id]')].map(element => [element.id, prefix + '-' + element.id]));
       for (const element of [clone, ...clone.querySelectorAll('*')]) for (const attribute of [...element.attributes]) {
@@ -167,15 +176,24 @@ function NodeSnapshot({ node, zoom, viewportRef }: { node: GraphNode; zoom: numb
         if ((attribute.name === 'href' || attribute.name === 'xlink:href') && ids.has(value.slice(1))) value = '#' + ids.get(value.slice(1));
         if (value !== attribute.value) element.setAttribute(attribute.name, value);
       }
-      Object.assign(clone.style, { width: node.width + 'px', height: node.height + 'px', transform: 'scale(' + zoom + ')', transformOrigin: 'top left' });
       container.replaceChildren(clone);
     };
     update();
     const observer = new MutationObserver(update);
     observer.observe(original, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['style'] });
     return () => observer.disconnect();
-  }, [node, zoom, viewportRef, prefix]);
-  return <div className="cloning-graph-node-snapshot" ref={ref} />;
+  }, [original, prefix]);
+  return <div className="cloning-graph-map-snapshot" ref={ref} aria-hidden="true" />;
+}
+
+function dockContent(original: HTMLElement) {
+  const map = original.querySelector<HTMLElement>('.cloning-node-schematic:not(:empty)');
+  const status = original.querySelector<HTMLElement>('.cloning-node-status');
+  const meta = original.querySelector<HTMLElement>('.cloning-node-meta');
+  const canvas = map?.querySelector<HTMLElement>('.cs-map-canvas');
+  const referenceTitle = original.querySelector<HTMLElement>('.cloning-node-reference-title');
+  const title = referenceTitle ?? original.querySelector<HTMLElement>('.cloning-node-name');
+  return { map, canvas, status, meta, referenceTitle, title };
 }
 
 function connector({ x, y, width, height, entry }: ReturnType<typeof dockGraphConnections>[number]) {
@@ -186,7 +204,7 @@ function connector({ x, y, width, height, entry }: ReturnType<typeof dockGraphCo
   return 'M ' + entry.x + ' ' + entry.y + ' L ' + endX + ' ' + entry.y + ' L ' + endX + ' ' + endY;
 }
 
-function GraphConnectionOverlay({ graph, activeId, relatedIds, edgeColors, zoom, viewportRef }: OverlayProps) {
+function GraphConnectionOverlay({ onLocate, graph, activeId, relatedIds, edgeColors, zoom, viewportRef }: OverlayProps) {
   const { t } = useTranslation('ui');
   const [view, setView] = React.useState<DockArgs[3] | null>(null);
   const maskId = 'dock-mask-' + React.useId().replace(/[^a-zA-Z0-9_-]/g, '');
@@ -196,40 +214,82 @@ function GraphConnectionOverlay({ graph, activeId, relatedIds, edgeColors, zoom,
     const update = () => setView({ left: viewport.scrollLeft, top: viewport.scrollTop, width: viewport.clientWidth, height: viewport.clientHeight });
     update();
     viewport.addEventListener('scroll', update, { passive: true });
+    // Maps mount lazily. Only direct neighbours can change the size of a dock.
+    const content = new MutationObserver(update);
+    for (const { from, to } of graph.edges) {
+      if (from !== activeId && to !== activeId) continue;
+      const card = viewport.querySelector('[data-graph-node-id="' + (from === activeId ? to : from) + '"] .cloning-node');
+      if (card) content.observe(card, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['title'] });
+    }
     const observer = new ResizeObserver(update); observer.observe(viewport);
-    return () => { observer.disconnect(); viewport.removeEventListener('scroll', update); };
+    return () => { content.disconnect(); observer.disconnect(); viewport.removeEventListener('scroll', update); };
   }, [viewportRef, activeId, zoom, graph]);
   if (activeId == null || !view?.width || !view.height) return null;
-  const items = dockGraphConnections(graph, activeId, zoom, view, relatedIds);
-  const active = graph.nodes.find(node => node.id === activeId);
+  const cardFor = (id: number) => viewportRef.current?.querySelector<HTMLElement>('[data-graph-node-id="' + id + '"] .cloning-node');
+  const items = dockGraphConnections(graph, activeId, zoom, view, relatedIds, node => {
+    const card = cardFor(node.id);
+    if (!card) return node.height;
+    const { canvas, status, meta, title } = dockContent(card);
+    // Size the dock to the native drawing, not the original card's reserved map band.
+    // 36px is the dock's 14px vertical padding/border and 22px navigation row.
+    return 36 + (meta?.offsetHeight ?? 0) + (title?.offsetHeight ?? 18)
+      + (status?.offsetHeight ?? 0) + (canvas?.offsetHeight ?? 0);
+  });
+  if (!items.length) return null;
   const reveal = (node: GraphNode) => {
     const viewport = viewportRef.current;
     if (!viewport) return;
-    viewport.scrollTo({ left: (node.x + node.width / 2) * zoom - viewport.clientWidth / 2,
-      top: (node.y + node.height / 2) * zoom - viewport.clientHeight / 2, behavior: 'instant' });
+    onLocate(node.id);
     viewport.querySelector<HTMLElement>('[data-graph-node-id="' + node.id + '"] .cloning-node')?.focus({ preventScroll: true });
   };
   return <nav className="cloning-graph-connections" aria-label={t('ui:processGraph.offscreenConnections')}>
     <svg className="cloning-graph-dock-connectors" width={view.width} height={view.height} aria-hidden="true">
-      <defs><mask id={maskId}><rect width={view.width} height={view.height} fill="white" />{active && <rect x={active.x * zoom - view.left - 1} y={active.y * zoom - view.top - 1} width={active.width * zoom + 2} height={active.height * zoom + 2} fill="black" />}</mask></defs>
+      <defs>
+        <mask id={maskId} maskUnits="userSpaceOnUse" x={0} y={0} width={view.width} height={view.height}>
+          <rect width={view.width} height={view.height} fill="white" />
+          {/* Only the leads pass behind real cards. Copies keep their own placement rules. */}
+          {graph.nodes.map(node => {
+            const x = node.x * zoom - view.left, y = node.y * zoom - view.top;
+            const width = node.width * zoom, height = node.height * zoom;
+            if (x >= view.width || y >= view.height || x + width <= 0 || y + height <= 0) return null;
+            return <rect key={node.id} x={x - 1} y={y - 1} width={width + 2} height={height + 2} fill="black" />;
+          })}
+        </mask>
+      </defs>
       <g mask={'url(#' + maskId + ')'}>{items.map(item => <path key={item.node.id} d={connector(item)} stroke={edgeColors.get(item.edge.from + '-' + item.edge.to)?.color || '#1769AA'} />)}</g>
     </svg>
     {items.map(item => {
       const { node, side, x, y, width, height } = item;
-      const original = viewportRef.current?.querySelector<HTMLElement>('[data-graph-node-id="' + node.id + '"] .cloning-node');
+      const original = cardFor(node.id);
       if (!original) return null;
+      const { map, status, meta, referenceTitle } = dockContent(original);
+      const descriptionId = referenceTitle ? `${maskId}-reference-${node.id}` : undefined;
       const name = original.title;
+      const action = t('ui:processGraph.locateConnection', { id: node.id });
+      const label = `${action} · ${name}`;
       const color = edgeColors.get(item.edge.from + '-' + item.edge.to)?.color || '#1769AA';
-      const style: React.CSSProperties & { '--connection-color': string; '--connection-zoom': number } = { left: x, top: y, width, height, '--connection-color': color, '--connection-zoom': zoom };
-      return <div key={node.id} role="button" tabIndex={0} className="cloning-graph-docked-node"
+      const style: React.CSSProperties & { '--connection-color': string } = { left: x, top: y, width, height, '--connection-color': color };
+      return <button key={node.id} type="button" className="cloning-graph-docked-node"
         data-testid={'graph-docked-node-' + node.id} data-side={side} data-entry-x={item.entry.x} data-entry-y={item.entry.y}
-        aria-label={t('ui:processGraph.revealConnectedNode', { name })} title={name}
-        style={style}
-        onClick={() => reveal(node)} onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); reveal(node); } }}
+        aria-label={label} aria-describedby={descriptionId} title={[label, meta?.title, status?.textContent].filter(Boolean).join('\n')}
+        style={style} onClick={() => reveal(node)}
       >
-        <NodeSnapshot node={node} zoom={zoom} viewportRef={viewportRef} />
-        <span className="cloning-graph-connection-direction" aria-hidden="true">{{ top: '↑', bottom: '↓', left: '←', right: '→' }[side]}</span>
-      </div>;
+        <span className="cloning-graph-dock-content" style={{ width: node.width, height: height / zoom, transform: `scale(${zoom})` }}>
+          {referenceTitle ? <NetworkNodeReferenceTitle name={name} sourceId={node.id} descriptionId={descriptionId} />
+            : <span className="cloning-node-name">{name}</span>}
+          {meta && <span className="cloning-node-meta" data-enzymes={meta.dataset.enzymes}>
+            {meta.childElementCount ? Array.from(meta.children, child =>
+              <span key={child.className} className={child.className}>{child.textContent}</span>) : meta.textContent}
+          </span>}
+          {status?.childElementCount ? <span className="cloning-node-status">{Array.from(status.children, child =>
+            <span key={child.textContent} data-tone={child.getAttribute('data-tone')}>{child.textContent}</span>)}</span> : null}
+          {map && <MapSnapshot original={map} />}
+          <span className="cloning-graph-dock-action">
+            <span className="cloning-graph-connection-direction" aria-hidden="true">{{ top: '↑', bottom: '↓', left: '←', right: '→' }[side]}</span>
+            {action}
+          </span>
+        </span>
+      </button>;
     })}
   </nav>;
 }

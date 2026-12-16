@@ -11,9 +11,15 @@ export default function ProjectNameSetting({ busy }: { busy: boolean }) {
   React.useEffect(() => setName(projectName), [projectName]);
   const confirm = () => {
     const next = name.trim();
-    if (next && next !== projectName) onRenameProject(next);
+    if (!next || next === projectName || hasDraft || busy) {
+      setName(projectName);
+      return;
+    }
+    void onRenameProject(next).then(result => {
+      if (result === undefined) setName(getProjectName());
+    });
   };
-  return <TextField size="small" label={t('scheme.projectName')} value={name}
+  return <TextField size="small" label={t('scheme.projectName')} value={hasDraft ? projectName : name}
     helperText={t('scheme.projectNameHint')} disabled={busy || hasDraft}
     onChange={event => setName(event.target.value)} onBlur={confirm}
     onKeyDown={event => { if (event.key === 'Enter' && event.target instanceof HTMLElement) event.target.blur(); }}

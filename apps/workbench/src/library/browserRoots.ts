@@ -182,12 +182,12 @@ export class BrowserRootsClient {
     if (handle && allowed === 'granted') return handle;
   }
   private checking = new Map<string, Promise<string | undefined>>();
-  private async verify(root: LibraryRoot, handle: FileSystemDirectoryHandle, focus = false, scan = true, expectedRootId?: string) {
+  private async verify(root: LibraryRoot, handle: FileSystemDirectoryHandle, focus = false, scan = true) {
     const { rootId } = root;
     let pending = this.checking.get(rootId);
     if (!pending) {
       this.scans.get(rootId)?.abort();
-      pending = this.attachIdentity(handle, root.label, root, { expectedRootId }).finally(() => this.checking.delete(rootId));
+      pending = this.attachIdentity(handle, root.label, root).finally(() => this.checking.delete(rootId));
       this.checking.set(rootId, pending);
     }
     const checked = await pending;
@@ -250,10 +250,14 @@ export class BrowserRootsClient {
       marker = await mountRootIdentity({ read, label, replacement, writable: writePermission === 'granted' || write,
         write: next => writeRootMarker(handle, next, { replacingInvalid: next === replacement }), location: id => browserRootLocation(handle, id),
         request: (id, body) => sessionRequest<RootIdentityReply>(this.path('rootIdentity', id), body),
-        choose: conflict => this.chooseCopy(handle, conflict) });
+        choose: conflict => {
+          if (expectedRootId) throw businessError('ROOT_EXPECTED_ID');
+          return this.chooseCopy(handle, conflict);
+        } });
       if (!marker) markerStatus = 'temporary';
     }
     if (this.disposed) return;
+    if (expectedRootId && marker?.rootId !== expectedRootId) throw businessError('ROOT_EXPECTED_ID');
     const rootId = marker?.rootId ?? (previous?.ephemeral ? previous.rootId : newRootId());
     const replaceRootId = previous && previous.rootId !== rootId ? previous.rootId : undefined;
     const root = { rootId, label, ephemeral: !marker, browser: true, replaceRootId } satisfies AttachRootRequest;
@@ -317,9 +321,10 @@ export class BrowserRootsClient {
       if (!choice || typeof choice !== 'object' || !('input' in choice) || typeof choice.input !== 'string') return null;
       label = choice.input;
     }
-    if (previous && !replacement) {
-      const rootId = await this.verify(previous, handle, true, true, expectedRootId);
-      return expectedRootId && rootId !== expectedRootId ? null : handle;
+    // An explicit reconnect must run its own identity check, not join an ordinary background verification.
+    if (previous && !replacement && !expectedRootId) {
+      await this.verify(previous, handle, true);
+      return handle;
     }
     const rootId = await this.attachIdentity(handle, label, previous, { expectedRootId, replacement, write: !!replacement });
     if (rootId) { this.activate(rootId, rootId === previous?.rootId); void this.reindex(rootId); }

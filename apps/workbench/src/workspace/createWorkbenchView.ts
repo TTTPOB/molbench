@@ -3,12 +3,10 @@ import type { WorkbenchDocumentRuntime } from '../session/createRuntime.ts';
 import type { Identifier } from '@molbench/protocol/schema';
 import type { WorkbenchView } from '@molbench/ui/components/WorkbenchViewContext';
 import { describeScheme } from '@molbench/core/document/projectTarget';
-import { operationTaskSource, taskMethodDefaults } from '@molbench/core/operations/taskMethods';
-import type { TaskPrimerDesign, InputPreparation } from '@molbench/core/operations/operationTask';
-import { sourceDisplayName } from '@molbench/ui/components/sources/sourceDisplayName';
+import { taskMethodDefaults } from '@molbench/core/operations/taskMethods';
+import { resolveTaskConflict } from './resolveTaskConflict';
 import { projectSnapshotData } from '@molbench/core/sequenceProjection';
 import { t, errorDisplayMessage } from '@molbench/i18n';
-import { equal } from '@molbench/core/document/shared';
 import materialDisplayName from '@molbench/ui/hooks/materialDisplayName';
 import NativeManualPrimerDialog from '../editor/NativeManualPrimerDialog.tsx';
 import MainSequenceAnalysisProvider from '../editor/MainSequenceAnalysisProvider';
@@ -20,12 +18,12 @@ export interface WorkbenchViewPresentation {
   busy: boolean; descriptionDraft: string | null; activeSourceId: number | null; taskPrimerPair: ReturnType<WorkbenchView['getPrimerEnzymePair']>;
 }
 export interface WorkbenchViewBindings {
-  scope(): { runtime: WorkbenchViewRuntime | null; documentKey: string | null };
+  scope(): { runtime: WorkbenchViewRuntime | null; documentKey: string | null; editorReadOnly?: boolean; continuingInput?: boolean };
   current(): WorkbenchViewRuntime | null;
   content(): Pick<Snapshot, 'project' | 'draft'> | null;
   presentation(): WorkbenchViewPresentation;
   requestDecision: WorkbenchView['requestDecision'];
-  invoke<T>(action: (runtime: WorkbenchViewRuntime) => T | Promise<T>): Promise<T>;
+  invoke<T>(action: (runtime: WorkbenchViewRuntime) => T | Promise<T>, errorTarget?: "global" | "inline"): Promise<T>;
   documentAction<T>(action: (runtime: WorkbenchViewRuntime) => T | Promise<T>): Promise<T | undefined>;
   reportError(error: unknown): void;
   setSelectionPending(pending: boolean): void;
@@ -33,6 +31,7 @@ export interface WorkbenchViewBindings {
   setContextView(value: string): void; requestContext(): void; setProjectSection(value: string): void;
   openStartingMaterial(): void;
   requestOperationTask(): void;
+  onTaskCancelled?(trigger: HTMLElement): void;
   closeNodeMenu(): void;
   setTool(tool: { type: 'replaceMaterials'; targetId: number; reloadRequest: { handle: FileSystemFileHandle } | null }): void;
   setDocumentNotice(notice: string | null): void;
@@ -48,18 +47,6 @@ export function replacementSourceFor(runtime: WorkbenchViewRuntime | null, id: n
   return source?.origin.sourceHandle ? { handle: source.origin.sourceHandle } : null;
 }
 
-function taskParameterInput(key: string, value: unknown): unknown {
-  const designInput = (design: TaskPrimerDesign | null | undefined) => {
-    if (!design) return design;
-    const { result: _result, ...input } = design;
-    return input;
-  };
-  if (key === 'primerDesign') return designInput(value as TaskPrimerDesign | null);
-  if (key === 'inputPreparations' && Array.isArray(value)) return (value as InputPreparation[]).map(preparation => ({
-    ...preparation, ...(preparation.primerDesign ? { primerDesign: designInput(preparation.primerDesign) } : {}),
-  }));
-  return value;
-}
 
 /** One view-port producer for the React shell and headless native viewport. */
 export function createWorkbenchView(bindings: WorkbenchViewBindings): WorkbenchView {
@@ -96,6 +83,10 @@ export function createWorkbenchView(bindings: WorkbenchViewBindings): WorkbenchV
     return documentPort;
   };
   const active = () => bindings.scope().runtime;
+  const editable = () => {
+    const { runtime, editorReadOnly } = bindings.scope();
+    return editorReadOnly ? undefined : runtime;
+  };
   const requireRuntime = () => {
     const runtime = bindings.current();
     if (!runtime) throw Object.assign(new Error('WORKBENCH_UNINITIALIZED'), { code: 'WORKBENCH_UNINITIALIZED', params: {} });
@@ -145,8 +136,8 @@ export function createWorkbenchView(bindings: WorkbenchViewBindings): WorkbenchV
       return runtime.findGatewaySites(request);
     },
     getPrimerEnzymeSourceId() { return bindings.presentation().activeSourceId; }, getPrimerEnzymePair() { return bindings.presentation().taskPrimerPair; },
-    getRecordPrimerEdit() { return active()?.recordPrimerEdit; },
-    setAnnotationsHidden: (annotationIds, hidden) => bindings.documentAction(runtime => {
+    getRecordPrimerEdit() { return editable()?.recordPrimerEdit; },
+    setAnnotationsHidden: bindings.scope().editorReadOnly ? undefined : (annotationIds, hidden) => bindings.documentAction(runtime => {
       const record = runtime.toolRecords().currentRecord;
       if (!record || typeof record.sequenceId !== 'number') throw Object.assign(new Error(t('collab:workbenchProjection.openDnaFirst')), { code: 'WORKBENCH_PROJECTION_OPEN_DNA_FIRST' });
       return runtime.run({ operation: 'setAnnotationsHidden', documentKey: record.documentKey, sequenceId: record.sequenceId, annotationIds, hidden });
@@ -155,50 +146,22 @@ export function createWorkbenchView(bindings: WorkbenchViewBindings): WorkbenchV
     clearPrimerQuery: () => bindings.current()?.primerPaint?.clearQuery(), openStartingMaterial: bindings.openStartingMaterial,
     commitProjectChange: command => bindings.invoke(runtime => runtime.commitProjectChange(command)),
     primerDeletionImpact: ids => requireRuntime().primerDeletionImpact(ids),
-    importVerification: (id, files, isCurrent) => bindings.invoke(runtime => runtime.importVerification(id, files, isCurrent)),
+    importVerification: (id, files, isCurrent) => bindings.invoke(runtime => runtime.importVerification(id, files, isCurrent), 'inline'),
     realignVerification: sequenceId => bindings.invoke(runtime => runtime.run({ operation: 'realignVerification', sequenceId })),
     readAttachment: id => requireRuntime().c.getAttachment(id),
     previewOperation: command => bindings.invoke(async runtime => { const result = await runtime.run({ ...command, operation: 'previewOperation', content: 'full' }); bindings.setContextView('results'); bindings.requestContext(); return result; }),
     previewMaterial: command => bindings.invoke(runtime => runtime.run({ ...command, operation: 'previewMaterial', content: 'full' })),
-    openOperationTask: request => {
+    openOperationTask: (request, returnFocus) => {
       // The decision may outlive the selected range or the editor's current viewport.
       const requested = structuredClone(request);
+      const trigger = returnFocus ?? document.activeElement;
       return bindings.invoke(async runtime => {
-        const { taskDraft: existing, project } = runtime.c.getState();
         const resolved = taskMethodDefaults(requested.method);
         const expected = { ...resolved.parameters, ...requested.parameters };
-        if (existing) {
-          const selectionIdentity = (selection: ViewSelection | undefined) => selection?.location
-            ? { sequenceId: selection.sequenceId, location: selection.location, fragment: selection.fragment } : null;
-          const sameTask = existing.method === resolved.method && equal(existing.inputIds, requested.inputIds)
-            && Object.entries(expected).every(([key, value]) => key === 'selectionPrimerPair' || (key === 'source'
-              ? equal(operationTaskSource(existing).type, (value as { type?: unknown })?.type)
-              : key === 'sourceType' ? equal(operationTaskSource(existing).type, value) : equal(taskParameterInput(key, existing.parameters[key]), taskParameterInput(key, value))))
-            && (!requested.selection || equal(selectionIdentity(existing.parameters.selection as ViewSelection | undefined), selectionIdentity(requested.selection)));
-          if (sameTask) { bindings.requestOperationTask(); return; }
-          const molecules = projectSnapshotData(project).moleculesById;
-          const inputNames = (ids: readonly number[]) => ids.map(id => t('collab:selectionTaskConflict.input', {
-            name: materialDisplayName(id, { name: molecules[id]?.name }, project), id,
-          })).join(t('collab:shared.listSeparator')) || t('collab:selectionTaskConflict.noInputs');
-          const requestedMethod = sourceDisplayName((expected.source as { type?: string } | undefined)?.type)
-            || t('collab:taskOperation.task');
-          const choice = await bindings.requestDecision({
-            title: t('collab:selectionTaskConflict.title'),
-            message: t('collab:selectionTaskConflict.message', {
-              method: sourceDisplayName(operationTaskSource(existing).type) || t('collab:taskOperation.task'),
-              inputs: inputNames(existing.inputIds), requestedMethod, requestedInputs: inputNames(requested.inputIds),
-            }),
-            options: [
-              { value: 'continue', label: t('collab:selectionTaskConflict.continueExisting'), primary: true },
-              { value: 'discard', label: t('collab:selectionTaskConflict.discardStart', { method: requestedMethod }), destructive: true },
-              { value: 'cancel', label: t('collab:selectionTaskConflict.cancel') },
-            ],
-          });
-          if (choice === 'continue') { bindings.requestOperationTask(); return; }
-          if (choice !== 'discard') return;
-          // Stay inside this invocation; acquiring its busy gate again would reject the user's choice.
-          await runtime.discardTaskDraft();
-        }
+        const choice = await resolveTaskConflict(runtime, { ...requested, method: resolved.method, targetSourceId: null, parameters: expected }, bindings.requestDecision);
+        if (choice === 'cancel' && trigger instanceof HTMLElement) bindings.onTaskCancelled?.(trigger);
+        if (choice === 'continue') bindings.requestOperationTask();
+        if (choice !== 'start') return;
         await runtime.updateTaskDraft({ method: resolved.method, targetSourceId: null, inputIds: [...requested.inputIds],
           parameters: { ...expected, ...(requested.selection ? { selection: requested.selection } : {}), ...(requested.prepareSelection ? { selectionPreparationPending: true } : {}) } });
         bindings.requestOperationTask();
@@ -238,7 +201,8 @@ export function createWorkbenchView(bindings: WorkbenchViewBindings): WorkbenchV
     // Overlay gestures must not acquire the content-command busy gate between update and release.
     onMaterialSelectionChange: (id, selection, intent = 'user') => requireRuntime().updateMaterialSelection(id, selection, intent).catch(bindings.reportError),
     onMaterialSelectionFinished: (id, selection) => requireRuntime().finishMaterialSelection(id, selection).catch(bindings.reportError),
-    getRecordEditorEdit() { return active()?.recordEditorEdit; }, getRecordEditorInput() { return active()?.recordEditorInput; },
+    getContinuingEditorInput: id => bindings.scope().continuingInput ? active()?.continuingInput(id) : undefined,
+    getRecordEditorEdit() { return editable()?.recordEditorEdit; }, getRecordEditorInput() { return editable()?.recordEditorInput; },
     // Rendering can outlive the current runtime during viewport teardown or startup.
     canEditorUndo: () => bindings.current()?.c.getState().history.canUndo ?? false, canEditorRedo: () => bindings.current()?.c.getState().history.canRedo ?? false,
 

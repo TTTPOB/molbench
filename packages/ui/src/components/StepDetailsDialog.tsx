@@ -6,6 +6,8 @@ import EntityTypeIcon from './EntityTypeIcon';
 import ProjectReferenceStatus from './ProjectReferenceStatus.tsx';
 import { MaterialNodeContext } from './MaterialNodeContext.ts';
 
+import ArrowDownwardIcon from '@mui/icons-material/ArrowDownward';
+import ArrowUpwardIcon from '@mui/icons-material/ArrowUpward';
 import ArrowBackIcon from '@mui/icons-material/ArrowBack';
 import { sourceDisplayName } from './sources/sourceDisplayName';
 import { isEqual } from 'lodash-es';
@@ -26,9 +28,8 @@ import './StepDetailsDialog.css';
 // records [forward primer, template, reverse primer], assemblies record fragments.
 type Details = ReturnType<typeof stepDetails>;
 type Translate = ReturnType<typeof useTranslation>['t'];
-type SchematicInputProps = NonNullable<React.ComponentProps<typeof CloningSchematic>['inputProps']>;
-type InputId = Parameters<SchematicInputProps>[0];
-type InputProps = (id: InputId, name: string, map?: boolean) => Pick<React.HTMLAttributes<HTMLElement>, 'aria-label' | 'onClick' | 'onKeyDown' | 'role' | 'tabIndex'>;
+type InputId = Parameters<NonNullable<React.ComponentProps<typeof CloningSchematic>['inputAction']>>[0];
+const inputEntrances = '.cs-branch[tabindex="0"], .step-input-detail-name';
 type SequenceId = Parameters<WorkbenchView['openSource']>[0];
 interface StepDetailsDialogProps {
   sourceId: SequenceId; name: string; method: React.ReactNode;
@@ -74,18 +75,19 @@ function Section({ title, className, children }: React.PropsWithChildren<{ title
 
 // One glance at what went in and what came out. Inputs stay in recorded order,
 // the product keeps length, topology and the two ends a linear product shows.
-function Summary({ t, details, product, inputProps, sequenceId, sequenceData }: { t: Translate; details: Details; product: NonNullable<Details['product']>; inputProps: InputProps; sequenceId: SequenceId; sequenceData: React.ComponentProps<typeof StepProductEnds>['sequenceData'] }) {
+function Summary({ summaryRef, t, details, product, openInputDetails, sequenceId, sequenceData }: { summaryRef: React.Ref<HTMLElement>; t: Translate; details: Details; product: NonNullable<Details['product']>; openInputDetails: (id: InputId, opener: HTMLElement) => void; sequenceId: SequenceId; sequenceData: React.ComponentProps<typeof StepProductEnds>['sequenceData'] }) {
   const { params } = details;
   const inputs = details.inputs.filter(item => !item.isPrimer);
   const hasInputs = inputs.length > 0;
-  return <section className="cloning-node-dialog-summary" aria-label={t('ui:processGraph.inputsToProduct')}>
-    {hasInputs && <>
-      <div className="cloning-node-dialog-summary-column">
+  return <section ref={summaryRef} tabIndex={-1} className="cloning-node-dialog-summary" aria-label={t('ui:processGraph.inputsToProduct')}>
+    <div className="cloning-node-dialog-fact-rows">
+      {hasInputs && <div className="cloning-node-dialog-summary-column">
         <div className="cloning-node-dialog-summary-label">{t(inputs.length === 1 && inputs[0].role === 'template' ? 'ui:template_sequence' : 'ui:processGraph.inputsShort')}</div>
-        <ul className="cloning-node-dialog-summary-list">
+        <ul className="cloning-node-dialog-summary-list step-input-table">
           {inputs.map(item => <li className="step-input-summary" key={`${item.id}-${item.index}`}>
             <div className="cloning-node-dialog-summary-name">
-              <Link component="button" type="button" className="step-input-detail-name" {...inputProps(item.id, item.name)}>{item.name}</Link>
+              <Link component="button" type="button" className="step-input-detail-name" aria-label={t('ui:stepFacts.openInputDetails', { name: item.name })}
+                onClick={event => { event.stopPropagation(); openInputDetails(item.id, event.currentTarget); }}>{item.name !== '#' + item.id && <span>#{item.id} </span>}<span>{item.name}</span></Link>
             </div>
             {item.length !== null && item.length !== undefined
               && <span className="cloning-node-dialog-value">{t(item.isPrimer ? 'ui:processGraph.lengthNt' : 'ui:processGraph.lengthBp', { length: item.length })}</span>}
@@ -95,32 +97,36 @@ function Summary({ t, details, product, inputProps, sequenceId, sequenceData }: 
             </div>}
           </li>)}
         </ul>
+      </div>}
+      <div className="cloning-node-dialog-summary-column cloning-node-dialog-summary-product">
+        <div className="cloning-node-dialog-summary-label">{t('ui:processGraph.productTitle')}</div>
+        <ul className="cloning-node-dialog-summary-list">
+          <li>
+            <span>{t('ui:length')}</span>
+            <span className="cloning-node-dialog-value">{t('ui:processGraph.lengthBp', { length: product.length })}</span>
+          </li>
+          <li>
+            <span>{t('ui:processGraph.topology')}</span>
+            <span className="cloning-node-dialog-value">
+              {product.circular ? t('ui:processGraph.topologyCircular') : t('ui:processGraph.topologyLinear')}
+            </span>
+          </li>
+        </ul>
       </div>
-      <span className="cloning-node-dialog-summary-arrow" aria-hidden="true">→</span>
-    </>}
-    <div className="cloning-node-dialog-summary-column">
-      <div className="cloning-node-dialog-summary-label">{t('ui:processGraph.productTitle')}</div>
-      <ul className="cloning-node-dialog-summary-list">
-        <li>
-          <span>{t('ui:length')}</span>
-          <span className="cloning-node-dialog-value">{t('ui:processGraph.lengthBp', { length: product.length })}</span>
-        </li>
-        <li>
-          <span>{t('ui:processGraph.topology')}</span>
-          <span className="cloning-node-dialog-value">
-            {product.circular ? t('ui:processGraph.topologyCircular') : t('ui:processGraph.topologyLinear')}
-          </span>
-        </li>
-        {!product.circular && <StepProductEnds sequenceId={sequenceId} sequenceData={sequenceData} />}
-      </ul>
+      {params.length > 0 && <div className="cloning-node-dialog-summary-column cloning-node-dialog-summary-params">
+        <div className="cloning-node-dialog-summary-label">{t('ui:processGraph.keyParams')}</div>
+        <ul className="cloning-node-dialog-summary-list">
+          {params.map(param => <li key={param.id}>
+            <span>{t(paramLabelKeys[param.id])}</span>
+            <span className="cloning-node-dialog-param-value">{paramText(t, param)}</span>
+          </li>)}
+        </ul>
+      </div>}
     </div>
-    {params.length > 0 && <div className="cloning-node-dialog-summary-column cloning-node-dialog-summary-params">
-      <div className="cloning-node-dialog-summary-label">{t('ui:processGraph.keyParams')}</div>
+    {!product.circular && <div className="cloning-node-dialog-ends">
+      <div className="cloning-node-dialog-summary-label">{t('ui:stepFacts.productEnds')}</div>
       <ul className="cloning-node-dialog-summary-list">
-        {params.map(param => <li key={param.id}>
-          <span>{t(paramLabelKeys[param.id])}</span>
-          <span className="cloning-node-dialog-param-value">{paramText(t, param)}</span>
-        </li>)}
+        <StepProductEnds sequenceId={sequenceId} sequenceData={sequenceData} />
       </ul>
     </div>}
   </section>;
@@ -149,10 +155,10 @@ function InputRoles({ t, inputs, primers, onOpen }: { t: Translate; inputs: Deta
               <span className="cloning-node-dialog-material-name">{item.name}</span>
               <span className="cloning-node-dialog-binding">{t('ui:processGraph.lengthNt', { length: primer.length })}</span>
               {primer.sequence && <span className="cloning-node-dialog-sequence">{primer.sequence}</span>}
-              {primer.binding && <span className="cloning-node-dialog-binding">
+              {primer.binding && <span className="cloning-node-dialog-binding step-binding-site">
                 {t('ui:processGraph.primerBinding', { material: primer.binding.name, location: primer.binding.location })}
               </span>}
-              {primer.tail != null && <span className="cloning-node-dialog-binding">{primer.tail
+              {primer.tail != null && <span className="cloning-node-dialog-binding step-binding-tail">{primer.tail
                 ? t('ui:stepFacts.primerTail', { length: primer.tail.length, sequence: primer.tail }) : t('ui:cloningSchematic.noTail')}</span>}
             </div>;
           })}
@@ -168,13 +174,35 @@ function InputRoles({ t, inputs, primers, onOpen }: { t: Translate; inputs: Deta
  * recorded project; nothing here runs analysis or edits the graph.
  */
 function StepDetailsDialog({ sourceId: initialId, name, method, statuses, failed, error, onClose }: StepDetailsDialogProps) {
-  const [navigation, setNavigation] = React.useState([initialId]);
-  const sourceId = navigation[navigation.length - 1];
+  const [navigation, setNavigation] = React.useState<Array<{
+    id: SequenceId; top: number; opener?: number;
+  }>>([{ id: initialId, top: 0 }]);
+  const { id: sourceId, top, opener } = navigation[navigation.length - 1];
   const contentRef = React.useRef<HTMLDivElement>(null);
+  const methodId = React.useId();
+  const scrollBody = React.useCallback(() => contentRef.current?.closest<HTMLElement>('.MuiDialogContent-root'), []);
   React.useLayoutEffect(() => {
-    const content = contentRef.current?.closest('.MuiDialogContent-root');
-    if (content) content.scrollTop = 0;
-  }, [sourceId]);
+    const body = scrollBody();
+    const details = contentRef.current;
+    if (!body || !details) return;
+    body.tabIndex = -1;
+    const target = opener == null ? null : details.querySelectorAll<HTMLElement>(inputEntrances)[opener];
+    (target ?? body).focus({ preventScroll: true });
+    body.scrollTop = top;
+    if (Math.abs(body.scrollTop - top) < 1) return;
+
+    // The maps can grow after their first measurement. Retry a clamped restore
+    // as their layout settles, but never compete with a new user gesture.
+    const events = new AbortController();
+    const stop = () => { observer.disconnect(); events.abort(); };
+    const observer = new ResizeObserver(() => {
+      body.scrollTop = top;
+      if (Math.abs(body.scrollTop - top) < 1) stop();
+    });
+    observer.observe(details);
+    for (const event of ['wheel', 'pointerdown', 'keydown']) body.addEventListener(event, stop, { signal: events.signal });
+    return stop;
+  }, [sourceId, top, opener, scrollBody]);
   const { t } = useTranslation('ui');
   const {
     onSelectSequence, onNavigateView, openSource, openReplacement, getConfirmedSequenceData, getMaterialDisplayName, getScheme, getHasDraft, getBusy,
@@ -214,26 +242,58 @@ function StepDetailsDialog({ sourceId: initialId, name, method, statuses, failed
 
   // A tiny, in-dialog stack only: browsing a recorded input never selects a graph
   // node or changes the canvas, and unmounting on Close clears the stack.
-  const openInputDetails = React.useCallback((id: InputId) => {
-    if (id == null) return;
+  const openInputDetails = React.useCallback((id: InputId, target: HTMLElement) => {
+    if (id == null || id === sourceId) return;
+    const currentTop = scrollBody()?.scrollTop ?? 0;
+    // An input can occur more than once, both in the diagram and in the table.
+    const opener = Array.from(contentRef.current?.querySelectorAll(inputEntrances) ?? []).indexOf(target);
     setFeedback(null);
-    setNavigation(previous => previous[previous.length - 1] === id ? previous : [...previous, id]);
-  }, []);
+    setNavigation(previous => [...previous.slice(0, -1), { id: sourceId, top: currentTop, opener }, { id, top: 0 }]);
+  }, [scrollBody, sourceId]);
   const back = () => { setFeedback(null); setNavigation(previous => previous.slice(0, -1)); };
-  const inputProps = React.useCallback<InputProps>((id, inputName, map = false) => ({
-    // Maps contain annotation controls; their clicks must not navigate away.
-    ...(map ? { role: 'group', tabIndex: 0 } : {}),
-    'aria-label': t('ui:stepFacts.openInputDetails', { name: inputName }),
-    onClick: (event: React.MouseEvent<HTMLElement>) => {
-      if (map && event.target instanceof Element && event.target.closest('button, a, [role="button"]')) return;
-      event.stopPropagation(); openInputDetails(id);
-    },
-    ...(map ? { onKeyDown: (event: React.KeyboardEvent<HTMLElement>) => {
-      if (event.target === event.currentTarget && event.key === 'Enter') {
-        event.preventDefault(); event.stopPropagation(); openInputDetails(id);
+
+  const [summary, setSummary] = React.useState<HTMLElement | null>(null);
+  const [jump, setJump] = React.useState<'table' | 'diagram' | null>(null);
+  React.useLayoutEffect(() => {
+    const body = scrollBody();
+    const content = contentRef.current;
+    if (!body || !content || !summary) return;
+    let readingTable = false;
+    const update = () => {
+      const extent = body.scrollHeight - body.clientHeight;
+      const bounds = body.getBoundingClientRect();
+      const atTable = body.scrollTop > 0 && (body.scrollTop >= extent - 1
+        || summary.getBoundingClientRect().top <= bounds.top + bounds.height / 2);
+      readingTable = atTable;
+      setJump(extent <= 1 ? null : atTable ? 'diagram' : 'table');
+    };
+    const observer = new ResizeObserver(() => {
+      // Reflow can add entire input rows above the table. Focus alone is not
+      // enough: a wheel scroll back to the diagram leaves focus in the table.
+      if (readingTable && summary.contains(document.activeElement)) {
+        summary.scrollIntoView({ block: 'nearest' });
       }
-    } } : {}),
-  }), [t, openInputDetails]);
+      update();
+    });
+    observer.observe(content);
+    observer.observe(body);
+    body.addEventListener('scroll', update);
+    update();
+    return () => { observer.disconnect(); body.removeEventListener('scroll', update); };
+  }, [sourceId, summary, scrollBody]);
+
+  const jumpToSection = () => {
+    const body = scrollBody();
+    if (!body) return;
+    if (jump === 'diagram') {
+      body.scrollTop = 0;
+      body.focus({ preventScroll: true });
+    } else {
+      summary?.scrollIntoView({ block: 'start' });
+      summary?.focus({ preventScroll: true });
+    }
+  };
+
   const currentName = sourceId === initialId ? name : nameOf(sourceId);
   const currentStatuses = sourceId === initialId ? statuses : [
     scheme?.target?.status === 'resolved' && scheme.target.sequenceId === sourceId && { key: 'target', tone: 'target', label: t('ui:processGraph.finalTarget') },
@@ -251,7 +311,7 @@ function StepDetailsDialog({ sourceId: initialId, name, method, statuses, failed
 
   const openStepEditor = () => {
     setFeedback(null);
-    Promise.resolve(openSource?.(sourceId)).then(() => onClose?.()).catch(failure => {
+    openSource(sourceId).then(opened => { if (opened) onClose?.(); }).catch(failure => {
       setFeedback({ severity: 'error', message: t('ui:processGraph.editStepFailed', { message: failure?.message || '' }) });
     });
   };
@@ -261,15 +321,36 @@ function StepDetailsDialog({ sourceId: initialId, name, method, statuses, failed
   };
 
   return <>
-    <WorkbenchDialog open closeOnBackdrop title={`#${sourceId} ${currentName}`}
-      leadingAction={navigation.length > 1 && <IconButton size="small" sx={{ ml: 1 }} aria-label={t('ui:stepFacts.backDetails', { name: nameOf(navigation[navigation.length - 2]) })} onClick={back}><ArrowBackIcon fontSize="small" /></IconButton>}
+    <WorkbenchDialog open closeOnBackdrop aria-describedby={reference ? undefined : methodId}
+      title={<span className="cloning-node-dialog-heading">
+        <span className="cloning-node-dialog-name">{`#${sourceId} ${currentName}`}</span>
+        {!reference && <span className="cloning-node-dialog-method" id={methodId} aria-hidden="true" data-testid="step-details-method">
+          {sourceId === initialId ? method : sourceDisplayName(source?.type, { source, readMolecule: getConfirmedSequenceData })}
+        </span>}
+      </span>}
+      leadingAction={navigation.length > 1 && <IconButton size="small" sx={{ ml: 1 }} aria-label={t('ui:stepFacts.backDetails', { name: nameOf(navigation[navigation.length - 2].id) })} onClick={back}><ArrowBackIcon fontSize="small" /></IconButton>}
+      trailingAction={summary && jump && <Button size="small" sx={{ whiteSpace: 'nowrap' }} onClick={jumpToSection}
+        startIcon={jump === 'table' ? <ArrowDownwardIcon /> : <ArrowUpwardIcon />}>
+        {t(jump === 'table' ? 'ui:stepFacts.toTable' : 'ui:stepFacts.toDiagram')}
+      </Button>}
       onClose={onClose} maxWidth="lg"
+      onFocus={event => {
+        const body = scrollBody();
+        // MUI initially focuses the container outside the paper. Forward that
+        // focus into the scroller after its focus trap has recorded the opener.
+        if (body && event.target !== body && event.target.contains(body)) {
+          body.tabIndex = -1;
+          body.focus({ preventScroll: true });
+        }
+      }}
+      PaperProps={{ sx: { maxWidth: details?.inputs.length ? 1080 : 840, my: 2, maxHeight: 'calc(100% - 32px)', mx: { xs: 1, sm: 3 }, width: { xs: 'calc(100% - 16px)', sm: 'calc(100% - 48px)' } } }}
+      contentSx={{ py: 1, px: { xs: 2, sm: 3 }, overflowAnchor: 'none', '&:focus-visible': { outline: '1px solid', outlineColor: 'primary.main', outlineOffset: '-1px' } }}
       actions={details && <footer className="step-dialog-footer">
         <div className="cloning-node-dialog-actions">
-          <MaterialDangerZone sourceId={sourceId} onDeleted={onClose} onError={reportDeleteError} />
+          {!hasDraft && <MaterialDangerZone sourceId={sourceId} onDeleted={onClose} onError={reportDeleteError} />}
           <MaterialActions id={sourceId} completed={completed} onEditStep={openStepEditor}
-            editStepDisabledReason={reference ? t('collab:projectReferences.noEditableStep') : undefined}
-            replacementDisabled={hasDraft || busy} onReplaceMaterial={!reference && openReplacement ? () => { onClose?.(); openReplacement(sourceId); } : undefined} />
+            editStepDisabledReason={reference ? t('collab:projectReferences.noEditableStep') : hasDraft ? t('collab:shared.resolveDraft') : undefined}
+            disabled={hasDraft || busy} onReplaceMaterial={!reference && openReplacement ? () => { onClose?.(); openReplacement(sourceId); } : undefined} />
           {completed && <div className="cloning-node-dialog-primary">
             <Button variant={reference && observation?.direct === 'changed' ? 'text' : 'contained'} size="small" onClick={() => navigateToEditor(sourceId)}>
               {t('ui:processGraph.openInEditor')}
@@ -278,27 +359,27 @@ function StepDetailsDialog({ sourceId: initialId, name, method, statuses, failed
         </div>
       </footer>}>
       {details && <div className="cloning-node-dialog" ref={contentRef}>
-        <div className="cloning-node-dialog-meta">
-          {reference ? <Box sx={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 1.5, minWidth: 0 }}>
+        {(reference || currentStatuses.length > 0 || isMain) && <div className="cloning-node-dialog-meta">
+          {reference && <Box sx={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 1.5, minWidth: 0 }}>
             <Box sx={{ display: 'flex', alignItems: 'center', gap: .75, minWidth: 0 }}>
               <EntityTypeIcon type="reference" />
               <Typography variant="body2" sx={{ overflowWrap: 'anywhere' }}>{[rootLabel, referencePath].filter(Boolean).join(' / ')}</Typography>
             </Box>
             <ProjectReferenceStatus observation={observation} showLabel />
             {materialActions?.renderReferenceActions?.(sourceId, observation, () => onClose?.())}
-          </Box> : <span className="cloning-node-dialog-method" data-testid="step-details-method">{sourceId === initialId ? method : sourceDisplayName(source?.type, { source, readMolecule: getConfirmedSequenceData })}</span>}
+          </Box>}
 
           <ul className="cloning-node-dialog-statuses">
             {currentStatuses.map(status => <li key={status.key} data-tone={status.tone}>{status.label}</li>)}
             {isMain && <li data-tone="main">{t('ui:processGraph.mainSequence')}</li>}
           </ul>
-        </div>
+        </div>}
         {sourceId === initialId && failed && <Alert severity="error" className="cloning-node-dialog-error">{error}</Alert>}
         {feedback && <Alert severity={feedback.severity} className="cloning-node-dialog-error">{feedback.message}</Alert>}
         <figure className="cloning-node-dialog-schematic">
-          <CloningSchematic sourceId={sourceId} detailsContext inputProps={inputProps} />
+          <CloningSchematic sourceId={sourceId} detailsContext inputAction={id => target => openInputDetails(id, target)} />
         </figure>
-        {details.product && details.inputs.length > 0 && <Summary t={t} details={details} product={details.product} inputProps={inputProps} sequenceId={sourceId} sequenceData={getConfirmedSequenceData(sourceId) ?? undefined} />}
+        {details.product && details.inputs.length > 0 && <Summary summaryRef={setSummary} t={t} details={details} product={details.product} openInputDetails={openInputDetails} sequenceId={sourceId} sequenceData={getConfirmedSequenceData(sourceId) ?? undefined} />}
         {details.primers.length > 0 && <InputRoles t={t} inputs={details.inputs} primers={details.primers} onOpen={navigateToEditor} />}
         {completed && !details.inputs.length && !reference && <Section title={t('ui:processGraph.recordedOperation')} className="cloning-node-dialog-section">
           <div className="cloning-node-dialog-record"><FinishedSource sourceId={sourceId} /></div>

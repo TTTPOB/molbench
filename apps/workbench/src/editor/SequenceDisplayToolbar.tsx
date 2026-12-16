@@ -51,7 +51,17 @@ export default function SequenceDisplayToolbar({ editorName = 'mainEditor', disa
           {layer === 'cutsites' && filterControl}
           {(layer === 'translations' || layer === 'orfs') && <MainAnalysisControls section={layer} compact disabled={disabled} />}
         </>, [editorName, disabled, filterControl]);
-  const renderDescription = React.useCallback((layer: Layer) => layer === 'cutsites' && <Tooltip title={currentGroup} placement="right"><Typography component="output" noWrap id={id + '-group'} aria-label={t('sequenceDisplay.currentGroup')} sx={{ display: 'block', width: '100%', minWidth: 0, boxSizing: 'border-box', textAlign: 'center', px: .5, fontSize: 11, lineHeight: 1.25, color: 'text.secondary' }}>{currentGroup}</Typography></Tooltip>, [t, currentGroup, id]);
+  const shortGroup = filter?.source === 'group' ? currentGroup : t('sequenceDisplay.railGroup.' + (preset ?? 'custom'));
+  const renderDescription = React.useCallback((layer: Layer) => layer === 'cutsites' && (
+    <Tooltip title={currentGroup} placement="right" describeChild slotProps={{ tooltip: { sx: { overflowWrap: 'anywhere' } } }}>
+      <Typography component="output" aria-label={t('sequenceDisplay.currentGroup')} aria-description={currentGroup}
+        tabIndex={0} sx={{ display: '-webkit-box', WebkitBoxOrient: 'vertical', WebkitLineClamp: filter?.source === 'group' ? 2 : 3, overflow: 'hidden',
+          width: '100%', whiteSpace: 'pre-line', overflowWrap: 'anywhere', textAlign: 'left',
+          fontSize: 11, lineHeight: 1.3, fontWeight: 500, color: 'text.secondary' }}>
+        {shortGroup}
+      </Typography>
+    </Tooltip>
+  ), [t, currentGroup, shortGroup, filter?.source]);
   if (!owner || !display || !visibility || !filter) return null;
   const sourceColorLabel = t('sequenceDisplay.sourceColors');
   const sourceColorReason = sourceColoring?.status === 'ready' ? undefined
@@ -70,10 +80,26 @@ export default function SequenceDisplayToolbar({ editorName = 'mainEditor', disa
       </Stack>)}
     </Box>}
   </>;
-  return <Box component="aside" role="toolbar" aria-orientation="vertical" aria-label={t('sequenceDisplay.label')} sx={{ flex: '0 0 ' + DISPLAY_RAIL_WIDTH + 'px', width: DISPLAY_RAIL_WIDTH, minHeight: 0, overflowY: 'auto', overflowX: 'hidden', borderRight: '1px solid', borderColor: 'divider', backgroundColor: 'background.default', py: 1 }}>
-    <Stack alignItems="center" spacing={.5}>
+  return <Box component="aside" role="toolbar" aria-orientation="vertical" aria-label={t('sequenceDisplay.label')}
+    onKeyDown={event => {
+      if (!['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key) || event.altKey || event.metaKey || event.ctrlKey || event.shiftKey) return;
+      const items = [...event.currentTarget.querySelectorAll<HTMLElement>('button:not(:disabled), [tabindex="0"]')];
+      const index = items.indexOf(event.target as HTMLElement);
+      if (index < 0) return;
+      const next = event.key === 'Home' ? 0 : event.key === 'End' ? items.length - 1
+        : (index + (event.key === 'ArrowUp' ? -1 : 1) + items.length) % items.length;
+      event.preventDefault();
+      event.stopPropagation();
+      items[next]?.focus();
+    }}
+    sx={{ flex: '0 0 ' + DISPLAY_RAIL_WIDTH + 'px', width: DISPLAY_RAIL_WIDTH, minHeight: 0,
+      overflowY: 'auto', overflowX: 'hidden', scrollbarWidth: 'thin', overscrollBehaviorY: 'contain',
+      borderRight: '1px solid', borderColor: 'divider', backgroundColor: 'background.default',
+      '& button[aria-pressed]': { width: 34, height: 34 },
+      '& :focus-visible': { outline: '2px solid', outlineColor: 'primary.main', outlineOffset: '-2px' } }}>
+    <Stack alignItems="flex-start" spacing={.5} sx={{ px: '4px', py: 1 }}>
       {mapLayout && <>
-        <Stack role="group" aria-label={t('sequenceDisplay.mapShape')} alignItems="flex-start" spacing={.5} sx={{ width: '100%', pl: 1 }}>
+        <Stack role="group" aria-label={t('sequenceDisplay.mapShape')} alignItems="flex-start">
           <Tooltip title={<>{mapLabel}{topologyMismatch && <><br />{mismatchLabel}</>}</>} placement="right"><span>
             <IconButton data-testid="map-layout-toggle" aria-label={mapLabel} aria-pressed={mapLayout === 'circular'}
               aria-describedby={topologyMismatch ? id + '-topology-mismatch' : undefined} disabled={disabled}
@@ -84,11 +110,11 @@ export default function SequenceDisplayToolbar({ editorName = 'mainEditor', disa
             </IconButton>
           </span></Tooltip>
         </Stack>
-        <Divider flexItem sx={{ mx: 1.5, my: .5 }} />
+        <Divider flexItem sx={{ my: .5 }} />
       </>}
       <EditorLayerControls visibility={visibility} disabled={disabled} onToggle={layer => toggle(owner, visibility, layer)}
         renderAfterToggle={renderAfterToggle} renderDescription={renderDescription} />
-      <Box sx={{ width: '100%', pl: 1 }}>
+      <Box>
         <Tooltip title={sourceColorTooltip} placement="right" describeChild><span tabIndex={sourceColorReason && !disabled ? 0 : undefined}>
           <IconButton aria-label={sourceColorLabel} aria-description={sourceColorReason} aria-pressed={!!sourceLegend} disabled={disabled || !!sourceColorReason}
             onMouseDown={event => event.preventDefault()}
@@ -97,7 +123,7 @@ export default function SequenceDisplayToolbar({ editorName = 'mainEditor', disa
           </IconButton>
         </span></Tooltip>
       </Box>
-      <Divider flexItem sx={{ mx: 1.5, my: .5 }} />
+      <Divider flexItem sx={{ my: .5 }} />
       {displaySettings}
     </Stack>
   </Box>;

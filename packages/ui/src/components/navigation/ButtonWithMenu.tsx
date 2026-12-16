@@ -1,10 +1,10 @@
 import * as React from 'react';
-import { Button, Menu, MenuItem } from '@mui/material';
+import { Button, Menu, MenuItem, Typography } from '@mui/material';
 
 type MenuAction = { display: string; onClick: () => void };
-type ButtonWithMenuProps = { children: React.ReactNode; menuItems: readonly MenuAction[]; disabled?: boolean };
+type ButtonWithMenuProps = { children: React.ReactNode; menuItems: readonly MenuAction[]; hint?: string; disabled?: boolean };
 
-export default function ButtonWithMenu({ children, menuItems, disabled = false }: ButtonWithMenuProps) {
+export default function ButtonWithMenu({ children, menuItems, hint, disabled = false }: ButtonWithMenuProps) {
   const [anchorEl, setAnchorEl] = React.useState<HTMLButtonElement | null>(null);
   const open = Boolean(anchorEl);
   const handleClick = (event: React.MouseEvent<HTMLButtonElement>) => {
@@ -23,7 +23,6 @@ export default function ButtonWithMenu({ children, menuItems, disabled = false }
         aria-expanded={open ? 'true' : undefined}
         onClick={handleClick}
         disabled={disabled}
-        sx={{ height: 26, minHeight: 26, minWidth: 0, padding: '3px 6px', fontSize: 12, lineHeight: '20px' }}
       >
         {children}
       </Button>
@@ -39,6 +38,8 @@ export default function ButtonWithMenu({ children, menuItems, disabled = false }
         {menuItems.map((item) => (
           <MenuItem key={item.display} onClick={() => { item.onClick(); handleClose(); }}>{item.display}</MenuItem>
         ))}
+        {hint && <Typography component="li" role="presentation" variant="body2" color="text.secondary"
+          sx={{ borderTop: 1, borderColor: 'divider', mt: 0.5, px: 2, pt: 1 }}>{hint}</Typography>}
       </Menu>
     </>
   );

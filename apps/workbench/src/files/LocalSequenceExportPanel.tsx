@@ -32,6 +32,23 @@ export default function LocalSequenceExportPanel({ sequenceData, displayName, pr
   }, [sequenceData, span, reverse, primerDisplayProjection,fragment]);
   React.useEffect(() => setMessage(''), [sequenceData, span, reverse]);
   const data = projection.value;
+  const viewport = React.useRef<HTMLDivElement>(null);
+  const [fit, setFit] = React.useState(true);
+  const [width, setWidth] = React.useState(0);
+  const [height, setHeight] = React.useState(0);
+  React.useLayoutEffect(() => {
+    const node = viewport.current;
+    const capture = render.current;
+    if (!node || !capture) return;
+    const observer = new ResizeObserver(() => {
+      setWidth(node.clientWidth);
+      setHeight(capture.offsetHeight);
+    });
+    observer.observe(node);
+    observer.observe(capture);
+    return () => observer.disconnect();
+  }, [data?.width]);
+  const scale = data && width ? Math.min(1, width / data.width) : 1;
   const display = data ? toDisplay(span, { length: sequenceData.sequence.length, circular: !!sequenceData.circular }) : null;
   const exportPng = async (displayRange: NonNullable<typeof display>) => {
     setSaving(true); setMessage('');
@@ -48,9 +65,15 @@ export default function LocalSequenceExportPanel({ sequenceData, displayName, pr
   };
   return <ToolPanel title={t('collab:localSequenceExport.label')} onClose={onClose} aria-label={t('collab:localSequenceExport.label')}
     actions={<Button variant="contained" disabled={saving || !data} onClick={display ? () => exportPng(display) : undefined}>{t('collab:localSequenceExport.download')}</Button>}>
+    <div style={{ display: 'flex', justifyContent: 'center', flexWrap: 'wrap' }}>
     <Button size="small" disabled={saving} onClick={() => setReverse(value => !value)}>{reverse ? t('collab:shared.reverseComplement') : t('collab:shared.forward')}</Button>
+    {scale < 1 && <Button size="small" onClick={() => setFit(value => !value)}>{fit ? t('collab:localSequenceExport.actualSize') : t('collab:localSequenceExport.fitWidth')}</Button>}
+    </div>
     {projection.error && <Alert severity="warning">{projection.error}</Alert>}
-    {data && display && <div style={{ overflow: 'auto', maxHeight: 390, marginTop: 8 }}>
+    {data && display && <div ref={viewport} style={{ overflow: 'auto', maxHeight: 390, marginTop: 8 }}>
+      {/* Scale outside the capture so font metrics and exported pixels stay at native size. */}
+      <div style={fit && scale < 1 ? { height: Math.ceil(height * scale), overflow: 'hidden' } : undefined}>
+      <div style={fit && scale < 1 ? { transformOrigin: 'top left', transform: `scale(${scale})` } : undefined}>
       <div ref={render} data-testid="local-sequence-export-capture" style={{ width: data.width, background: '#fff', padding: 12, boxSizing: 'border-box', color: '#111' }}>
         <Typography data-testid="local-sequence-export-selection" sx={{ fontSize: 16, fontWeight: 600 }}>{t('collab:localSequenceExport.selection', { v1: name, v2: display.start, v3: display.end, v4: span.end > sequenceData.sequence.length ? t('collab:shared.acrossOrigin') : '', v5: data.selectedLength, v6: reverse ? t('collab:shared.reverseComplement') : t('collab:shared.forward') })}</Typography>
         <Typography sx={{ fontSize: 12 }}>{t('collab:localSequenceExport.coordinatesHint', { v1: reverse ? t('collab:localSequenceExport.descending') : t('collab:localSequenceExport.ascending') })}</Typography>
@@ -65,6 +88,8 @@ export default function LocalSequenceExportPanel({ sequenceData, displayName, pr
               {thermo?.tm_c != null && <Typography sx={{ fontSize: 12 }}>{t('collab:localSequenceExport.siteTm', { v1: thermo.tm_c.toFixed(1) })}</Typography>}
             </> : <Typography data-testid="local-sequence-export-no-structure" sx={{ fontSize: 12 }}>{t('collab:localSequenceExport.noStructure', { v1: primer.projection?.message || (primer.stale ? t('collab:localSequenceExport.staleStructure') : t('collab:localSequenceExport.missingStructure')) })}</Typography>}
         </div>; })}
+      </div>
+      </div>
       </div>
     </div>}
     {message && <Alert severity={typeof message === 'object' ? 'success' : 'error'} sx={{ my: 1 }}>{typeof message === 'object' ? t(message.saved ? 'ui:fileExport.saved' : 'ui:fileExport.downloaded', { name: message.filename }) : message}</Alert>}

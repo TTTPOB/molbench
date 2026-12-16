@@ -2,9 +2,10 @@ import React from 'react';
 import { Alert, Box, Button, MenuItem, Stack, TextField, Typography } from '@mui/material';
 import { useTranslation, errorDisplayMessage } from '@molbench/i18n';
 import ToolPanel from '@molbench/ui/components/ToolPanel';
+import OperationTypeIcon, { operationChoices } from '@molbench/ui/components/OperationTypeIcon';
 import { SourceForm } from '@molbench/ui/components/sources/Source';
 import NativeCandidateSummary from '@molbench/ui/components/sources/NativeCandidateSummary';
-import { sourceDisplayName } from '@molbench/ui/components/sources/sourceDisplayName';
+import { taskDisplayName } from '@molbench/ui/components/sources/sourceDisplayName';
 import { useWorkbenchView } from '@molbench/ui/components/WorkbenchViewContext';
 import useSelectMenuProps from '@molbench/ui/components/form/useSelectMenuProps';
 import InputPreparationEditor from './InputPreparationEditor.tsx';
@@ -24,14 +25,14 @@ export interface TaskOperationPanelProps {
   primers: ProjectSnapshotData['primers'];
   primerPair?: React.ComponentProps<typeof SourceForm>['primerPair'];
   titleProvidedBy?: string;
+  onDiscarded?: () => void;
   disabled?: boolean;
   hasResult?: boolean;
   results?: (controls: React.ReactNode) => React.ReactNode;
-  onClose: () => void;
 }
 
 /** One existing source form and its real candidates share the document's task sidebar. */
-export default function TaskOperationPanel({ task, source, materials, primers, primerPair, titleProvidedBy, disabled, hasResult = false, results, onClose }: TaskOperationPanelProps) {
+export default function TaskOperationPanel({ task, source, materials, primers, primerPair, titleProvidedBy, onDiscarded, disabled, hasResult = false, results }: TaskOperationPanelProps) {
   const { t } = useTranslation('collab');
   const view = useWorkbenchView();
   const [editing, setEditing] = React.useState(!hasResult);
@@ -54,36 +55,56 @@ export default function TaskOperationPanel({ task, source, materials, primers, p
     void operation().catch(cause => setError(errorDisplayMessage(cause)));
   };
   const inert = React.useCallback((element: HTMLDivElement | null) => element?.toggleAttribute('inert', !!disabled), [disabled]);
-  const controls = <Stack spacing={1}>
+  const materialName = (id: number) => materials.find(material => material.id === id)?.name ?? '#' + id;
+  const methodName = taskDisplayName(sourceType, task.parameters.taskType, {
+    source: source.id === undefined ? null : source, readMolecule: view.getConfirmedSequenceData,
+  });
+  const taskTitle = task.targetSourceId !== null
+    ? t('taskOperation.editStep', { name: source.output_name ? t('selectionTaskConflict.input', { name: source.output_name, id: task.targetSourceId }) : '#' + task.targetSourceId })
+    : t('taskOperation.newTask');
+  const inputLabel = t(task.method === 'pcr' ? 'taskOperation.template' : 'taskOperation.input', { number: 1 });
+  const context = <Stack spacing={0.25} sx={{ overflowWrap: 'anywhere' }}>
+    <Typography component="h2" variant="subtitle1" sx={{ fontWeight: 600 }}>{taskTitle}</Typography>
+    {task.method && <Typography variant="body2" color="text.secondary">{methodName}</Typography>}
+    {task.inputIds.length > 0 && (!task.method || !multiple) && <Typography variant="body2">
+      {t('taskOperation.materialContext', { label: inputLabel, name: task.inputIds.map(materialName).join(t('shared.listSeparator')) })}
+    </Typography>}
+  </Stack>;
+  const discard = <Button size="small" color="error" disabled={disabled} onClick={() => run(async () => { await view.discardTaskDraft(); onDiscarded?.(); })}>{t('ui:taskDraft.discard')}</Button>;
+  const notices = <>
     {error && <Alert severity="error">{error}</Alert>}
     {typeof task.parameters.selectionPreparationError === 'string' && <Alert severity="error" action={<Button onClick={() => run(() => view.previewTaskDraft())}>{t('selectionOperationContext.retry')}</Button>}>{task.parameters.selectionPreparationError}</Alert>}
     {task.parameters.selectionPreparationReady === true && task.inputIds.length === 1 && (task.parameters.inputPreparations as InputPreparation[] | undefined)?.some(preparation => !!preparation.primerDesign?.result) && <Alert severity="info">{t('selectionOperationContext.preparationReady')}</Alert>}
     {showPair && (pair.tmWarning ? <Alert severity="warning">{t('selectionOperationContext.tmDifference', { difference: pair.tmDifference?.toFixed(1) })}</Alert>
       : pair.tmDifference === null ? <Typography variant="body2">{t('selectionOperationContext.tmUnavailable')}</Typography> : null)}
-    <Stack direction="row" alignItems="center" spacing={1} flexWrap="wrap" useFlexGap>
-      {editing && <Typography component="h3" variant="subtitle2">{sourceDisplayName(sourceType)}</Typography>}
-      <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
-        {hasResult && <Button size="small" onClick={() => setEditing(value => !value)}>{t(editing ? 'taskOperation.showResult' : 'taskOperation.editInputs')}</Button>}
-        <Button size="small" variant="text" onClick={onClose}>{t('collab:resultPanelUx.collapseTask')}</Button>
-        <Button size="small" color="error" variant="text" disabled={disabled} onClick={() => run(() => view.discardTaskDraft())}>{t('ui:taskDraft.discard')}</Button>
-      </Stack>
+  </>;
+  // Results own one scrolling body and one fixed confirmation bar.
+  if (hasResult && !editing) return <>{results?.(<Stack spacing={1}>
+    {context}
+    {notices}
+    <Stack direction="row" justifyContent="space-between" flexWrap="wrap" useFlexGap>
+      <Button size="small" onClick={() => setEditing(true)}>{t('taskOperation.editInputs')}</Button>
+      {discard}
     </Stack>
-  </Stack>;
-  // Results own one scrolling body and one fixed confirmation bar; task controls scroll with the body.
-  if (hasResult && !editing) return <>{results?.(controls)}</>;
-  return <ToolPanel titleProvidedBy={titleProvidedBy} title={sourceDisplayName(sourceType)} onClose={onClose}>
-    {controls}
-    {!task.method && <TextField select fullWidth size="small" SelectProps={{ MenuProps, onOpen }} label={t('taskOperation.method')} value="" onChange={event => {
-      const selected = taskMethodDefaults(event.target.value);
-      const inputIds = ['pcr', 'restriction'].includes(selected.method) ? task.inputIds.slice(0, 1) : task.inputIds;
-      run(() => view.updateTaskDraft({ method: selected.method, inputIds, parameters: selected.parameters }));
-    }}>{['pcr', 'restriction_ligation', 'restriction', 'gibson', 'overlap_pcr', 'golden_gate'].map(kind => {
-      const labels: Record<string, string> = { pcr: 'pcr', restriction_ligation: 'restrictionLigation', restriction: 'restriction', gibson: 'gibson', overlap_pcr: 'overlapPcr', golden_gate: 'goldenGate' };
-      return <MenuItem key={kind} value={kind}>{t('ui:selectionToolbar.operations.' + labels[kind])}</MenuItem>;
-    })}</TextField>}
+  </Stack>)}</>;
+  return <ToolPanel titleProvidedBy={titleProvidedBy} title={t('taskOperation.task')} summary={context} actions={<>
+    {hasResult && <Button size="small" onClick={() => setEditing(false)}>{t('taskOperation.showResult')}</Button>}
+    {discard}
+  </>}>
+
+    {notices}
+    {!task.method && <Stack ref={inert} spacing={0.5}>
+      <Typography component="h3" variant="subtitle2">{t('taskOperation.chooseMethod')}</Typography>
+      {operationChoices.map(({ method: kind, label, icon }) => <Button key={kind} startIcon={<OperationTypeIcon type={icon} decorative />}
+        sx={{ justifyContent: 'flex-start', textAlign: 'start', '& .MuiButton-startIcon': { color: 'text.secondary' } }}
+        onClick={() => {
+          const selected = taskMethodDefaults(kind);
+          const inputIds = ['pcr', 'restriction'].includes(selected.method) ? task.inputIds.slice(0, 1) : task.inputIds;
+          run(() => view.updateTaskDraft({ method: selected.method, inputIds, parameters: selected.parameters }));
+        }}>{t('ui:selectionToolbar.operations.' + label)}</Button>)}
+    </Stack>}
     <Box ref={inert} hidden={!editing || !task.method || !!preparationSelection} sx={{ '& form': { display: 'flex', flexDirection: 'column', gap: 1.5 } }}>
       <Stack spacing={1.5}>
-        {!multiple && <Typography variant="body2" sx={{ overflowWrap: 'anywhere' }}>{materials.find(material => material.id === task.inputIds[0])?.name ?? '#' + task.inputIds[0]}</Typography>}
         {multiple && <InputPreparationEditor task={task} materials={materials} primers={primers} onOpenPrimers={() => view.onNavigateView?.('primers')}
           onChange={(inputIds, inputPreparations) => view.updateTaskDraft({ inputIds, parameters: { inputPreparations } })} onError={cause => setError(errorDisplayMessage(cause))} />}
         {newPcr && <TextField select fullWidth size="small" SelectProps={{ MenuProps, onOpen }} label={t('taskOperation.primerMode')} value={primerDesign ? 'design' : 'existing'} onChange={event => {

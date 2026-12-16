@@ -15,12 +15,16 @@ export function knownWorkspaces(): SessionInfo[] {
       const value: unknown = JSON.parse(localStorage.getItem(key) || 'null');
       if (!value || typeof value !== 'object' || !('sessionId' in value) || !isSessionId(value.sessionId)
         || !('label' in value) || typeof value.label !== 'string' || !('createdAt' in value) || typeof value.createdAt !== 'string') return [];
-      return [{ sessionId: value.sessionId, label: value.label, createdAt: value.createdAt }];
+      const lastUsed = 'lastUsed' in value && typeof value.lastUsed === 'number' ? value.lastUsed : 0;
+      return [{ sessionId: value.sessionId, label: value.label, createdAt: value.createdAt, lastUsed }];
     } catch { return []; } // Damaged recent metadata is not document recovery.
-  });
+  }).sort((a, b) => b.lastUsed - a.lastUsed || b.createdAt.localeCompare(a.createdAt));
+}
+export function recordWorkspaceVisit({ sessionId, label, createdAt }: SessionInfo) {
+  localStorage.setItem(recordKey(sessionId), JSON.stringify({ sessionId, label, createdAt, lastUsed: Date.now() }));
 }
 export function rememberWorkspace(info: SessionInfo) {
-  localStorage.setItem(recordKey(info.sessionId), JSON.stringify(info));
+  recordWorkspaceVisit(info);
   localStorage.setItem(lastKey, info.sessionId);
 }
 export function forgetWorkspace(id: string) {

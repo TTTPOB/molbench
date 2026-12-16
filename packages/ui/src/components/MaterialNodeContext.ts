@@ -6,7 +6,7 @@ import type { ValidatedProject } from '@molbench/core/document/projectEnvelope';
 type Source = ValidatedProject['strategy']['sources'][number];
 
 interface MaterialNodeActions {
-  onContextMenu?: (event: MouseEvent<HTMLElement>, sourceId: Source['id']) => void;
+  onContextMenu?: (event: MouseEvent<HTMLElement>, sourceId: Source['id'], canExtend: boolean) => void;
   failedSourceId?: Source['id'] | null;
   error?: string | null;
   references?: readonly ReferenceObservation[];

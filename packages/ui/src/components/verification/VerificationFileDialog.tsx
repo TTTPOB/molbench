@@ -2,6 +2,7 @@ import { errorDisplayMessage, useTranslation } from '@molbench/i18n';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Button,
+  Typography,
   Table,
   TableBody,
   TableCell,
@@ -14,7 +15,7 @@ import {
 } from '@mui/material';
 import { shallowEqual, useSelector } from 'react-redux';
 import { activateSequencePanel } from '../../config/sequenceViewPanels';
-import { businessError } from '@molbench/protocol/errors';
+import { businessError, businessErrorData } from '@molbench/protocol/errors';
 import { pickSaveFile, writeFile, downloadFile as downloadLocalFile } from '@molbench/utils/browserFileAccess';
 import WorkbenchDialog from '../dialogs/WorkbenchDialog';
 import LoadingState from '../LoadingState';
@@ -31,20 +32,23 @@ interface DialogProps { id: SequenceId; dialogOpen: boolean; setDialogOpen: (ope
 interface PanelProps {
   id: SequenceId;
   onSelectRead?: (name: FileName) => unknown;
+  renderVisibility?: (name: FileName) => React.ReactNode;
   onViewAlignments?: () => unknown;
   uploadLabel?: string;
+  emptyLabel?: string;
   sharedUploadGeneration?: React.MutableRefObject<number>;
 }
 interface Failure { error: unknown; fileName?: string; export?: boolean }
 
 export default function VerificationFileDialog({ id, dialogOpen, setDialogOpen }: DialogProps) {
   const { t } = useTranslation('ui');
-  const { onSelectSequence, getDocumentViewState } = useWorkbenchView();
+  const { onSelectSequence, getDocumentViewState, getMaterialDisplayName } = useWorkbenchView();
   const uploadGeneration = useRef(0);
   const close = () => { uploadGeneration.current++; setDialogOpen(false); };
   return <WorkbenchDialog title={t('ui:verification_files')} open={dialogOpen} onClose={close} className="verification-file-dialog" maxWidth="md" fullWidth
     actions={<Button onClick={close}>{t('ui:close')}</Button>}>
-    <VerificationFilesPanel id={id} sharedUploadGeneration={uploadGeneration} uploadLabel={t('ui:submit_files')} onViewAlignments={async () => {
+    <Typography sx={{ overflowWrap: 'anywhere', fontWeight: 500 }}>#{id} · {getMaterialDisplayName(id)}</Typography>
+    <VerificationFilesPanel id={id} emptyLabel={t('ui:verificationImport.empty')} sharedUploadGeneration={uploadGeneration} uploadLabel={t('ui:submit_files')} onViewAlignments={async () => {
       close(); await onSelectSequence?.(id);
       const owner = getDocumentViewState(), panels = owner?.read('display').panelsShown;
       if (owner && panels) owner.write('display', { panelsShown: activateSequencePanel(panels, 'sequencing') }, 'user');
@@ -52,7 +56,7 @@ export default function VerificationFileDialog({ id, dialogOpen, setDialogOpen }
   </WorkbenchDialog>;
 }
 
-export function VerificationFilesPanel({ id, onSelectRead, onViewAlignments, uploadLabel, sharedUploadGeneration }: PanelProps) {
+export function VerificationFilesPanel({ id, renderVisibility, onSelectRead, onViewAlignments, uploadLabel, emptyLabel, sharedUploadGeneration }: PanelProps) {
   const { t } = useTranslation('ui');
   const files = useSelector((state: { cloning: ProjectSnapshotData }) => state.cloning.files.filter(file => file.sequence_id === id), shallowEqual);
   const fileNames = files.map(file => file.file_name);
@@ -84,7 +88,9 @@ export function VerificationFilesPanel({ id, onSelectRead, onViewAlignments, upl
       await handleFileUpload(files);
       setLoadingMessage('');
     } catch (e) {
-      setFailure({ error: e, fileName: files.map(file => file.name).join(', ') });
+      const { params, details } = businessErrorData(e);
+      const named = typeof params === 'object' && 'name' in params && params.name;
+      setFailure({ error: e, fileName: 'fileName' in details && typeof details.fileName === 'string' ? details.fileName : named ? undefined : files.map(file => file.name).join(', ') });
       setLoadingMessage('');
     }
   }, [handleFileUpload, t]);
@@ -120,30 +126,38 @@ export function VerificationFilesPanel({ id, onSelectRead, onViewAlignments, upl
         <LoadingState label={loading} />
       )}
 
-      <TableContainer component={Paper} sx={{ maxHeight: 170 }}>
-        <Table>
-          <TableHead>
+      {!hasSequencingFile && !loading && emptyLabel && (
+        <Typography color="text.secondary" variant="body2" sx={{ mt: 1 }}>{emptyLabel}</Typography>
+      )}
+      {hasSequencingFile && <TableContainer component={Paper} sx={{ maxHeight: onSelectRead ? '45dvh' : 170 }}>
+        <Table sx={{ tableLayout: 'fixed' }}>
+          <colgroup>
+            <col style={{ width: renderVisibility ? 116 : 80 }} />
+            <col />
+            {!onSelectRead && <col style={{ width: '25%' }} />}
+          </colgroup>
+          {!onSelectRead && <TableHead>
             <TableRow>
               <TableCell />
               <TableCell>{t('ui:file_name_282')}</TableCell>
               <TableCell>{t('ui:type')}</TableCell>
             </TableRow>
-          </TableHead>
+          </TableHead>}
           <TableBody>
             {fileNames.map((fileName) => (
-              <SequencingFileRow key={fileName} fileName={fileName} removeFile={removeFile} downloadFile={downloadFile} onSelectRead={onSelectRead} />
+              <SequencingFileRow key={fileName} visibility={renderVisibility?.(fileName)} fileName={fileName} removeFile={removeFile} downloadFile={downloadFile} onSelectRead={onSelectRead} />
             ))}
           </TableBody>
         </Table>
-      </TableContainer>
+      </TableContainer>}
 
       {error && (
         <Box sx={{ mt: 2 }}>
-          <Alert severity="error">{error}</Alert>
+          <Alert severity="error" sx={{ overflowWrap: 'anywhere' }}>{error}</Alert>
         </Box>
       )}
 
-      <Box sx={{ display: 'flex', justifyContent: 'center', mt: 2, gap: 2 }}>
+      <Box sx={{ display: 'flex', justifyContent: 'center', flexWrap: 'wrap', mt: 2, gap: 2 }}>
         <ImportSequencingFilesInput onFileChange={onFileChange} label={uploadLabel || t('ui:import_sequencing_files')} disabled={!!loading} />
 
         {hasSequencingFile && onViewAlignments && (

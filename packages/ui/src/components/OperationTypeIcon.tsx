@@ -5,8 +5,7 @@ import type { Entry } from '@molbench/protocol/schema';
 import { useTranslation } from '@molbench/i18n';
 import AddBoxOutlined from '@mui/icons-material/AddBoxOutlined';
 import ArchitectureOutlined from '@mui/icons-material/ArchitectureOutlined';
-import AutoFixHighOutlined from '@mui/icons-material/AutoFixHighOutlined';
-import BiotechOutlined from '@mui/icons-material/BiotechOutlined';
+import { createSvgIcon } from '@mui/material/utils';
 import CallMergeOutlined from '@mui/icons-material/CallMergeOutlined';
 import CloudDownloadOutlined from '@mui/icons-material/CloudDownloadOutlined';
 import CompareArrowsOutlined from '@mui/icons-material/CompareArrowsOutlined';
@@ -27,9 +26,7 @@ import HubOutlined from '@mui/icons-material/HubOutlined';
 import JoinInnerOutlined from '@mui/icons-material/JoinInnerOutlined';
 import LabelOutlined from '@mui/icons-material/LabelOutlined';
 import LinearScaleOutlined from '@mui/icons-material/LinearScaleOutlined';
-import LinkOutlined from '@mui/icons-material/LinkOutlined';
 import MapOutlined from '@mui/icons-material/MapOutlined';
-import MergeTypeOutlined from '@mui/icons-material/MergeTypeOutlined';
 import RefreshOutlined from '@mui/icons-material/RefreshOutlined';
 import ReplayOutlined from '@mui/icons-material/ReplayOutlined';
 import ScienceOutlined from '@mui/icons-material/ScienceOutlined';
@@ -40,13 +37,31 @@ import TuneOutlined from '@mui/icons-material/TuneOutlined';
 import UploadFileOutlined from '@mui/icons-material/UploadFileOutlined';
 import VerticalAlignCenterOutlined from '@mui/icons-material/VerticalAlignCenterOutlined';
 
+const PcrIcon = createSvgIcon(
+  <path d="M1 5h6L4 1h3l5 6H1zm0 4h22v2H1zm0 4h22v2H1zm22 6h-6l3 4h-3l-5-6h11z" />,
+  'Pcr',
+);
+
+const GoldenGateIcon = createSvgIcon(
+  <path fill="none" stroke="currentColor" strokeWidth="2.8" d="M5.5 15A8.5 8.5 0 1 1 18.5 15M7 16q5 3.6 10 0M7 20.8q5 3.6 10 0" />,
+  'GoldenGate',
+);
+const LigationIcon = createSvgIcon(<path d="M1 6h8v4h4v4H9v4H1zM11 6h12v12H11v-2h4V8h-4z" />, 'Ligation');
+const OverlapPcrIcon = createSvgIcon(
+  <path d="M1 5h15v5H1zm7 9h15v5H8zm0-3h8v2H8z" />,
+  'OverlapPcr',
+);
+
+export const ForwardPrimerIcon = createSvgIcon(<path d="M2 6h12V3l8 6-8 6v-3H2zm0 11h20v2H2z" />, 'ForwardPrimer');
+export const ReversePrimerIcon = createSvgIcon(<path d="M22 18H10v3l-8-6 8-6v3h12zM2 5h20v2H2z" />, 'ReversePrimer');
+
 // Canonical categories are shared UI vocabulary, not new domain operation types.
 const icons: Record<string, typeof HelpOutline> = {
-  initial: HomeOutlined, pcr: BiotechOutlined, restriction: ContentCutOutlined, ligation: LinkOutlined,
-  gibson: ExtensionOutlined, homologous: CompareArrowsOutlined, goldenGate: AutoFixHighOutlined,
+  initial: HomeOutlined, pcr: PcrIcon, restriction: ContentCutOutlined, ligation: LigationIcon,
+  gibson: ExtensionOutlined, homologous: CompareArrowsOutlined, goldenGate: GoldenGateIcon,
   gateway: DoorFrontOutlined, hybridization: JoinInnerOutlined, crispr: GpsFixedOutlined,
   recombinase: ShuffleOutlined, polymerase: TrendingFlatOutlined, reverseComplement: SwapHorizOutlined,
-  overlapPcr: MergeTypeOutlined, inFusion: CallMergeOutlined, inVivo: HubOutlined,
+  overlapPcr: OverlapPcrIcon, inFusion: CallMergeOutlined, inVivo: HubOutlined,
   file: UploadFileOutlined, paste: ContentPasteOutlined, repository: CloudDownloadOutlined, genome: MapOutlined,
   annotation: LabelOutlined, primerLibrary: ScienceOutlined, primerDesign: ArchitectureOutlined,
   primerBinding: LinearScaleOutlined, terminal: VerticalAlignCenterOutlined, edit: EditOutlined,
@@ -81,6 +96,15 @@ const methods: Record<string, string> = {
   edit: 'edit', 'Finalize draft': 'draft',
 };
 const editTypes: Record<string, string> = { feature: 'annotation', annotation: 'annotation', sequence: 'edit', primer: 'primerBinding', 'primer-window': 'primerBinding', 'terminal-edit': 'terminal' };
+
+export const operationChoices = [
+  { method: 'pcr', label: 'pcr', icon: 'pcr' },
+  { method: 'restriction_ligation', label: 'restrictionLigation', icon: 'ligation' },
+  { method: 'restriction', label: 'restriction', icon: 'restriction' },
+  { method: 'gibson', label: 'gibson', icon: 'gibson' },
+  { method: 'overlap_pcr', label: 'overlapPcr', icon: 'overlapPcr' },
+  { method: 'golden_gate', label: 'goldenGate', icon: 'goldenGate' },
+] as const;
 
 export function historyOperationType(entry: Entry, initial = false) {
   const operation: Pick<NonNullable<Entry['operation']>, 'method' | 'kind' | 'sourceType'> = entry.operation ?? {};

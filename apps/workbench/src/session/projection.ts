@@ -1,9 +1,11 @@
 import { t } from '@molbench/i18n';
-import { supersededMaterialIds } from '@molbench/utils/projectMaterials';
+import { equal } from '@molbench/core/document/shared';
+import { documentQualifiers, projectMaterials } from '../workspace/tabPaths.ts';
 import { unstable_batchedUpdates as batch } from 'react-dom';
 import { projectSnapshotData, projectSequenceData } from '@molbench/core/sequenceProjection';
 import { projectSnapshotReplaced } from '@molbench/ui/state/cloning';
 import materialDisplayName from '@molbench/ui/hooks/materialDisplayName';
+import { usesOriginalSource } from '../files/fileBindings.ts';
 import { createDraftBiology } from './draftBiology.ts';
 import type { SessionSnapshot } from '../../../bridge/snapshot.ts';
 import type { createSessionMirror } from './mirror.ts';
@@ -47,14 +49,28 @@ type ProjectionPeer = {
   key: OpenedDocument['documentKey']; kind: OpenedDocument['kind']; snapshot: State;
   selectedData: ReturnType<typeof createSelectedDataReader>;
   nativeDocument: Pick<NonNullable<OpenedDocument['recovery']['document']>, 'rootMoleculeId'>;
-  origin: object;
+  origin: import('./createRuntime.ts').DocumentData['origin'];
+  binding: OpenedDocument['binding'];
+  handle: FileSystemFileHandle | null;
 };
+function searchOrigin(session: ProjectionPeer, roots: readonly { rootId: string; label: string }[]) {
+  const { origin, binding, handle } = session;
+  if (!binding || usesOriginalSource(session)) return { ...origin, path: origin.path ?? undefined };
+  if (binding.owner === 'cli') return { path: binding.cliPath, fileName: binding.displayName, sourceHandle: null };
+  const location = binding.rootLocation;
+  const label = location && roots.find(root => root.rootId === location.rootId)?.label;
+  const path = location ? [label, location.relPath].filter(Boolean).join('/')
+    : (binding.bindingId === origin.sourceBindingId && origin.path) || binding.displayName;
+  return { path, fileName: binding.displayName, sourceHandle: handle };
+}
+
 type ProjectionRuntime = Parameters<typeof createDraftBiology>[0] & Pick<ProjectionPeer, 'key' | 'kind' | 'snapshot'> & {
   activeDocument: ViewKey | null; projectSection: unknown; projectedState?: State; paintAgentSelection?: () => unknown;
   currentSequenceId: (viewKey?: ViewKey | null) => number | null;
   workspace: {
-    activeDocument: ViewKey | null; documents: readonly { key: ViewKey; kind: string }[];
+    activeDocument: ViewKey | null; documents: import('./createRuntime.ts').WorkspaceData['documents'];
     sessions: ReadonlyMap<string, ProjectionPeer>;
+    library: { state: { roots: readonly { rootId: string; label: string }[] } };
     projectFor: (viewKey: ViewKey | null) => ProjectionPeer | null | undefined;
     documentSession: (viewKey: ViewKey | null) => object | null | undefined;
   };
@@ -91,18 +107,27 @@ export function installProjection<FileStatus extends { state: string }>({ r, c, 
       mainSequenceId: id }));
     if (changed) for (const listener of editorSourceListeners) listener();
   };
+  let publishedSequencing: { id: number | null; molecule: ReturnType<typeof selectedData> | null;
+    files: State['project']['strategy']['files']; publish: Awaited<ReturnType<PrepareSequencing>> } | undefined;
   const prepareProjectView = async ({ preserveSection = false, viewKey = r.activeDocument }: ViewOptions = {}) => {
     const s = c.getState(), view = r.workspace.documents.find(item => item.key === viewKey);
     const id = r.currentSequenceId(viewKey);
     const data = id === null ? null : selectedData(id, s);
-    const commitSequencing = await prepareSequencing({ documentKey: r.key, sequenceId: id, molecule: data,
-      files: projectSnapshotData(s.project).files, readAttachment: (attachmentId: Parameters<Controller['getAttachment']>[0]) => c.getAttachment(attachmentId) });
+    const { files } = s.project.strategy;
+    const previous = publishedSequencing;
+    // Same document: saved rows retain identity and attachment IDs cannot acquire different bytes.
+    // A description edit can rebuild selectedData's strategy cache without changing the reference.
+    const commitSequencing = previous && previous.id === id && previous.files === files
+      && (previous.molecule === data || equal(previous.molecule, data)) ? previous.publish
+      : await prepareSequencing({ documentKey: r.key, sequenceId: id, molecule: data, files,
+        readAttachment: (attachmentId: Parameters<Controller['getAttachment']>[0]) => c.getAttachment(attachmentId) });
     return () => {
       draftBiology.update(s);
       publishProjectSnapshot(s, id, data);
       if (view?.kind === 'project' && id === null && r.projectSection === 'sequence') setProjectSection('process');
       else if (id !== null && !preserveSection) setProjectSection('sequence');
       commitSequencing();
+      publishedSequencing = { id, molecule: data, files, publish: commitSequencing };
       r.paintAgentSelection?.();
       r.projectedState = s;
     };
@@ -118,13 +143,13 @@ export function installProjection<FileStatus extends { state: string }>({ r, c, 
     const s = r.snapshot;
     const w = r.workspace, projectSession = w?.projectFor(w.activeDocument);
     const project = projectSession?.snapshot.project;
-    const superseded = project ? supersededMaterialIds({ ...project.strategy, target: project.target, replayRecipes: project.replayRecipes, keepInputBaselines: project.keepInputBaselines }) : new Set();
-    const projectRecords = project ? project.strategy.sequences.filter(sequence => sequence.type === 'TextFileSequence' && !superseded.has(sequence.id)).map(sequence => ({
+    const materials = projectMaterials(project);
+    const projectRecords = projectSession ? materials.map(sequence => ({
       key: projectSession.key + ':sequence:' + sequence.id, documentKey: projectSession.key, sequenceId: sequence.id, data: projectSession.selectedData(sequence.id),
       recordName: projectSession.selectedData(sequence.id).name, origin: 'project', recordIndex: 0 })) : [];
     const openedRecords = [...w.sessions.values()].filter(session => session.kind === 'molecule').map(session => {
       const id = session.nativeDocument.rootMoleculeId, data = session.selectedData(id);
-      return { key: session.key, documentKey: session.key, sequenceId: id, data, recordName: data.name, origin: 'opened', ...session.origin };
+      return { key: session.key, documentKey: session.key, sequenceId: id, data, recordName: data.name, origin: 'opened', ...searchOrigin(session, w.library.state.roots) };
     });
     const currentRecord = r.kind === 'molecule' ? openedRecords.find(record => record.key === r.key)
       : projectRecords.find(record => record.documentKey === r.key && record.sequenceId === r.currentSequenceId());
@@ -132,7 +157,26 @@ export function installProjection<FileStatus extends { state: string }>({ r, c, 
       sequenceId: record.sequenceId, label: record.recordName, sequenceData: record.data, kind: record.origin === 'project' ? 'node' : 'dna' }));
     if (s.draft) comparisonSources.push({ key: r.key + ':parent:' + s.draft.targetId, documentKey: r.key, sequenceId: s.draft.targetId,
       label: t('collab:materialComparison.beforeDraft', { name: s.draft.baseSequenceData.name }), sequenceData: s.draft.baseSequenceData, kind: 'parent' });
-    return { currentRecord, openedRecords, projectRecords, comparisonSources };
+    const comparisonPrefixes = () => {
+      const prefixes = new Map<string, string>();
+      materials.forEach(({ choicePrefix }, index) => {
+        if (choicePrefix) prefixes.set(projectRecords[index].key, choicePrefix);
+      });
+      const opened = new Map(openedRecords.map(record => [record.key, record]));
+      const files = w.documents.filter(tab => tab.kind === 'molecule').map(tab => {
+        const record = opened.get(tab.sessionKey);
+        return { key: tab.sessionKey, name: tab.name || record?.fileName || record?.recordName || '', path: record?.path || tab.sourcePath };
+      });
+      const qualifiers = documentQualifiers(files);
+      for (const { key, name } of files) {
+        const qualifier = qualifiers.get(key);
+        const file = qualifier?.numbered ? `${qualifier.suffix} ${name}` : qualifier?.fullName ?? name;
+        if (file !== opened.get(key)?.recordName) prefixes.set(key, `${file} · `);
+      }
+      if (currentRecord) prefixes.set(currentRecord.key, `${prefixes.get(currentRecord.key) ?? ''}${t('collab:shared.currentDna')} · `);
+      return prefixes;
+    };
+    return { currentRecord, openedRecords, projectRecords, comparisonSources, comparisonPrefixes };
   };
   const toolRuntime = Object.assign(r, { toolRecords });
   const openTool = (type: WorkbenchTool['type'], params: WorkbenchToolParameters = {}) => {

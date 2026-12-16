@@ -1,4 +1,5 @@
 import { closeSync, fchmodSync, fsyncSync, lstatSync, openSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { isNativeArchiveName, parseProjectArchive } from '@molbench/core/document/projectArchive';
 import { randomUUID } from 'node:crypto';
 import { cliEnvironment, requireCliEnvironment } from './environment.ts';
 import { basename, dirname, extname, join, relative, resolve } from 'node:path';
@@ -16,6 +17,24 @@ type ExportDestination = { kind: 'export'; path: string; force: boolean; format:
 
 const FORMATS = ['native', 'genbank', 'fasta', 'primers'];
 const fileDiskState = ({ mtimeMs, size }: Pick<Stats, 'mtimeMs' | 'size'>) => ({ mtimeMs, size });
+
+function readNativeFile(operation: string, input: unknown, cwd: string) {
+  if (typeof input !== 'string' || !input) throw new CliError('CLI_REQUIRED_FIELD', { params: { operation, field: 'path' } });
+  const path = resolve(cwd, input);
+  if (!isNativeArchiveName(path)) throw new CliError('CLI_NATIVE_FILE_REQUIRED', { params: { path } });
+  let bytes, diskState;
+  try { bytes = readFileSync(path); diskState = fileDiskState(statSync(path)); }
+  catch (cause) { if (!(cause instanceof Error)) throw cause; const error: Error & { code?: unknown } = cause; throw new CliError('CLI_FILE_UNREADABLE', { params: { path, reason: error.code } }); }
+  return { path, bytes, diskState };
+}
+
+export async function inspectFile(input: unknown, cwd = process.cwd()) {
+  const { path, bytes } = readNativeFile('inspect-file', input, cwd);
+  const kind = /\.mbmol$/i.test(path) ? 'molecule' : 'project';
+  const { project } = await parseProjectArchive(bytes, { kind, lazy: true });
+  if (kind === 'molecule') return { kind } as const;
+  return { kind: 'project', projectDetails: { name: project.name ?? null, description: project.strategy.description ?? '' } } as const;
+}
 
 export function readCliRootMarker(directory: string) {
   return parseRootMarker(readFileSync(join(directory, ROOT_MARKER_FILE), 'utf8'));
@@ -38,14 +57,25 @@ function locateCliFile(path: string) {
 
 /** Bind local input/output paths without teaching the browser about CLI filesystem IO. */
 export function prepareFileCommand(name: OperationName, params: Record<string, unknown>, { cwd, env }: { cwd: string; env?: NodeJS.ProcessEnv }): SaveDestination | ExportDestination | null {
+  if (name === 'previewVerificationImport') {
+    const { filePaths, files } = params;
+    if (filePaths === undefined && files === undefined) throw new CliError('CLI_REQUIRED_FIELD', { params: { operation: name, field: 'filePaths', alternative: 'files' } });
+    if (filePaths !== undefined) {
+      if (files !== undefined) throw new CliError('CLI_INVALID_VALUE', { params: { field: 'filePaths', expected: 'local paths without --files' } });
+      if (!Array.isArray(filePaths) || !filePaths.length || !filePaths.every(path => typeof path === 'string' && path.length)) {
+        throw new CliError('CLI_INVALID_VALUE', { params: { field: 'filePaths', expected: 'a non-empty array of file paths' } });
+      }
+      params.files = filePaths.map(file => {
+        const path = resolve(cwd, file);
+        try { return { name: basename(path), contentBase64: readFileSync(path).toString('base64') }; }
+        catch (cause) { throw new CliError('CLI_FILE_UNREADABLE', { params: { field: 'filePaths', path, reason: cause instanceof Error && 'code' in cause ? cause.code : undefined } }); }
+      });
+      delete params.filePaths;
+    }
+  }
   if (name === 'open') {
-    if (typeof params.path !== 'string' || !params.path) throw new CliError('CLI_REQUIRED_FIELD', { params: { operation: name, field: 'path' } });
     if (params.file !== undefined) throw new CliError('CLI_UNKNOWN_FIELD', { params: { operation: name, field: 'file', allowed: ['path'] } });
-    const path = resolve(cwd, params.path);
-    if (!/\.(mbproj|mbmol)$/i.test(path)) throw new CliError('CLI_NATIVE_FILE_REQUIRED', { params: { path } });
-    let bytes, diskState;
-    try { bytes = readFileSync(path); diskState = fileDiskState(statSync(path)); }
-    catch (cause) { if (!(cause instanceof Error)) throw cause; const error: Error & { code?: unknown } = cause; throw new CliError('CLI_FILE_UNREADABLE', { params: { path, reason: error.code } }); }
+    const { path, bytes, diskState } = readNativeFile(name, params.path, cwd);
     const rootLocation = locateCliFile(path);
     delete params.path; params.file = { name: basename(path), path, contentBase64: bytes.toString('base64'), diskState, cliEnvironment: cliEnvironment({ env }), ...(rootLocation && { rootLocation }) };
   }

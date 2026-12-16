@@ -1,0 +1,10 @@
+@container properties (width < 540px) {
+  .property-layout {
+    flex-direction: column;
+    --property-index-display: none;
+    --property-menu-display: inline-flex;
+    --property-panel-padding: 2px;
+    --property-toolbar-padding: 4px;
+    --property-toolbar-gap: 2px;
+  }
+}

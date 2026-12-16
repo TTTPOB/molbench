@@ -18,15 +18,17 @@ import { recordMolecule } from '@molbench/utils/sequenceRecord';
 export type SelectionMaterialInput = { sequenceId: number; span?: Span; fragment?: unknown; name?: string };
 
 /** Materialize only a real complete-digest candidate; never silently perform a partial digest. */
-export async function prepareSelectionMaterial(project: ValidatedProject, command: SelectionMaterialInput, request: NonNullable<Parameters<typeof createApi>[0]>['request'], actor = 'human') {
+export async function prepareSelectionMaterial(project: ValidatedProject, command: SelectionMaterialInput, request: NonNullable<Parameters<typeof createApi>[0]>['request'], sourceKind: 'project' | 'molecule' = 'project') {
   if ((command.span === undefined) === (command.fragment === undefined)) throw businessError('SELECTION_MATERIAL_GEOMETRY_REQUIRED');
   const data = projectSequenceData(project, command.sequenceId);
   const context = { length: data.sequence.length, circular: !!data.circular };
   const name = materialName(command.name ?? uniqueMaterialName((data.name || 'DNA').replace(/\s+/g, '_') + '_fragment',
     project.strategy.sequences.map(sequence => lookupMaterialName(sequence.id, recordMolecule(sequence), project).name ?? '')));
   let proposed: ValidatedProject, outputId: number;
+  let destination: 'new-molecule' | 'current-document';
   let warnings: unknown[] = [];
   if (command.fragment !== undefined) {
+    destination = sourceKind === 'molecule' ? 'new-molecule' : 'current-document';
     const fragment = validateFragmentShape(command.fragment), geometry = fragmentGeometry(fragment, context);
     const enzymes = [...new Set([fragment.left, fragment.right].flatMap(end => end.source.kind === 'cut' ? [end.source.enzymeName] : []))];
     if (!enzymes.length) throw businessError('SELECTION_MATERIAL_CUT_REQUIRED');
@@ -52,6 +54,7 @@ export async function prepareSelectionMaterial(project: ValidatedProject, comman
     proposed = validateProject(applied.project); outputId = applied.outputId;
     retainReplayRecipe(proposed, candidate, computed, { outputId });
   } else {
+    destination = 'new-molecule';
     const span = validateSpan(command.span, context);
     const edited = prepareSequenceEdit(data, [
       normalizeEditEvent({ kind: 'extract', span }), normalizeEditEvent({ kind: 'topology', circular: false }),
@@ -64,6 +67,6 @@ export async function prepareSelectionMaterial(project: ValidatedProject, comman
   }
   writeMaterialName(proposed, outputId, name);
   const { sequence } = projectMolecule(proposed, outputId);
-  return { kind: 'project' as const, project: proposed, outputId, sequence, ...sequenceSummary(sequence, projectSequenceData(proposed, outputId)),
+  return { kind: 'project' as const, project: proposed, destination, outputId, sequence, ...sequenceSummary(sequence, projectSequenceData(proposed, outputId)),
     label: { code: 'SELECTION_MATERIAL_CREATED', params: {} }, warnings };
 }

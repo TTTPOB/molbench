@@ -344,21 +344,26 @@ export function detachReferenceSource(source: ValidatedProject['strategy']['sour
   source.type = 'ManuallyTypedSource';
 }
 
+// References may be staged; confirming the edit still requires detaching them.
+export function canStageContentEdit(project: ValidatedProject, targetId: number, independent: boolean) {
+  const source = project.strategy.sources.find(item => item.id === targetId);
+  return independent || !!source?.project_reference || (!!source && startingSourceTypes.has(source.type ?? '')
+    && source.input.length === 0 && !project.replayRecipes?.[targetId]);
+}
+
 export function assertContentEditable(project: ValidatedProject, targetId: number, before: Partial<Molecule>, after: Partial<Molecule>,
   { independent = false, staging = false, detachReference = false }: { independent?: boolean; staging?: boolean; detachReference?: boolean } = {}) {
   if (!biologicalContentChanged(before, after)) return false;
-  const source = project.strategy.sources.find(item => item.id === targetId);
-  const reference = source?.project_reference;
-  if (reference) {
-    if (!staging && detachReference !== true) {
+  requireCore(canStageContentEdit(project, targetId, independent),
+    'OPERATION_PRODUCT_CONTENT_READ_ONLY', 'Edit upstream materials or operation parameters, then explicitly recompute', { targetId });
+  if (!staging && !detachReference) {
+    const reference = project.strategy.sources.find(item => item.id === targetId)?.project_reference;
+    if (reference) {
       const { rooted, relative_path } = reference;
       const locator = { rooted, relative_path };
       const affectedSteps = inputImpact(project, [targetId]);
       throw businessError('REFERENCE_DETACH_REQUIRED', { targetId, locator, affectedSteps }, { affectedSteps });
     }
-  } else if (!independent) {
-    requireCore(source && startingSourceTypes.has(source.type ?? '') && source.input.length === 0 && !project.replayRecipes?.[targetId],
-      'OPERATION_PRODUCT_CONTENT_READ_ONLY', 'Edit upstream materials or operation parameters, then explicitly recompute', { targetId });
   }
   return true;
 }

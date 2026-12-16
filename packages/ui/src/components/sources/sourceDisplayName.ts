@@ -7,6 +7,10 @@ type LigationReader = (id: number) => Pick<Molecule, 'circular' | 'overhang_cric
 
 // Stable source IDs are never replaced with localized labels in requests or state.
 const sourceLabelKeys: Readonly<Partial<Record<string, string>>> = {
+  PCRSource: 'selectionToolbar.operations.pcr',
+  GatewaySource: 'operationTypes.gateway',
+  CRISPRSource: 'operationTypes.crispr',
+  InFusionSource: 'operationTypes.inFusion',
   UploadedFileSource: 'import_from_local_file',
   ProjectReferenceSource: 'entityTypes.reference',
 
@@ -26,7 +30,6 @@ const sourceLabelKeys: Readonly<Partial<Record<string, string>>> = {
   CreLoxRecombinationSource: 'cre_lox_recombination',
   RecombinaseSource: 'recombinase',
 };
-const properNames: Readonly<Partial<Record<string, string>>> = { PCRSource: 'PCR', CRISPRSource: 'CRISPR', GatewaySource: 'Gateway', InFusionSource: 'In-Fusion' };
 
 // Only joined physical termini determine the name; free outer ends do not.
 // The saved input orientation swaps which recorded terminal participates.
@@ -56,5 +59,11 @@ function recordedLigationKey(source: LigationSource | null | undefined, readMole
 
 export function sourceDisplayName(type: Source['type'], { source, readMolecule }: { source?: LigationSource | null; readMolecule?: LigationReader } = {}) {
   const key = type === 'LigationSource' ? recordedLigationKey(source, readMolecule) : type == null ? undefined : sourceLabelKeys[type];
-  return key ? t('ui:' + key) : (type == null ? undefined : properNames[type]) || type;
+  return key ? t('ui:' + key) : type;
+}
+
+// Only an explicit draft choice identifies the entry point; saved steps share a source type.
+export function taskDisplayName(type: Source['type'], taskType: unknown, options?: Parameters<typeof sourceDisplayName>[1]) {
+  if (type === 'RestrictionAndLigationSource' && taskType === 'golden_gate') return t('ui:selectionToolbar.operations.goldenGate');
+  return sourceDisplayName(type, options) || t('collab:selectionTaskConflict.choose');
 }

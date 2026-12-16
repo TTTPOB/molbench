@@ -33,7 +33,7 @@
   width: 100%;
   max-width: 760px;
 }
-.cs-bus + .cs-product { margin-top: var(--cs-connector-gap, 36px); }
+.cs-bus + .cs-product { margin-top: 32px; }
 .cs-product > .mini-sequence-map { width: 100%; text-align: center; }
 .cs-bus, .cs-branches {
   display: flex;
@@ -63,14 +63,8 @@
   padding: 0 8px;
 }
 
-/* The branch note sits between the bus and the input's own map: what this step takes
-   from that material, plus its recorded direction. Two lines are enough for the
-   recorded span, enzyme and direction; the full text stays in the title. */
 .cs-branch-label {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  overflow: hidden;
+  text-wrap: balance;
   max-width: 100%;
   font-size: 11px;
   line-height: 1.35;
@@ -84,6 +78,9 @@
 .cs-branch[data-linear] {
   max-width: 380px;
 }
+
+.cs-branch[tabindex="0"] { cursor: pointer; }
+.cs-branch[tabindex="0"]:focus-visible { outline: 2px solid var(--workbench-accent, #1769AA); outline-offset: 3px; }
 
 .cs-branch > .mini-sequence-map {
   width: 100%;
@@ -101,7 +98,14 @@
   line-height: 1.35;
   text-align: center;
   overflow-wrap: anywhere;
+}
+
+.cs-branch[tabindex="0"] > .cs-map-caption { order: -1; }
+
+.cs-branch[tabindex="0"] .cs-map-name {
   color: var(--workbench-accent, #1769AA);
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }
 
 .cs-map-caption-meta {

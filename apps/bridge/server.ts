@@ -156,6 +156,9 @@ export function createBridgeServer({ config = loadConfig().config, stateDir = co
           res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', connection: 'keep-alive', 'x-accel-buffering': 'no' }); res.flushHeaders();
           if (viewport === 'agent') { agents.add(res); req.on('close', () => { agents.delete(res); lastActive = Date.now(); }); }
           else {
+            // Native retries carry the SSE id; a recreated EventSource uses the query flag.
+            const resume = req.headers['last-event-id'] === 'resume' || url.searchParams.get('resume') === '1';
+            if (resume && browserId && browserId !== id) { event(res, 'taken-over', {}); res.end(); return; }
             const generation = ++connecting;
             if (browser && browserId !== id) {
               event(browser, 'flush-request', { reason: 'takeover' });
@@ -165,7 +168,8 @@ export function createBridgeServer({ config = loadConfig().config, stateDir = co
             }
             if (browser) browser.end();
             clearTimeout(browserReconnectTimer ?? undefined); browserReconnectTimer = null;
-            const changedPage = browserId !== id; browserId = id; browser = res; selectionPending = false;
+            const changedPage = browserId !== id;
+            browserId = id; browser = res; selectionPending = false;
             // Unsubmitted local edits belong to the old page, never to a new viewport.
             if (changedPage) for (const key of session.editing.keys()) session.clearEditing(key);
             req.on('close', () => { if (browser === res) {
@@ -176,6 +180,7 @@ export function createBridgeServer({ config = loadConfig().config, stateDir = co
               }, browserReconnectWaitMs);
               browserReconnectTimer.unref();
             } });
+            res.write('id: resume\n');
           }
           event(res, 'state', session.snapshot()); event(res, 'agent-requests', { requests: [...session.agentRequests] }); return;
         }

@@ -107,7 +107,7 @@ function spread(items: DockItem[], extent: number, horizontal: boolean, view: Vi
   for (const block of blocks) for (let i = block.first; i <= block.last; i++) items[i].preferred = offsets[i] + value(block);
 }
 
-export function dockGraphConnections(graph: { nodes: readonly Node[]; edges: readonly Edge[] }, activeId: number | null, zoom: number, view: View, relatedIds?: ReadonlySet<number> | null) {
+export function dockGraphConnections(graph: { nodes: readonly Node[]; edges: readonly Edge[] }, activeId: number | null, zoom: number, view: View, relatedIds: ReadonlySet<number> | null | undefined, dockHeight: (node: Node) => number) {
   const project = (node: Node): Node => ({ id: node.id, x: node.x * zoom - view.left, y: node.y * zoom - view.top, width: node.width * zoom, height: node.height * zoom });
   const active = graph.nodes.find(node => node.id === activeId);
   if (!active) return [];
@@ -140,9 +140,10 @@ export function dockGraphConnections(graph: { nodes: readonly Node[]; edges: rea
       if (!entry) continue;
       entry.x = Math.max(0, Math.min(entry.x, view.width)); entry.y = Math.max(0, Math.min(entry.y, view.height));
     }
-    const item: DockItem = { node, edge, entry, side: entry.side, width: rect.width, height: rect.height,
+    const height = dockHeight(node) * zoom;
+    const item: DockItem = { node, edge, entry, side: entry.side, width: rect.width, height,
       x: entry.side === 'left' ? 0 : entry.side === 'right' ? view.width - rect.width : entry.x - rect.width / 2,
-      y: entry.side === 'top' ? 0 : entry.side === 'bottom' ? view.height - rect.height : entry.y - rect.height / 2 };
+      y: entry.side === 'top' ? 0 : entry.side === 'bottom' ? view.height - height : entry.y - height / 2 };
     items.push(item);
   }
   const sideOrder: Record<Side, number> = { top: 0, left: 1, right: 2, bottom: 3 };

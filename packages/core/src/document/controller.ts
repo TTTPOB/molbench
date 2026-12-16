@@ -1226,8 +1226,14 @@ function controllerFromRuntime(initial: Runtime, now: () => number, applyCandida
     if (runtime.descriptionDraft !== null) throw businessError('WORKBENCH_CREATE_RUNTIME_UNCOMMITTED_DESCRIPTION');
   }
 
-  function exportProject(): PersistentEnvelope<ValidatedHistory> {
-    assertDescriptionCommitted();
+  function exportProject(descriptionHistoryCandidateId?: string): PersistentEnvelope<ValidatedHistory> {
+    if (descriptionHistoryCandidateId === undefined) assertDescriptionCommitted();
+    else {
+      const { candidate, preview } = selectedCandidate(runtime, { candidateId: descriptionHistoryCandidateId });
+      if (preview.method !== 'previewProjectDetails' || candidate.kind !== 'project' || runtime.descriptionDraft === null
+        || candidate.project.strategy.description !== runtime.descriptionDraft || candidate.project.name !== runtime.project.name
+        || !equal(candidate.project.strategy.globalPrimerSettings, runtime.project.strategy.globalPrimerSettings)) throw businessError('STALE_PREVIEW');
+    }
     if (requiresDraftResolution(runtime)) noDraft(runtime);
     prepareHistory();
     const envelope = { ...copy(runtime.envelope), project: copy(runtime.project), history: copy(runtime.history),

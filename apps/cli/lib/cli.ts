@@ -7,11 +7,13 @@ import { bindOptions, splitArgv, splitGlobalOptions } from './args.ts';
 import { execute, commandName, type ExecuteOptions, type SuccessReceipt } from './execute.ts';
 import { formatFailure } from './failure-format.ts';
 import { formatDeletionReport, formatResult } from './format.ts';
-import { commandHelp, globalHelp, useHelp, libraryHelp } from './help.ts';
-import { FLAG_FIELDS, isCommand } from './registry.ts';
+import { inspectFile } from './files.ts';
+import { commandHelp, globalHelp, inspectFileHelp, localCommands, searchHelp, useHelp as documentUseHelp, libraryHelp } from './help.ts';
+import { FLAG_FIELDS, commandNames, isCommand } from './registry.ts';
+import { suggestCommand } from './suggest.ts';
 import { object } from './bridge.ts';
 import { runPython } from './py.ts';
-import { setup, deleteSession, showSession, formatSessionShow, setupHelp, setupSkill, setupSkillHelp, formatSkillInstall, sessionHelp, type ConnectionInteraction } from './setup.ts';
+import { setup, deleteSession, showSession, formatSessionShow, setupSkill, formatSkillInstall, sessionHelp, type ConnectionInteraction } from './setup.ts';
 import type { runDryRun } from './dryrun.ts';
 import { versionText } from './version.ts';
 import { libraryCommand, formatLibrary, searchAlias } from './library.ts';
@@ -19,12 +21,47 @@ import { libraryCommand, formatLibrary, searchAlias } from './library.ts';
 type CliOptions = ExecuteOptions & ConnectionInteraction & { stdout?: (text: string) => unknown; stderr?: (text: string) => unknown };
 const SHORT_FORMS: Readonly<Record<string, OperationName>> = Object.freeze({ commit: 'commitCandidate', 'close-document': 'closeDocument' });
 
-/** Parse argv only; structured execution and output formatting are separate boundaries. */
+function topicHelp(args: string[]) {
+  const local = new Map<string, (compact: boolean) => string>();
+  for (const [name, entry] of Object.entries(localCommands)) {
+    local.set(name, entry.help);
+    for (const action of entry.actions ?? []) local.set(name + ' ' + action, compact => entry.help(compact, action));
+  }
+  const topics: string[] = [];
+  for (let i = 0; i < args.length; i++) {
+    const pair = args[i] + ' ' + args[i + 1];
+    if (local.has(pair)) { topics.push(pair); i++; }
+    else topics.push(args[i]);
+  }
+  const compact = topics.length > 1;
+  const sections = topics.map(topic => {
+    const render = local.get(topic);
+    if (render) return render(compact);
+    const name = Object.hasOwn(SHORT_FORMS, topic) ? SHORT_FORMS[topic] : topic;
+    if (!isCommand(name)) {
+      const suggestion = suggestCommand(topic, [...commandNames(), ...local.keys(), ...Object.keys(SHORT_FORMS)]);
+      throw new CliError('CLI_UNKNOWN_COMMAND', { params: { operation: topic, suggestion } });
+    }
+    return commandHelp(name, compact);
+  });
+  return sections.join('\n\n');
+}
+
 async function run(argv: string[], options: CliOptions, output: (receipt: SuccessReceipt, format?: (value: unknown) => string) => void, stdout: (text: string) => unknown, report: (text: string) => unknown, stderr: (text: string) => unknown) {
   const [head, ...rest] = argv;
-  const shortForm = rest.length ? SHORT_FORMS[rest[0]] ?? rest[0] : null;
   if (!head || ['help', '--help', '-h'].includes(head)) {
-    stdout((shortForm && isCommand(shortForm) ? commandHelp(shortForm) : shortForm === 'root' || shortForm === 'index' || shortForm === 'search' ? libraryHelp() : shortForm === 'setup' ? (rest[1] === 'skill' ? setupSkillHelp() : setupHelp()) : shortForm === 'session' ? sessionHelp() : shortForm === 'link' ? linkHelp() : globalHelp({ bridge: loadConfig({ cwd: options.cwd, env: options.env }).config.bridge.url })) + '\n');
+    const [topic, ...args] = rest;
+
+    let text: string;
+    if (topic === '--search' || topic?.startsWith('--search=')) {
+      const query = (topic === '--search' ? args.join(' ') : topic.slice('--search='.length)).trim();
+      if (!query || query === '--' || (topic !== '--search' && args.length)) {
+        throw new CliError('CLI_INVALID_VALUE', { params: { field: 'search', expected: 'text: molbench help --search <text>' } });
+      }
+      text = searchHelp(query);
+    } else if (rest.length) text = topicHelp(rest);
+    else text = globalHelp({ bridge: loadConfig({ cwd: options.cwd, env: options.env }).config.bridge.url });
+    stdout(text + '\n');
     return EXIT.ok;
   }
   if (head === '--version') { stdout(versionText() + '\n'); return EXIT.ok; }
@@ -47,9 +84,21 @@ async function run(argv: string[], options: CliOptions, output: (receipt: Succes
     if (result) output({ ok: true, result, revision: null, workspaceRevision: null, stateSeq: null });
     return EXIT.ok;
   }
+  if (head === 'inspect-file') {
+    const { raw, positionals } = splitArgv(rest);
+    if (raw.has('help')) { stdout(inspectFileHelp() + '\n'); return EXIT.ok; }
+    if (positionals.length) throw new CliError('CLI_UNEXPECTED_ARGUMENT', { params: { operation: head } });
+    for (const field of raw.keys()) {
+      if (field !== 'path') throw new CliError('CLI_UNKNOWN_FIELD', { params: { operation: head, field, allowed: ['path'] } });
+    }
+    const result = await inspectFile(raw.get('path'), options.cwd);
+    output({ ok: true, result, revision: null, workspaceRevision: null, stateSeq: null }, () => result.kind === 'molecule'
+      ? 'kind: molecule' : 'kind: project\nname: ' + (result.projectDetails.name ?? '') + '\ndescription: ' + result.projectDetails.description);
+    return EXIT.ok;
+  }
   if (head === 'use') {
     const { raw, positionals } = splitArgv(rest);
-    if (raw.has('help')) { stdout(useHelp() + '\n'); return EXIT.ok; }
+    if (raw.has('help')) { stdout(documentUseHelp() + '\n'); return EXIT.ok; }
     if (positionals.length > 1) throw new CliError('CLI_USE_ARGUMENTS');
     output(await execute({ operation: 'use', params: positionals.length ? { documentKey: positionals[0] } : {} }, { ...options, ...(typeof raw.get('bridge') === 'string' ? { bridge: String(raw.get('bridge')) } : {}), ...(typeof raw.get('session') === 'string' ? { session: String(raw.get('session')) } : {}) }), input => {
       const result = object(input) ? input : {};

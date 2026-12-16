@@ -54,7 +54,7 @@ export function lockDragCursor() {
   }
   // Only Escape cancels; every other ending keeps what the gesture produced.
   const finish = () => current.onEnd(false);
-  const keyDown = (event: KeyboardEvent) => { if (event.key === 'Escape') current.onEnd(true); };
+  const keyDown = (event: KeyboardEvent) => { if (event.key === 'Escape') { event.preventDefault(); current.onEnd(true); } };
   const focusOut = (event: FocusEvent) => { if (!(event.relatedTarget instanceof Node) || !current.root.contains(event.relatedTarget)) finish(); };
   doc.addEventListener('mouseup', finish, true);
   doc.addEventListener('pointercancel', finish, true);

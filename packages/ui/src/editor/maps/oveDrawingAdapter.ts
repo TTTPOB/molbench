@@ -35,6 +35,7 @@ export interface MapDisplay extends Readonly<Record<string, unknown>> {
   readonly preferredEnzymes?: readonly string[];
   readonly annotationVisibility?: AnnotationVisibility;
   readonly annotationLabelVisibility?: Readonly<Record<string, boolean>>;
+  readonly overviewLabels?: boolean;
   readonly labelSize?: number;
   readonly labelLineIntensity?: number;
   readonly uppercaseSequenceMapFont?: string;
@@ -122,6 +123,7 @@ export interface CircularMapInput {
   readonly camera?: MapCamera;
   readonly selection?: ViewSelection | null;
   readonly hoveredId?: string | null;
+  readonly compactLabelList?: CircularDrawScene['compactLabelList'];
   readonly selectedIds?: Readonly<Record<string, unknown>>;
   readonly fitToContent?: boolean;
   readonly hideName?: boolean;
@@ -312,7 +314,8 @@ export function createCircularDrawingAdapter() {
       selectionLayer: ranges[0] ?? { start: -1, end: -1 }, additionalSelectionLayers: [...highlightLayers, ...ranges.slice(1), ...actorLayers],
       caretPosition: selection?.boundary?.position ?? -1,
       annotationVisibility: visibility, annotationLabelVisibility: labels,
-      labelSize: display.labelSize, labelLineIntensity: display.labelLineIntensity,
+      compactLabelList: input.compactLabelList,
+      overviewLabels: display.overviewLabels, labelSize: display.labelSize, labelLineIntensity: display.labelLineIntensity,
       showCicularViewInternalLabels: display.showCicularViewInternalLabels,
       sourceColors: input.sourceColors,
     };

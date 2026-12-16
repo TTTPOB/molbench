@@ -7,6 +7,7 @@
   "exports": {
     "./providers/EnzymeCatalogContext": "./src/providers/EnzymeCatalogContext.ts",
     "./components/form/EnzymeViewer": "./src/components/form/EnzymeViewer.tsx",
+    "./editor/annotations/floatingPlacement": "./src/editor/annotations/floatingPlacement.ts",
     "./editor/EditorPaneTabs": "./src/editor/EditorPaneTabs.tsx",
     "./editor/EditorShell": "./src/editor/EditorShell.tsx",
     "./editor/SequenceAnalysisContext": "./src/editor/SequenceAnalysisContext.tsx",
@@ -17,6 +18,7 @@
     "./editor/controls/EditorLayerControls": "./src/editor/controls/EditorLayerControls.tsx",
     "./editor/controls/FindBar": "./src/editor/controls/FindBar.tsx",
     "./editor/controls/AnalysisDisplayControls": "./src/editor/controls/AnalysisDisplayControls.tsx",
+    "./editor/controls/DisplayFields": "./src/editor/controls/DisplayFields.tsx",
     "./editor/controls/MainAnalysisControls": "./src/editor/controls/MainAnalysisControls.tsx",
     "./editor/controls/EnzymeFilter": "./src/editor/controls/EnzymeFilter.tsx",
     "./editor/properties/EnzymeSiteInfo": "./src/editor/properties/EnzymeSiteInfo.tsx",
@@ -93,6 +95,7 @@
     "./components/settings/SequenceDisplaySettings": "./src/components/settings/SequenceDisplaySettings.tsx",
     "./components/sources/SourceFile": "./src/components/sources/SourceFile.tsx",
     "./components/sources/FinishedSource": "./src/components/sources/FinishedSource.tsx",
+    "./components/CompactName": "./src/components/CompactName.tsx",
     "./components/EntityTypeIcon": "./src/components/EntityTypeIcon.tsx",
     "./components/primers/primer_details/ThermodynamicSource": "./src/components/primers/primer_details/ThermodynamicSource.tsx",
     "./hooks/useCommandShortcuts": "./src/hooks/useCommandShortcuts.ts",

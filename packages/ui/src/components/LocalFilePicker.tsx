@@ -8,10 +8,14 @@ import FolderFileDialog from './FolderFileDialog.tsx';
 import type { ButtonProps, SxProps, Theme } from '@mui/material';
 import type { FilePickerOptions } from '@molbench/utils/browserFileAccess';
 
-type NativeFileEntry = Extract<Awaited<ReturnType<typeof pickOpenFiles>>, { status: 'selected' }>['entries'][number];
+import WorkbenchDialog from './dialogs/WorkbenchDialog';
+
+type NativeFileEntry = { file: File; handle: FileSystemFileHandle };
 // Uploads have no native handle; directory selections keep their original handle.
 export type FilePickerEntry = NativeFileEntry | { file: File; handle: null };
 export interface LocalFilePickerProps {
+  /** Document batches read each handle independently; imports still receive all files together. */
+  onOpenHandles?: React.ComponentProps<typeof FolderFileDialog>['onOpenHandles'];
   label?: string;
   onFiles: (files: File[], entries: FilePickerEntry[]) => void | Promise<void>;
   multiple?: boolean;
@@ -36,7 +40,7 @@ export interface LocalFilePickerProps {
 }
 type PickerFailure = ReturnType<typeof businessErrorData> | { message: string; permissionDenied: boolean };
 const LocalFilePicker = React.forwardRef<{ open: () => Promise<void> }, LocalFilePickerProps>(
-function LocalFilePicker({ label, onFiles, multiple = false, accept, pickerOptions = {}, beforePick,
+function LocalFilePicker({ label, onFiles, onOpenHandles, multiple = false, accept, pickerOptions = {}, beforePick,
   disabled = false, disabledReason, size = 'small', variant = 'text', presentation = 'buttons', description, onFolderOpen, folders, autoFocus, tabIndex, buttonProps = {}, inputProps = {}, sx }, ref) {
   const { t } = useTranslation('ui');
   const input = React.useRef<HTMLInputElement>(null);
@@ -65,7 +69,12 @@ function LocalFilePicker({ label, onFiles, multiple = false, accept, pickerOptio
     try {
       beforePick?.();
       const result = await pickOpenFiles({ accept, multiple, ...pickerOptions, ...(startIn ? { startIn } : {}) });
-      if (result.status === 'selected') await deliver(result.entries);
+      if (result.status !== 'selected') return;
+      if (onOpenHandles && result.handles.length > 1) {
+        await onOpenHandles(result.handles.map(handle => ({ handle, path: handle.name })));
+      } else {
+        await deliver(await Promise.all(result.handles.map(async handle => ({ handle, file: await handle.getFile() }))));
+      }
     } catch (cause) { report(cause); }
   };
   const upload = () => {
@@ -98,7 +107,7 @@ function LocalFilePicker({ label, onFiles, multiple = false, accept, pickerOptio
       try { await deliver(files.map(file => ({ file, handle: null }))); } catch (cause) { report(cause); }
     }} />;
   const failure = error && <Alert severity="error">{t('permissionDenied' in error && error.permissionDenied ? 'ui:localFilePicker.permissionDenied' : 'ui:localFilePicker.failed', { reason: errorDisplayMessage(error) })}</Alert>;
-  const folderDialog = folderOpen && directory && <FolderFileDialog directory={directory} folders={folders} label={label || mainLabel} accept={accept} multiple={multiple} onFiles={deliver} onClose={closeFolder}
+  const folderDialog = folderOpen && directory && <FolderFileDialog directory={directory} folders={folders} label={label || mainLabel} accept={accept} multiple={multiple} onFiles={deliver} onOpenHandles={onOpenHandles} onClose={closeFolder}
     onOtherLocation={supportsOpenFilePicker() ? selected => { closeFolder(); void pick(selected); } : undefined} onUpload={() => { closeFolder(); upload(); }} />;
   const compactUpload = native && <Button ref={uploadButton} type="button" color="primary" size="small" variant="text"
     disabled={disabled} aria-label={t('ui:localFilePicker.uploadFor', { name: label })}
@@ -130,10 +139,11 @@ function LocalFilePicker({ label, onFiles, multiple = false, accept, pickerOptio
             }
           }}>
           <Box component="span" sx={{ flex: 1 }}>{label}<Box component="span" sx={{ ml: 1, fontSize: '.85em', color: 'text.secondary' }}>{native ? mainLabel : t('ui:localFilePicker.uploadShort')}</Box></Box>
-          {compactUpload}{fileInput}{failure}
+          {compactUpload}{fileInput}
         </MenuItem>
       </Tooltip>
       {folderDialog}
+      {failure && <WorkbenchDialog title={label || mainLabel} onClose={() => setError(null)}>{failure}</WorkbenchDialog>}
     </>;
   }
   return <Stack spacing={1} sx={sx} role="group" aria-label={label}>
@@ -142,7 +152,7 @@ function LocalFilePicker({ label, onFiles, multiple = false, accept, pickerOptio
       {compactUpload}{fileInput}
     </Stack> : <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
       {native && <Button type="button" color="primary" size={size} variant={variant} {...buttonProps} disabled={disabled} onClick={open}>{mainLabel}</Button>}
-      <Button type="button" color="primary" size={size} variant={native ? 'text' : variant} {...buttonProps} disabled={disabled} onClick={upload}>{t('ui:localFilePicker.upload')}</Button>
+      <Button type="button" color="primary" size={size} variant={native ? 'text' : variant} {...buttonProps} aria-keyshortcuts={native ? undefined : buttonProps?.['aria-keyshortcuts']} disabled={disabled} onClick={upload}>{t('ui:localFilePicker.upload')}</Button>
       {fileInput}
     </Stack>}
     {failure}{folderDialog}

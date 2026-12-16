@@ -5,9 +5,14 @@ type ShortcutBinding = { readonly id: string; readonly combos: readonly string[]
 type CommandListener = (event: KeyboardEvent) => void;
 
 // All command consumers share one document keydown listener.
-const listeners = new Set<CommandListener>();
+const listeners = new Map<CommandListener, (event: KeyboardEvent) => ShortcutBinding[]>();
+
+// Inspect the same mounted scopes without dispatching a synthetic command.
+export function availableCommandIds(event: KeyboardEvent) {
+  return new Set([...listeners.values()].flatMap(read => read(event).map(binding => binding.id)));
+}
 const dispatch = (event: KeyboardEvent) => {
-  for (const listener of listeners) listener(event);
+  for (const listener of listeners.keys()) listener(event);
 };
 
 function physicalCode(key: string) {
@@ -20,8 +25,9 @@ export default function useCommandShortcuts(
   bindings: readonly ShortcutBinding[],
   execute: (id: string, event: KeyboardEvent) => unknown,
   accept: (event: KeyboardEvent, binding: ShortcutBinding) => boolean | undefined = () => true,
+  enabled: (id: string, event: KeyboardEvent) => boolean = () => true,
 ) {
-  const run = useLatestCallback(execute), accepts = useLatestCallback(accept);
+  const run = useLatestCallback(execute), accepts = useLatestCallback(accept), isEnabled = useLatestCallback(enabled);
   const keys = React.useMemo(() => bindings.flatMap(binding => binding.combos.map(combo => {
     const parts = combo.split('+');
     const key = combo.slice(combo.lastIndexOf('+') + 1).toLowerCase();
@@ -38,11 +44,11 @@ export default function useCommandShortcuts(
         if (!event.repeat) run(key.binding.id, event);
       }
     };
-    listeners.add(listener);
+    listeners.set(listener, event => bindings.filter(binding => accepts(event, binding) && isEnabled(binding.id, event)));
     if (listeners.size === 1) document.addEventListener('keydown', dispatch);
     return () => {
       listeners.delete(listener);
       if (listeners.size === 0) document.removeEventListener('keydown', dispatch);
     };
-  }, [keys, run, accepts]);
+  }, [bindings, keys, run, accepts, isEnabled]);
 }

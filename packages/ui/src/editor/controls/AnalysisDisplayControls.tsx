@@ -1,4 +1,5 @@
 import React from 'react';
+import { LetterCase, AminoAcidColor } from './DisplayFields';
 import { Accordion, AccordionDetails, AccordionSummary, Autocomplete, Box, Checkbox, FormControlLabel, Stack, TextField, Tooltip, Typography } from '@mui/material';
 import ExpandMore from '@mui/icons-material/ExpandMore';
 import { useTranslation } from '@molbench/i18n';
@@ -98,13 +99,7 @@ export default function AnalysisDisplayControls({ display, frames, orfSettings, 
   const hiddenTypes = display.featureTypesToHide ?? {};
   const aminoAcidDisplay = <>
     {toggle('aminoAcidNumbers', t('aminoAcidNumbers'))}
-    <Tooltip title={display.aminoAcidColor === 'byFamily' ? t('familyLegend') : t('hydrophobicityLegend')}>
-      <TextField select size="small" fullWidth SelectProps={{ native: true }} label={t('aminoAcidColors')}
-        value={display.aminoAcidColor ?? defaultRowDisplay.aminoAcidColor} disabled={disabled}
-        onChange={event => onDisplayChange({ aminoAcidColor: event.target.value === 'byFamily' ? 'byFamily' : 'byHydrophobicity' })}>
-        <option value="byHydrophobicity">{t('hydrophobicity')}</option><option value="byFamily">{t('family')}</option>
-      </TextField>
-    </Tooltip>
+    <AminoAcidColor value={display.aminoAcidColor} disabled={disabled} onChange={aminoAcidColor => onDisplayChange({ aminoAcidColor })} />
   </>;
   return <Box component="section" aria-label={t('analysisDisplay')} sx={{ width: '100%', maxWidth: 480, minWidth: 0, color: 'text.primary' }}>
     {sections?.includes('aminoAcids') && section('aminoAcids', t('aminoAcidColors'), <Stack spacing={.5}>{aminoAcidDisplay}</Stack>)}
@@ -140,10 +135,7 @@ export default function AnalysisDisplayControls({ display, frames, orfSettings, 
     {section('sequenceDisplay', t('sequenceDisplay'), <Stack spacing={.5}>
       {toggle('sequence', t('showSequence'))}{!isProtein && <>{toggle('reverseSequence', t('showReverse'))}
       {toggle('sequenceColors', t('sequenceColors'))}{toggle('fivePrimeThreePrimeHints', t('endHints'))}</>}
-      <TextField select size="small" fullWidth SelectProps={{ native: true }} label={t('sequenceCase')} value={display.sequenceCase ?? defaultRowDisplay.sequenceCase}
-        disabled={disabled} onChange={event => onDisplayChange({ sequenceCase: event.target.value === 'upper' ? 'upper' : event.target.value === 'lower' ? 'lower' : 'raw' })}>
-        <option value="raw">{t('originalCase')}</option><option value="upper">{t('upperCase')}</option><option value="lower">{t('lowerCase')}</option>
-      </TextField>
+    <LetterCase value={display.sequenceCase} disabled={disabled} onChange={sequenceCase => onDisplayChange({ sequenceCase })} />
       {toggle('axis', t('showAxis'))}{toggle('axisNumbers', t('axisNumbers'))}
       {!isProtein && <>{toggle('cutsites', t('showCutsites'))}{toggle('cutsitesInSequence', t('cutsitesInSequence'))}</>}
     </Stack>)}

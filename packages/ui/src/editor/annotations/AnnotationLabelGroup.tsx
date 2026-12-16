@@ -17,9 +17,11 @@ export type AnnotationGroupLabel = {
   onContextMenu?: React.MouseEventHandler<HTMLButtonElement>;
 };
 
-export function AnnotationLabelMenu({ labels, trigger, pinned, onClose, heading }: {
+export function AnnotationLabelMenu({ labels, trigger, pinned, onClose, heading, avoid, within }: {
   labels: readonly AnnotationGroupLabel[];
   heading?: string;
+  avoid?: () => Pick<DOMRect, "left" | "right"> | undefined;
+  within?: Element;
   trigger: Element;
   pinned: boolean;
   onClose: () => void;
@@ -45,7 +47,7 @@ export function AnnotationLabelMenu({ labels, trigger, pinned, onClose, heading 
     clearHover(); cancelClose();
     if (!pinned) closeTimer.current = setTimeout(close, ANNOTATION_GROUP_CLOSE_DELAY);
   }, [clearHover, cancelClose, pinned, close]);
-  const focusTrigger = useCallback(() => { if (trigger instanceof HTMLElement || trigger instanceof SVGElement) trigger.focus({ preventScroll: true }); }, [trigger]);
+  const focusTrigger = useCallback(() => { if (trigger.isConnected && (trigger instanceof HTMLElement || trigger instanceof SVGElement)) trigger.focus({ preventScroll: true }); }, [trigger]);
   useEffect(() => { cancelClose(); return () => { cancelClose(); clearHover(); }; }, [trigger, cancelClose, clearHover]);
   useLayoutEffect(() => {
     const place = () => {
@@ -54,14 +56,22 @@ export function AnnotationLabelMenu({ labels, trigger, pinned, onClose, heading 
       const width = surface.offsetWidth, height = surface.offsetHeight;
       // Measure the actual surface, not a maximum-size placeholder that pushes short menus away.
       const below = box.bottom + 4;
-      setPosition({ left: Math.max(8, Math.min(box.left, window.innerWidth - width - 8)),
-        top: Math.max(8, Math.min(below + height <= window.innerHeight - 8 ? below : box.top - height - 4, window.innerHeight - height - 8)) });
+      const region = avoid?.(), pane = within?.getBoundingClientRect();
+      const overflow = (left: number) => pane
+        ? Math.max(0, pane.left - left) + Math.max(0, left + width - pane.right) : 0;
+      const distance = (left: number) => Math.max(0, left - box.right, box.left - left - width);
+      const side = region && [region.left - width - 4, region.right + 4]
+        .filter(left => left >= 8 && left + width <= window.innerWidth - 8)
+        .sort((a, b) => overflow(a) - overflow(b) || distance(a) - distance(b))[0];
+      const top = side !== undefined ? box.top - height / 2 : below + height <= window.innerHeight - 8 ? below : box.top - height - 4;
+      setPosition({ left: side ?? Math.max(8, Math.min(box.left, window.innerWidth - width - 8)),
+        top: Math.max(8, Math.min(top, window.innerHeight - height - 8)) });
     };
     place();
     window.addEventListener("resize", place);
     document.addEventListener("scroll", place, true);
     return () => { window.removeEventListener("resize", place); document.removeEventListener("scroll", place, true); };
-  }, [trigger, labels]);
+  }, [trigger, labels, avoid, within]);
   useEffect(() => {
     trigger.setAttribute("aria-expanded", "true");
     const key = (event: KeyboardEvent) => { if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); close(); focusTrigger(); } };
@@ -81,22 +91,26 @@ export function AnnotationLabelMenu({ labels, trigger, pinned, onClose, heading 
     onKeyDown={event => {
       event.stopPropagation();
       if (event.key === "Escape") { event.preventDefault(); close(); focusTrigger(); }
-      if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      if (["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) {
         event.preventDefault();
         const items = [...event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')];
+        if (event.key === "Home") return items[0]?.focus();
+        if (event.key === "End") return items.at(-1)?.focus();
         const index = items.findIndex(item => item === document.activeElement);
         items[(index + (event.key === "ArrowDown" ? 1 : items.length - 1)) % items.length]?.focus();
       }
     }}
     onPointerEnter={cancelClose} onPointerLeave={leave} onPointerDown={event => event.stopPropagation()}
     onBlur={event => { if (!menu.current?.contains(event.relatedTarget) && event.relatedTarget !== trigger) leave(); }}>
-    <div className="ve-annotation-group-heading"><span>{menuHeading}</span>
+    <div className="ve-annotation-group-heading"><span>{t("annotationGroup.heading", { heading: menuHeading, count: labels.length })}</span>
       <button type="button" aria-label={t("annotationGroup.close")} onClick={event => { event.stopPropagation(); close(); focusTrigger(); }}>×</button></div>
-    {labels.map((label, index) => <button key={label.id ?? index} role="menuitem" type="button" title={label.title} style={{ color: label.color }}
-      onMouseEnter={() => hover(label)} onMouseLeave={clearHover} onFocus={() => hover(label)} onBlur={clearHover}
-      onDoubleClick={label.onDoubleClick}
-      onContextMenu={event => { if (label.onContextMenu) { label.onContextMenu(event); close(); } }}
-      onClick={event => { event.stopPropagation(); label.onSelect?.(event); close(); }}>{label.name}</button>)}
+    <div className="ve-annotation-group-items">
+      {labels.map((label, index) => <button key={label.id ?? index} role="menuitem" type="button" title={label.title} style={{ color: label.color }}
+        onMouseEnter={() => hover(label)} onMouseLeave={clearHover} onFocus={() => hover(label)} onBlur={clearHover}
+        onDoubleClick={label.onDoubleClick}
+        onContextMenu={event => { if (label.onContextMenu) { label.onContextMenu(event); close(); } }}
+        onClick={event => { event.stopPropagation(); label.onSelect?.(event); close(); }}>{label.name}</button>)}
+    </div>
   </div>, document.body);
 }
 
@@ -125,6 +139,7 @@ export default function AnnotationLabelGroup<Item>({ items, renderLabel, primary
       onPointerMove={() => setOpen(true)}
       onPointerDown={event => event.stopPropagation()}
       onKeyDownCapture={event => {
+        if (event.key === "Escape" && !open) return;
         event.stopPropagation();
         if (["ArrowDown", "Enter", " "].includes(event.key)) { event.preventDefault(); setOpen(true); setPinned(true); }
         if (event.key === "Escape") { event.preventDefault(); close(); }

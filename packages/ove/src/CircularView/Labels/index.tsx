@@ -36,7 +36,10 @@ export const getTextLengthWithCollapseSpace = (text: string | undefined, collaps
 
 type LabelsProps = {
   labels?: readonly SourceLabel[];
+  overviewDiameter?: number;
   extraSideSpace: number;
+  isZoomedIn?: boolean;
+  compactLabelViewport?: { width: number; height: number; camera: { width: number; height: number }; axisInsetPixels: number; radiusWithoutAxisInset: number };
   smartCircViewLabelRender?: boolean;
   radius: number;
   editorName?: string;
@@ -47,15 +50,15 @@ type LabelsProps = {
   labelSize?: number;
   fontHeightMultiplier?: number;
   circularViewWidthVsHeightRatio: number;
-  condenseOverflowingXLabels?: boolean;
 };
-type GroupStyleProps = Pick<LabelsProps, "editorName" | "noRedux" | "circularViewWidthVsHeightRatio" | "labelLineIntensity"> & {
+type GroupStyleProps = Pick<LabelsProps, "editorName" | "noRedux" | "labelLineIntensity"> & {
   fontWidth: number;
   fontHeight: number;
-  outerRadius: number;
-  condenseOverflowingXLabels: boolean;
+  horizontalLimit: number;
+  clearanceRadius?: number;
 };
-type DrawLabelGroupProps = GroupStyleProps & {
+type DrawLabelGroupProps = Omit<GroupStyleProps, "horizontalLimit" | "clearanceRadius"> & {
+  row: ReturnType<typeof fitLabelRow>;
   label: PositionedLabelGroup;
   labelAndSublabels: LabelMember[];
   multipleLabels: boolean;
@@ -73,7 +76,10 @@ type DrawGroupedLabelsProps = GroupStyleProps & { groupedLabels: PositionedLabel
 
 function Labels({
   labels = [],
+  overviewDiameter,
   extraSideSpace,
+  isZoomedIn,
+  compactLabelViewport,
   smartCircViewLabelRender,
   radius: outerRadius,
   editorName,
@@ -83,8 +89,7 @@ function Labels({
   labelLineIntensity,
   labelSize = 8,
   fontHeightMultiplier = 2.4,
-  circularViewWidthVsHeightRatio, //width of the circular view
-  condenseOverflowingXLabels = true //set to true to make labels tha
+  circularViewWidthVsHeightRatio
 }: LabelsProps) {
   if (!labels.length) {
     return {
@@ -92,13 +97,28 @@ function Labels({
       height: 15
     };
   }
-  const originalOuterRadius = outerRadius;
+  // Reserve screen space before packing. Dense tracks change the drawing radius,
+  // not the on-screen type size or the number of rows that can fit vertically.
+  const margin = overviewDiameter ? Math.max(overviewDiameter * .14, Math.min(84, overviewDiameter * .27) - extraSideSpace / 2) : 0;
+  const overviewScale = overviewDiameter ? (overviewDiameter / 2 - margin) / outerRadius : 0;
+  const labelPadding = overviewScale ? margin / overviewScale : 120;
+  const viewport = !isZoomedIn && !smartCircViewLabelRender ? compactLabelViewport : undefined;
+  const halfViewport = viewport ? Math.min(viewport.width, viewport.height) / 2 : 0;
+  // In the inline viewBox, the axis inset spends a fixed part of the pixel radius.
+  // Solve that fit without using the measured scale of the potentially compact drawing.
+  const fullRingScale = viewport
+    ? Math.max(0, halfViewport - viewport.axisInsetPixels) / (viewport.radiusWithoutAxisInset + labelPadding)
+    : 1;
+  const originalOuterRadius = viewport && fullRingScale > 0
+    ? viewport.radiusWithoutAxisInset + viewport.axisInsetPixels / fullRingScale
+    : outerRadius;
+  outerRadius = originalOuterRadius;
   outerRadius += smartCircViewLabelRender ? 10 : 25;
   const radius = outerRadius;
   const outerPointRadius = outerRadius - 20;
   //we don't want the labels to grow too large on large screen devices,
   //so we start to decrease the fontWidth if the textScalingFactor is less than 1
-  const fontWidth = labelSize * (textScalingFactor < 1 ? textScalingFactor : 1);
+  const fontWidth = overviewScale ? 12 / fontWidthToFontSize / overviewScale : labelSize * (textScalingFactor < 1 ? textScalingFactor : 1);
 
   const fontHeight = fontWidth * clamp(fontHeightMultiplier, 1.5, 3.5);
 
@@ -138,8 +158,20 @@ function Labels({
       });
   };
 
+  const compactPadding = 36;
+  const compactIds = () => [...new Set([...labels].sort((a, b) => a.annotationCenterAngle - b.annotationCenterAngle)
+    .flatMap(label => label.annotation?.drawingId ? [label.annotation.drawingId] : []))];
+
+  if (viewport && (fontWidth * fontWidthToFontSize * fullRingScale < 10 || fontHeight * 0.92 * fullRingScale < 14)) {
+    const ids = compactIds();
+    if (ids.length) return { component: null, height: compactPadding, compactLabelIds: ids };
+  }
+
   let maxRadius = 1;
-  const groupedLabels = relaxLabelAngles(labels, fontHeight, outerRadius, positionLabel)
+  // Leave room for the chip outlines in addition to the text row.
+  const rowSpacing = fontHeight + 5;
+  const groupedLabels = relaxLabelAngles(labels, rowSpacing, outerRadius, positionLabel,
+    overviewScale ? originalOuterRadius + labelPadding - rowSpacing : undefined)
     .filter(l => !!l)
     .map(originalLabel => {
       if (smartCircViewLabelRender) {
@@ -189,6 +221,23 @@ function Labels({
       return originalLabel;
     });
 
+  const height = smartCircViewLabelRender ? Math.min(105, maxRadius - originalOuterRadius) : labelPadding;
+  const horizontalLimit = (isZoomedIn ? outerRadius + 90 : originalOuterRadius + height) *
+    Math.max(1, circularViewWidthVsHeightRatio) - 8;
+
+  // Inline rows may still be readable in shallow maps yet extend underneath the camera toolbar.
+  if (viewport && groupedLabels.some(label => {
+    const rowTop = viewport.height / 2 + (label.y - fontHeight / 2 - 3) * fullRingScale;
+    if (rowTop >= viewport.camera.height) return false;
+    const multiple = label.labelAndSublabels.length > 1;
+    const row = fitLabelRow(label, multiple, fontWidth, fontHeight, horizontalLimit, originalOuterRadius + 10);
+    const rowLeft = viewport.width / 2 + (row.groupX - 6) * fullRingScale;
+    return rowLeft < viewport.camera.width;
+  })) {
+    const ids = compactIds();
+    if (ids.length) return { component: null, height: compactPadding, compactLabelIds: ids };
+  }
+
   return {
     component: (
       <g
@@ -201,89 +250,81 @@ function Labels({
             editorName,
             noRedux,
             groupedLabels,
-            circularViewWidthVsHeightRatio,
             fontWidth,
             fontHeight,
-            condenseOverflowingXLabels,
-            outerRadius,
+            horizontalLimit,
+            clearanceRadius: isZoomedIn ? undefined : originalOuterRadius + 10,
             labelLineIntensity
           }}
         />
       </g>
     ),
-    //we use the <use> tag to position the hovered label group at the top of the stack
-    //point events: none is to fix a click bug..
-    //http://stackoverflow.com/questions/24078524/svg-click-events-not-firing-bubbling-when-using-use-element
-    height: smartCircViewLabelRender
-      ? Math.min(105, maxRadius - originalOuterRadius)
-      : 120
+
+    height
   };
 }
 export default Labels;
+
+function fitLabelRow(label: PositionedLabelGroup, multipleLabels: boolean, fontWidth: number, fontHeight: number,
+  horizontalLimit: number, clearanceRadius: number | undefined) {
+  const fullText = labelDisplayText(label);
+  const labelOnLeft = label.angle > Math.PI;
+  const groupCount = "+" + (label.labelAndSublabels.length - 1);
+  const groupBadgeWidth = multipleLabels ? (groupCount.length + 1) * fontWidth + 10 : 0;
+  const groupPrefixWidth = multipleLabels ? groupBadgeWidth + 4 : 0;
+  const inkPadding = multipleLabels ? 0 : label.chip ? 6 : 2;
+  // The nearest edge of the whole row (including chips) must clear the ring and the opposite row.
+  // Use the final packed Y, not the original radial X of an annotation moved to another row.
+  const nearestY = Math.max(0, Math.abs(label.y) - fontHeight / 2 - 3);
+  const ringEdge = Math.sqrt(Math.max(0, (clearanceRadius ?? 0) ** 2 - nearestY ** 2));
+  const widthOf = (value: string) => value ? getTextLengthWithCollapseSpace(value) * fontWidth : 0;
+  const normalized = fullText.replaceAll(/\s+/g, " ");
+  const textLimit = horizontalLimit - groupPrefixWidth - inkPadding * 2;
+  const naturalX = Math.abs(label.x);
+  const anchor = clearanceRadius === undefined ? naturalX
+    : Math.max(6, ringEdge, Math.min(naturalX, textLimit - widthOf(normalized)));
+  const budget = textLimit - anchor;
+  let text = normalized;
+  if (widthOf(text) > budget) {
+    let prefix = "";
+    for (const char of normalized) {
+      if (widthOf(prefix + char + "…") > budget) break;
+      prefix += char;
+    }
+    text = widthOf("…") <= budget ? prefix + "…" : "";
+  }
+  const labelLength = widthOf(text);
+  const labelXStart = labelOnLeft ? -anchor - inkPadding - labelLength : anchor + inkPadding;
+  const groupX = labelOnLeft ? labelXStart - groupPrefixWidth : labelXStart;
+  const leaderEnd = { x: labelOnLeft ? -anchor : anchor, y: label.y };
+  return { fullText, text, labelLength, labelXStart, groupCount, groupBadgeWidth, groupPrefixWidth, groupX, leaderEnd };
+}
 
 function DrawLabelGroup({
   className,
   label,
   labelAndSublabels,
   fontWidth,
-  noRedux,
   fontHeight,
-  outerRadius,
-  onMouseLeave,
-  onMouseOver,
-  editorName,
-  circularViewWidthVsHeightRatio,
-  condenseOverflowingXLabels,
+  row,
   labelLineIntensity,
-  // labelIds,
   multipleLabels,
   hovered = false,
   selected = false
   // isIdHashmap,
 }: DrawLabelGroupProps) {
   const { t } = useTranslation("ove");
-  const fullText = labelDisplayText(label);
-  let text = fullText;
+  const { fullText, text, labelLength, labelXStart, groupCount, groupBadgeWidth, groupPrefixWidth, groupX, leaderEnd } = row;
+  const textYStart = label.y + fontHeight / 2;
 
-  let groupLabelXStart;
-  const groupCount = "+" + (labelAndSublabels.length - 1);
-  const groupBadgeWidth = multipleLabels ? (groupCount.length + 1) * fontWidth + 10 : 0;
-  const groupPrefixWidth = multipleLabels ? groupBadgeWidth + 4 : 0;
-  const labelLength = getTextLengthWithCollapseSpace(text) * fontWidth + groupPrefixWidth;
-
-  const labelOnLeft = label.angle > Math.PI;
-  let labelXStart = label.x - (labelOnLeft ? labelLength : 0);
-  const maxDistance =
-    (outerRadius + 90) * Math.max(1, circularViewWidthVsHeightRatio);
-  if (condenseOverflowingXLabels) {
-    const distancePastBoundary =
-      Math.abs(label.x + (labelOnLeft ? -labelLength : labelLength)) -
-      maxDistance;
-
-    if (distancePastBoundary > 0) {
-      const numberOfCharsToChop =
-        Math.ceil(distancePastBoundary / fontWidth) + 2;
-      text = text.slice(0, -numberOfCharsToChop) + "..";
-      groupLabelXStart =
-        labelXStart +
-        (labelOnLeft ? distancePastBoundary : -distancePastBoundary);
-      labelXStart += labelOnLeft ? distancePastBoundary : 0;
-    }
-  }
-  const dy = fontHeight;
-  const textYStart = label.y + dy / 2;
-
-  //if label xStart or label xEnd don't fit within the canvas, we need to shorten the label..
-  let content;
   const labelClass = ` veLabelText veLabel veCircularViewLabelText clickable ${label.color} `;
 
   if (multipleLabels) {
     const hits = labelAndSublabels.map(item => item.annotation?.drawingId).filter(Boolean);
-    const groupX = groupLabelXStart ?? labelXStart;
     const badgeTop = textYStart - fontHeight * 0.78;
     const badgeHeight = fontHeight * 0.92;
     return <g>
-      {LabelLine([label.innerPoint, label.outerPoint, label], { style: { opacity: labelLineIntensity, stroke: label.color || "black" } })}
+      {LabelLine([label.innerPoint, label.outerPoint, leaderEnd], { style: { opacity: labelLineIntensity, stroke: label.color || "black" } })}
       {/* Paper cannot click the badge; data-drawing-group lets the print adapter read this computed group without re-deriving it. */}
       <g className="veCircularLabelGroup" role="button" tabIndex={0} aria-haspopup="menu" aria-expanded="false" aria-label={t("ove:annotationGroup.expand", { count: hits.length })} data-drawing-group={JSON.stringify(hits)} data-drawing-group-name={fullText}>
         <rect className="veCircularLabelGroupBadge" x={groupX} y={badgeTop}
@@ -295,6 +336,8 @@ function DrawLabelGroup({
         </g>
       </g>
       <text x={groupX + groupPrefixWidth} y={textYStart} className={labelClass}
+        data-drawing-hit={label.annotation?.drawingId} data-title={label.title || fullText}
+        textLength={labelLength} lengthAdjust="spacingAndGlyphs"
         style={{ fill: label.color || "black", fontSize: fontWidth * fontWidthToFontSize }}>{text}</text>
     </g>;
   }
@@ -308,7 +351,7 @@ function DrawLabelGroup({
     const chipTop = textYStart - fontHeight * 0.78;
     const chipHeight = fontHeight * 0.92;
     const emphasisWidth = selected ? 2 : 1;
-    content = [
+    const content = [
       <g {...{ hidden: true }} style={{ display: "none" }} key="labeltitle">
         {label.title || fullText}
       </g>,
@@ -361,8 +404,8 @@ function DrawLabelGroup({
         data-title={label.title || fullText}
         {...avoidOverlapWith}
         x={labelXStart}
-        textLength={getTextLengthWithCollapseSpace(text) * fontWidth}
-        lengthAdjust="spacing"
+        textLength={labelLength}
+        lengthAdjust="spacingAndGlyphs"
         className={
           labelClass + label.className + (hovered ? " veAnnotationHovered" : "")
         }
@@ -382,7 +425,7 @@ function DrawLabelGroup({
           //   ? label.innerPoint
           //   : label.truncatedInnerPoint,
           label.outerPoint,
-          label
+          leaderEnd
         ],
         hovered
           ? { style: { opacity: 1, stroke: label.color || "black" }, strokeWidth: 2 }
@@ -418,12 +461,11 @@ function LabelLine(pointArray: readonly Pick<LabelGeometry, "x" | "y">[], option
 
 const DrawGroupedLabels = function DrawGroupedLabelsInner({
   groupedLabels,
-  circularViewWidthVsHeightRatio,
+  horizontalLimit,
+  clearanceRadius,
   fontWidth,
   noRedux,
   fontHeight,
-  condenseOverflowingXLabels,
-  outerRadius,
   editorName,
   labelLineIntensity
 }: DrawGroupedLabelsProps) {
@@ -444,12 +486,10 @@ const DrawGroupedLabels = function DrawGroupedLabelsInner({
           multipleLabels,
           labelAndSublabels,
           labelIds,
-          circularViewWidthVsHeightRatio,
+          row: fitLabelRow(label, multipleLabels, fontWidth, fontHeight, horizontalLimit, clearanceRadius),
           fontWidth,
           editorName,
           fontHeight,
-          condenseOverflowingXLabels,
-          outerRadius,
           labelLineIntensity
         }}
       />

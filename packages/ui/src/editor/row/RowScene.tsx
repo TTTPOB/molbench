@@ -152,7 +152,9 @@ export const RowScene=React.memo(function RowScene({row,index,viewKind='sequence
       : primerLocationText(glyph.paint?.templateLocation ?? glyph.ref.annotation.location, index);
     const details = primer ? primerDetails(glyph.ref.annotation, glyph.paint) : undefined;
     const name = glyph.ref.annotation.name || t('ove:annotation');
-    return { id: glyph.key, name: <>{primer && glyph.ref.annotation.name ? <PrimerName glyph={glyph}/> : name}{range && ' (' + range + ')'}</>,
+    const strand = glyph.ref.collection === 'features' ? glyph.segments[0]?.strand : undefined;
+    const direction = strand === 1 ? ' →' : strand === -1 ? ' ←' : '';
+    return { id: glyph.key, name: <>{primer && glyph.ref.annotation.name ? <PrimerName glyph={glyph}/> : name}{range && ' (' + range + ')'}{direction}</>,
       title: primer ? [name, range, details?.calculationStatus, details?.comparisonText].filter(Boolean).join('\n') : name,
       onHover: (hovered: boolean) => hover(glyph, hovered), onSelect: (event: React.MouseEvent) => activate(glyph, event),
       onDoubleClick: (event: React.MouseEvent) => edit(glyph, event), onContextMenu: (event: React.MouseEvent) => context(glyph, event) };
@@ -197,7 +199,7 @@ export const RowScene=React.memo(function RowScene({row,index,viewKind='sequence
         <AnnotationLabelGroup items={glyphs} renderLabel={renderLabel} hiddenCount={glyphs.length - 1}
           heading={viewKind === 'sequence' ? t('ove:annotationGroup.rowList') : undefined}/>
       </foreignObject>)}
-      {row.mapLabels?.flatMap(label=>label.items.map(({glyph,anchorX,anchorY})=><line key={glyph.key} data-map-label-for={String(glyph.ref.annotation.id)} data-map-label-collection={glyph.ref.collection} x1={anchorX} y1={anchorY} x2={Math.max(label.left,Math.min(anchorX,label.left+label.width))} y2={label.top+label.height/2} stroke={glyph.kind==='primer'?'#7e22ce':'#202b33'} strokeWidth={1} opacity={glyph.kind==='primer'?.6:.25} pointerEvents="none"/>))}
+      {row.mapLabels?.flatMap(label=>label.items.map(({glyph,anchorX,anchorY})=>anchorY===null?null:<line key={glyph.key} data-map-label-for={String(glyph.ref.annotation.id)} data-map-label-collection={glyph.ref.collection} x1={anchorX} y1={anchorY} x2={Math.max(label.left,Math.min(anchorX,label.left+label.width))} y2={label.top+label.height/2} stroke={glyph.kind==='primer'?'#7e22ce':'#202b33'} strokeWidth={1} opacity={glyph.kind==='primer'?.6:.25} pointerEvents="none"/>))}
       {row.mapLabels?.map(label=>{
 
         const primary=label.items[0].glyph,cut=primary.kind==='cutsite';

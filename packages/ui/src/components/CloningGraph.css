@@ -113,6 +113,7 @@
 }
 
 .cloning-graph-slot {
+  scroll-margin: 5px;
   position: absolute;
   cursor: auto;
 }
@@ -233,35 +234,19 @@
   white-space: normal;
 }
 
-/* Recorded enzyme names make the method line longer. It stays one line so the fixed
-   card height still holds, and the enzyme names win the space: the method name
-   truncates first (it may shrink to nothing), the enzyme list only truncates when it
-   alone cannot fit, and the length is never cut. The full sentence stays in title. */
+/* Use the two existing metadata lines. Only the list competes with the length. */
 .cloning-node-meta[data-enzymes="true"] {
-  display: flex;
-  gap: 0.2em;
-  max-height: 15px;
-  overflow: hidden;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
   white-space: nowrap;
 }
-
-.cloning-node-meta[data-enzymes="true"] > * {
-  min-width: 0;
+.cloning-node-meta-method { grid-column: 1 / -1; }
+.cloning-node-meta-method, .cloning-node-meta-enzymes {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.cloning-node-meta-length { padding-left: 3px; }
 
-.cloning-node-meta[data-enzymes="true"] > .cloning-node-meta-method {
-  flex: 0 1000 auto;
-}
-
-.cloning-node-meta[data-enzymes="true"] > .cloning-node-meta-enzymes {
-  flex: 0 1 auto;
-}
-
-.cloning-node-meta[data-enzymes="true"] > .cloning-node-meta-length {
-  flex: none;
-}
 
 .cloning-node-meta-length::before {
   content: ' · ';
@@ -282,25 +267,43 @@
 
 .cloning-node-footer {
   display: flex;
-  align-items: center;
-  gap: 4px;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
   min-height: 24px;
   margin-top: auto;
+  font-size: 11px;
+  line-height: 12px;
+  color: var(--workbench-muted, #64748B);
 }
+
+.cloning-node-identity {
+  display: flex;
+  gap: 6px;
+  align-items: baseline;
+  font-variant-numeric: tabular-nums;
+}
+
+.cloning-node-details { color: var(--workbench-accent, #1769AA); }
+.cloning-node:hover .cloning-node-details,
+.cloning-node:focus-visible .cloning-node-details { text-decoration: underline; }
 
 .cloning-node-status {
   display: flex;
-  flex-wrap: wrap;
-  gap: 0 5px;
-  max-height: 24px;
-  min-width: 0;
-  overflow: hidden;
-  color: var(--workbench-muted, #64748B);
-  font-size: 11px;
-  line-height: 12px;
+  gap: 5px;
 }
 
+/* Keep the same two-line name allowance in the card and its docked copy. */
+.cloning-node[data-target] > :is(.cloning-node-name, .cloning-node-reference-title),
+.cloning-graph-dock-content:has(> .cloning-node-status > [data-tone="target"]) > :is(.cloning-node-name, .cloning-node-reference-title) {
+  margin-right: 52px;
+}
+.cloning-node[data-target] { position: relative; }
 .cloning-node-status > span[data-tone="target"] {
+  position: absolute;
+  top: 7px;
+  right: 9px;
+  line-height: 18px;
   color: var(--workbench-accent, #1769AA);
   font-weight: 600;
 }
@@ -316,11 +319,33 @@
 
 .cloning-node-status > span { white-space: nowrap; }
 
+.cloning-node-group { height: 100%; }
+
+.cloning-node-group[data-menu] { --node-menu-width: 24px; }
+.cloning-node-group[data-editor] { --node-editor-width: 46px; }
+.cloning-node-group .cloning-node-footer {
+  margin-right: calc(var(--node-menu-width, 0px) + var(--node-editor-width, 0px) + 4px);
+}
+
+.cloning-node-actions .MuiButton-root {
+  min-width: 0;
+  width: var(--node-editor-width);
+  min-height: 24px;
+  height: 24px;
+  padding: 0;
+  font-size: 11px;
+  text-transform: none;
+}
+
+.cloning-node-actions [aria-pressed="true"] { background: var(--workbench-chrome, #F3F5F7); }
+
 .cloning-node-actions {
+  position: absolute;
+  right: 10px;
+  bottom: 7px;
+  height: 24px;
   display: flex;
-  flex: none;
   align-items: center;
-  margin-left: auto;
 }
 
 .cloning-node-actions .MuiIconButton-root {
@@ -336,17 +361,35 @@
 .cloning-graph-complete { margin-left: 5px; color: var(--workbench-success, #28744A); }
 .cloning-graph-starting-material { position: absolute; }
 .cloning-graph-starting-material .cloning-graph-ghost-button { width: 100%; height: 100%; border: 1px dashed var(--workbench-border, #D8DEE5); gap: 5px; }
-/* The bridge belongs to the card, so the pointer can cross the gap to the button. */
-.cloning-node-extend { position: absolute; top: 100%; left: calc(50% - 18px); width: 36px; height: 40px; display: flex; align-items: flex-end; opacity: 0; pointer-events: none; z-index: 2; }
+/* Only a hovered card bridges the diagonal paths from its bottom edge to the button. */
+.cloning-node-extend { position: absolute; top: 100%; left: 0; width: 100%; height: 40px; display: flex; justify-content: center; align-items: flex-end; opacity: 0; pointer-events: none; z-index: 2; cursor: grab; }
+.cloning-graph-slot:hover .cloning-node-extend::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  clip-path: polygon(0 0, 100% 0, calc(50% + 16px) 100%, calc(50% - 16px) 100%);
+  pointer-events: auto;
+}
 .cloning-node-extend .MuiIconButton-root { width: 32px; height: 32px; margin: 0 2px; color: var(--workbench-accent, #1769AA); background: var(--workbench-paper, #FFFFFF); box-shadow: 0 1px 4px #1f293326; }
-.cloning-graph-slot:hover .cloning-node-extend, .cloning-graph-slot:focus-within .cloning-node-extend { opacity: 1; pointer-events: auto; }
+.cloning-graph-slot:is(:hover, :focus-within) .cloning-node-extend { opacity: 1; }
+.cloning-graph-slot:is(:hover, :focus-within) .cloning-node-extend button { pointer-events: auto; }
 .cloning-node-extend .MuiIconButton-root:focus-visible { outline: 2px solid var(--workbench-accent, #1769AA); outline-offset: 2px; }
 .cloning-node-extend .MuiIconButton-root:hover { background: var(--workbench-chrome, #F3F5F7); }
 /* Stack in a short lower pane instead of squeezing or covering a narrow canvas. */
-@container (max-width: 600px) {
+@container (max-width: 840px) {
   .cloning-graph-body { flex-direction: column; }
-  .cloning-graph-body > .cloning-graph-stage { flex: 1 1 55%; min-height: 100px; }
-  .cloning-graph-body > .scheme-status-panel { flex: 0 1 45%; max-height: 45%; border-left: 0; border-top: 1px solid var(--workbench-border, #D8DEE5); }
+  .cloning-graph-body > .cloning-graph-stage { flex: 1 1 0; min-height: 100px; }
+  .cloning-graph-body > .scheme-status-panel {
+    flex: 0 1 auto;
+    max-height: 40%;
+    padding-block: 4px;
+    border-left: 0;
+    border-top: 1px solid var(--workbench-border, #D8DEE5);
+  }
+  .cloning-graph-body .scheme-status-panel header { margin-bottom: 0; }
+  .cloning-graph-body .scheme-status-product { display: flex; flex-wrap: wrap; align-items: center; gap: 0 12px; margin-bottom: 4px; }
+  .cloning-graph-body .scheme-status-product h3 { margin: 0; gap: 8px; }
+  .cloning-graph-body .scheme-status-product > span { min-width: 0; }
 }
 
 

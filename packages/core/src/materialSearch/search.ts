@@ -1,3 +1,4 @@
+import { notesText } from '../notesText.ts';
 import { normalizeRelPath } from '@molbench/protocol';
 import type { LibraryHitSource, LibrarySearchParams } from '@molbench/protocol';
 import { dnaNonEmpty, concreteDna } from '@molbench/utils/sequenceValidation';
@@ -14,6 +15,7 @@ type SearchRecordInput = {
   data?: SearchMolecule | null;
   sequenceData?: SearchMolecule | null;
   key?: string;
+  documentKey?: string;
   sequenceId?: MoleculeRecord['id'];
   projectSequenceId?: MoleculeRecord['id'];
   path?: string;
@@ -132,22 +134,29 @@ export function findMotifHits(sequence: string, circular: boolean, request: Retu
 export function searchRecord(record: SearchRecordInput, options: Parameters<typeof validateSearchQuery>[0]) {
   const request = validateSearchQuery(options);
   const data = record.data || record.sequenceData;
-  const origin = { key: record.key, sequenceId: record.sequenceId, projectSequenceId: record.projectSequenceId, path: record.path || record.fileName || record.name || '', fileName: record.fileName, recordIndex: record.recordIndex ?? 0, recordName: record.recordName || data?.name || record.name || '', origin: record.origin || 'opened' };
-  const fields: { source: LibraryHitSource; field: string; text: string }[] = [
+  const origin = { key: record.key, documentKey: record.documentKey, sequenceId: record.sequenceId, projectSequenceId: record.projectSequenceId, path: record.path || record.fileName || record.name || '', fileName: record.fileName, recordIndex: record.recordIndex ?? 0, recordName: record.recordName || data?.name || record.name || '', origin: record.origin || 'opened' };
+  const fields: { source: LibraryHitSource; field: string; text: string; annotationIndex?: number; annotationName?: string | null; notes?: unknown }[] = [
     { source: 'filePath', field: 'file', text: record.path || record.fileName || '' },
     { source: 'materialName', field: 'record', text: origin.recordName },
     { source: 'note', field: 'content', text: record.text || '' },
-    ...[...Object.values(data?.features || {}), ...Object.values(data?.primers || {})].flatMap(annotation => [
-      { source: annotation.type === 'primer_bind' ? 'primerName' as const : 'featureName' as const, field: 'annotation', text: annotation.name || '' },
-      { source: 'annotationType' as const, field: 'annotation', text: annotation.type || '' },
-      { source: 'note' as const, field: 'annotation', text: JSON.stringify(annotation.notes || {}) },
+    ...[...Object.values(data?.features || {}), ...Object.values(data?.primers || {})].flatMap((annotation, annotationIndex) => [
+      { source: annotation.type === 'primer_bind' ? 'primerName' as const : 'featureName' as const, field: 'annotation', annotationIndex, text: annotation.name || '' },
+      { source: 'annotationType' as const, field: 'annotation', annotationIndex, annotationName: annotation.name, text: annotation.type || '' },
+      { source: 'note' as const, field: 'annotation', annotationIndex, annotationName: annotation.name, notes: annotation.notes, text: JSON.stringify(annotation.notes || {}) },
     ]),
   ];
   const textHits = request.mode === 'motif' ? [] : fields.flatMap(field => {
     const textOffset = field.text.toLocaleLowerCase().indexOf(request.query.toLocaleLowerCase());
-    return textOffset < 0 ? [] : [{ ...origin, kind: 'text' as const, source: field.source, field: field.field, textOffset,
+    if (textOffset < 0) return [];
+    // Keep matching and offsets on the original field; format before clipping a note for display.
+    const display = 'notes' in field ? notesText(field.notes) : field.text;
+    const offset = display === field.text ? textOffset : display.toLocaleLowerCase().indexOf(request.query.toLocaleLowerCase());
+    const start = Math.max(0, offset - 40);
+    const excerpt = display.slice(start, start + 180);
+    return [{ ...origin, kind: 'text' as const, source: field.source, field: field.field, textOffset,
+      annotationIndex: field.annotationIndex, annotationName: field.annotationName && !excerpt.includes(field.annotationName) ? field.annotationName : undefined,
       line: field.field === 'content' ? field.text.slice(0, textOffset).split('\n').length : undefined,
-      excerpt: field.text.slice(Math.max(0, textOffset - 40), Math.max(0, textOffset - 40) + 180) }];
+      excerpt, noteSyntaxMatch: offset < 0 ? request.query : undefined }];
   });
   if (!searchesSequence(request.mode, request.query)) return textHits;
   if (data?.isProtein || data?.type === 'PROTEIN') {

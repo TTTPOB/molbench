@@ -45,6 +45,7 @@ export interface MiniSequenceMapProps {
   arcs?: readonly MapHighlight[];
   markers?: readonly RecordedMapCut[] | null;
   usage?: ReturnType<typeof recordedStepMapUsage>;
+  overviewLabels?: boolean;
   compact?: boolean;
   width?: number;
   height?: number;
@@ -65,7 +66,7 @@ function MiniSequenceMap(props: MiniSequenceMapProps) {
 
 export function ProjectMiniSequenceMap({
   sequenceId, highlights = noRanges, arcs, markers, usage = noUsage,
-  compact = false, width, height, className, project: { primers, sources },
+  overviewLabels, compact = false, width, height, className, project: { primers, sources },
   readMolecule: getConfirmedSequenceData, nameOf: getMaterialDisplayName,
 }: MiniSequenceMapProps & {
   project: Pick<CloningProjectionState, 'primers' | 'sources'>;
@@ -94,7 +95,7 @@ export function ProjectMiniSequenceMap({
   const recordedCutsites = React.useMemo(() => markers == null ? undefined : markers.filter(marker => !usage?.enzymeNames || usage.enzymeNames.includes(marker.label)), [markers, usage]);
 
   if (!sequenceData || sequenceId == null) return null;
-  return <MiniSequenceMapView molecule={sequenceData} sequenceId={sequenceId} highlights={highlights} arcs={arcs} markers={recordedCutsites} compact={compact} width={width} height={height} className={className} />;
+  return <MiniSequenceMapView molecule={sequenceData} sequenceId={sequenceId} highlights={highlights} arcs={arcs} markers={recordedCutsites} overviewLabels={overviewLabels} compact={compact} width={width} height={height} className={className} />;
 }
 
 /** Map-only molecule from indexed annotations, which carry no ids; the map keys its glyphs by id. */
@@ -103,7 +104,7 @@ export function annotationMapMolecule({ length, circular, name, features }: { le
 }
 
 /** Read-only map presentation shared by recorded project facts and indexed library records. */
-export function MiniSequenceMapView({ molecule: sequenceData, sequenceId = 'indexed', highlights = noRanges, arcs, markers: recordedCutsites, compact = false, width, height, className }: Omit<MiniSequenceMapProps, 'sequenceId' | 'usage'> & { molecule: SequencedMolecule; sequenceId?: number | string }) {
+export function MiniSequenceMapView({ molecule: sequenceData, sequenceId = 'indexed', highlights = noRanges, arcs, markers: recordedCutsites, overviewLabels, compact = false, width, height, className }: Omit<MiniSequenceMapProps, 'sequenceId' | 'usage'> & { molecule: SequencedMolecule; sequenceId?: number | string }) {
   const host = React.useRef<HTMLDivElement>(null);
   const readWidth = React.useCallback((element: HTMLDivElement) => ({ width: width || element.clientWidth, height: 0 }), [width]);
   const measured = useSettledSize(host, 'width', readWidth);
@@ -111,7 +112,7 @@ export function MiniSequenceMapView({ molecule: sequenceData, sequenceId = 'inde
 
   const mapCutsites = recordedCutsites ?? Object.values(sequenceData.cutsites ?? {});
   const mapWidth = Math.max(40, Math.floor(measured.width || width || (compact ? 160 : 320)));
-  // A circular map keeps a square canvas. A linear map only needs the height its own
+  // A circular map defaults to a square canvas. A linear map only needs the height its own
   // feature rows and ruler take: a fixed taller box leaves an empty band above them.
   const circular = Boolean(sequenceData?.circular);
   const mapHeight = fixedHeight === null ? mapWidth : fixedHeight;
@@ -126,7 +127,7 @@ export function MiniSequenceMapView({ molecule: sequenceData, sequenceId = 'inde
           highlights={arcs || highlights} recordedCutsites={recordedCutsites ?? undefined}
           display={{ annotationVisibility: mapVisibility({ compact, hasCutsites: mapCutsites.length > 0 }),
             annotationLabelVisibility: compact ? { features: false, primers: true } : undefined,
-            showCicularViewInternalLabels: true, smartCircViewLabelRender: true }} /> : <RecordedLinearMap molecule={sequenceData} width={mapWidth} compact={compact} recordedCutsites={recordedCutsites ?? noRanges} highlights={arcs || highlights} />}
+            showCicularViewInternalLabels: true, overviewLabels }} /> : <RecordedLinearMap molecule={sequenceData} width={mapWidth} compact={compact} recordedCutsites={recordedCutsites ?? noRanges} highlights={arcs || highlights} />}
       </div>
       <LayoutSkeleton shape={circular ? 'ring' : 'line'} visible={measured.pending} />
     </div>

@@ -1,7 +1,8 @@
 import { t, useTranslation, errorDisplayMessage } from '@molbench/i18n';
 import { LocalFilePicker } from '@molbench/ui/components';
+import { supportsDirectoryPicker, supportsOpenFilePicker } from '@molbench/utils/browserFileAccess';
 import { DOCUMENT_FILE_ACCEPT } from '@molbench/utils/sequenceFileSelection';
-import React, { useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Box, Button, IconButton, ListItemButton, Menu, MenuItem, Snackbar, TextField, Tooltip, Typography } from '@mui/material';
 import { useDecisionDialog } from '../workspace/DecisionDialog.tsx';
 import type { DirectoryTreeEntry } from '@molbench/ui/components/DirectoryFileTree.tsx';
@@ -13,13 +14,12 @@ import MoreHoriz from '@mui/icons-material/MoreHoriz';
 import Refresh from '@mui/icons-material/Refresh';
 import Search from '@mui/icons-material/Search';
 import EntityTypeIcon from '@molbench/ui/components/EntityTypeIcon';
+import CompactName from '@molbench/ui/components/CompactName';
 import FileSidebarContext from './FileSidebarContext.ts';
-import { contextMenuEvents } from '../workspace/useDocumentContextMenu.tsx';
 import { DirectoryBranch, dropTargetProps, FolderWatchContext, type DirectoryTreeDropTarget } from '@molbench/ui/components/DirectoryFileTree.tsx';
 import { BrowserFileContext } from '@molbench/ui/components/BrowserFileContext.tsx';
 import { entriesOf, DIRECTORY_MAX_ENTRIES, supportedFile, validEntryName } from '@molbench/utils/browserDirectory';
 
-import type { Molecule } from '@molbench/protocol/schema';
 import type { BrowserRootsState, DirectoryChange } from '../library/browserRoots.ts';
 import { useRootProgress, useRootProgressStatus, useRootCoverage, type LibraryProgressSource } from '../library/useLibraryProgress.ts';
 import LoadingState from '@molbench/ui/components/LoadingState';
@@ -28,12 +28,10 @@ import useDragCursor from '@molbench/ui/hooks/useDragCursor';
 import AttentionDot from '@molbench/ui/components/AttentionDot';
 import { useBrowserPreference } from '../preferences/browserPreferences.ts';
 import WorkbenchDialog from '@molbench/ui/components/dialogs/WorkbenchDialog';
-import type { ValidatedProject } from '@molbench/core/document/projectEnvelope';
 import type { SxProps, Theme } from '@mui/material';
 
 type LocalPickerProps = React.ComponentProps<typeof LocalFilePicker>;
-type OpenDocumentEntry = { key: string; name: string; active: boolean; kind: 'project' | 'molecule'; circular?: Molecule['circular']; materials: readonly { id: ValidatedProject['strategy']['sequences'][number]['id']; name?: Molecule['name']; length: number; circular?: Molecule['circular'] }[] };
-type SidebarProps = { beforeModifyEntry?: (handle: FileSystemFileHandle | FileSystemDirectoryHandle) => Promise<void>; onOpenFile: (handle: FileSystemFileHandle, path: string, directory: FileSystemDirectoryHandle) => unknown; onOpenFiles: LocalPickerProps['onFiles']; beforePickOpen?: LocalPickerProps['beforePick']; openPickerOptions?: LocalPickerProps['pickerOptions']; onOpenDocument?: (key: string) => unknown; documents?: readonly OpenDocumentEntry[]; onOpenMaterial?: (key: string, id: ValidatedProject['strategy']['sequences'][number]['id']) => unknown; onMaterialContextMenu?: (position: { left: number; top: number }, key: string, id: ValidatedProject['strategy']['sequences'][number]['id'], name: string) => unknown; onDocumentContextMenu?: (position: { left: number; top: number }, key: string) => unknown; onClearReveal?: () => void; rootState?: BrowserRootsState; progressSource?: LibraryProgressSource; onSearchLibrary?: () => unknown; onSearchRoot: (rootId: string, folder?: string) => unknown; onReauthorize?: (rootId: string) => Promise<unknown>; onWriteRootMarker?: (rootId: string) => Promise<unknown>; onRemoveRoot?: (rootId: string) => Promise<unknown>; onReindex?: (rootId: string) => Promise<unknown>; onRootChanges?: (rootId: string, changes: readonly DirectoryChange[]) => Promise<unknown>; onEntryMoved?: (rootId: string, oldPath: string, newPath: string) => Promise<unknown>; onAttachRoot?: () => Promise<unknown>; onRenameRoot?: (rootId: string) => Promise<unknown>; onActivateRoot?: (rootId: string) => void; onRootReadError?: (rootId: string, cause: unknown) => Promise<unknown>; disabled?: boolean };
+type SidebarProps = { beforeModifyEntry?: (handle: FileSystemFileHandle | FileSystemDirectoryHandle) => Promise<void>; onOpenFile: (handle: FileSystemFileHandle, path: string, directory: FileSystemDirectoryHandle, rootId?: string) => unknown; onOpenFiles: LocalPickerProps['onFiles']; onOpenHandles?: LocalPickerProps['onOpenHandles']; beforePickOpen?: LocalPickerProps['beforePick']; openPickerOptions?: LocalPickerProps['pickerOptions']; onClearReveal?: () => void; rootState?: BrowserRootsState; progressSource?: LibraryProgressSource; onSearchLibrary?: () => unknown; onSearchRoot: (rootId: string, folder?: string) => unknown; onReauthorize?: (rootId: string) => Promise<unknown>; onWriteRootMarker?: (rootId: string) => Promise<unknown>; onRemoveRoot?: (rootId: string) => Promise<unknown>; onReindex?: (rootId: string) => Promise<unknown>; onRootChanges?: (rootId: string, changes: readonly DirectoryChange[]) => Promise<unknown>; onEntryMoved?: (rootId: string, oldPath: string, newPath: string) => Promise<unknown>; onAttachRoot?: (options?: { expectedRootId?: string }) => Promise<unknown>; onRenameRoot?: (rootId: string) => Promise<unknown>; onActivateRoot?: (rootId: string) => void; onRootReadError?: (rootId: string, cause: unknown) => Promise<unknown>; disabled?: boolean };
 type MenuEntry = Omit<DirectoryTreeEntry, 'parent'> & { parent?: FileSystemDirectoryHandle; rootId?: string };
 type MovableHandle = FileSystemHandle & { move?: (destination: FileSystemDirectoryHandle, name?: string) => Promise<void> };
 const isMovable = (handle: FileSystemHandle): handle is MovableHandle => typeof (handle as MovableHandle).move === 'function';
@@ -42,7 +40,7 @@ type DirectoryObserver = { observe: (directory: FileSystemDirectoryHandle, optio
 type ObserverWindow = Window & { FileSystemObserver?: new (callback: (records: DirectoryChange[]) => void) => DirectoryObserver };
 
 const pickerInputProps: NonNullable<LocalPickerProps['inputProps']> & { 'data-testid': string } = { 'data-testid': 'files-browse-input' };
-const treeEntrySx = { width: '100%', minHeight: 32, px: 1.25, py: 0.5, gap: 0.75, textAlign: 'left', fontSize: 13, borderRadius: 0.75 } satisfies SxProps<Theme>;
+const treeEntrySx = { minWidth: 0, width: '100%', minHeight: 32, px: .5, py: 0.5, gap: 0.5, textAlign: 'left', fontSize: 13, borderRadius: 0.75 } satisfies SxProps<Theme>;
 
 // Hardcoded while the folder sidebar is the only automatic consumer; refine once real folders demand different values.
 export const FOLDER_AUTO_REFRESH = Object.freeze({ debounceMs: 300, pollMs: 5000, maxEntries: DIRECTORY_MAX_ENTRIES });
@@ -199,7 +197,7 @@ type RootGroupProps = {
   isDropHovered: (path: string) => boolean;
   onDragEnd: () => void;
   onDropFolder: (rootId: string, destination: MenuEntry & { handle: FileSystemDirectoryHandle }) => void;
-  isFileSupported?: (name: string) => boolean; onReauthorize: SidebarProps['onReauthorize']; onWriteMarker: SidebarProps['onWriteRootMarker']; onRemove: SidebarProps['onRemoveRoot']; onReindex: SidebarProps['onReindex']; onChanges: SidebarProps['onRootChanges']; onSearch: SidebarProps['onSearchRoot']; onRename: SidebarProps['onRenameRoot']; onActivate: SidebarProps['onActivateRoot']; onReadError: SidebarProps['onRootReadError']; reportError: (cause: unknown) => void;
+  isFileSupported?: (name: string) => boolean; onAttachOriginal?: (rootId: string) => void; onReauthorize: SidebarProps['onReauthorize']; onWriteMarker: SidebarProps['onWriteRootMarker']; onRemove: SidebarProps['onRemoveRoot']; onReindex: SidebarProps['onReindex']; onChanges: SidebarProps['onRootChanges']; onSearch: SidebarProps['onSearchRoot']; onRename: SidebarProps['onRenameRoot']; onActivate: SidebarProps['onActivateRoot']; onReadError: SidebarProps['onRootReadError']; reportError: (cause: unknown) => void;
 };
 function RootIndexFailureDetails({ failures }: { failures: BrowserRootsState['coverage'][number]['failed'] }) {
   if (!failures.length) return null;
@@ -218,7 +216,7 @@ function RootScanProgress({ rootId, source, fallback }: { rootId: string; source
   return <LoadingState variant="inline" layout="inline" align="start" label={t(progress?.phase === 'walking' ? 'collab:library.roots.scanning' : progress?.total ? 'collab:library.roots.indexing' : 'collab:library.roots.updating', { completed: progress?.completed, total: progress?.total })} slowLabel={progress?.phase === 'walking' || progress?.total ? undefined : t('collab:library.roots.updatingSlow')} />;
 }
 
-function RootGroup({ root, access, progress: fallbackProgress, progressSource, coverage: fallbackCoverage, focus, reveal, disabled, stickyLevels, onOpenFile, onEntryContextMenu, onDragStartEntry, dropState, hoverDrag, isDropHovered, onDragEnd, onDropFolder, isFileSupported, onReauthorize, onWriteMarker, onRemove, onReindex, onChanges, onSearch, onRename, onActivate, onReadError, reportError }: RootGroupProps) {
+function RootGroup({ root, access, progress: fallbackProgress, progressSource, coverage: fallbackCoverage, focus, reveal, disabled, stickyLevels, onOpenFile, onEntryContextMenu, onDragStartEntry, dropState, hoverDrag, isDropHovered, onDragEnd, onDropFolder, isFileSupported, onAttachOriginal, onReauthorize, onWriteMarker, onRemove, onReindex, onChanges, onSearch, onRename, onActivate, onReadError, reportError }: RootGroupProps) {
   const { excludedDirectoryNames } = useContext(BrowserFileContext);
   const coverage = useRootCoverage(root.rootId, progressSource, fallbackCoverage);
   const previouslyIndexed = !!(coverage?.lastCompleteWalkAt || coverage?.indexed);
@@ -280,7 +278,7 @@ function RootGroup({ root, access, progress: fallbackProgress, progressSource, c
   const actionsLabel = t(failures.length ? 'collab:library.roots.actionsWithFailures' : operationError ? 'collab:library.roots.actionsWithError' : 'collab:library.roots.actions', { name: root.label, count: failures.length });
   const searchHint = disabled ? t('collab:workbenchContext.busy') : t('collab:folderSidebar.searchFolder');
   useEffect(() => { if (!busy && !failureMessage) setShowFailures(false); }, [busy, failureMessage]);
-  const coverageLabel = coverage?.status === 'ready' ? t('collab:library.search.ready')
+  const coverageLabel = coverage?.status === 'ready' ? t(directory ? 'collab:library.search.ready' : 'collab:library.roots.existingIndexReady')
     : coverage?.status === 'indexing' ? t('collab:library.search.indexing', { indexed: coverage.indexed, total: coverage.total })
       : t('collab:library.search.absent');
   const search = () => { setMenu(null); onActivate?.(root.rootId); onSearch(root.rootId); };
@@ -293,7 +291,7 @@ function RootGroup({ root, access, progress: fallbackProgress, progressSource, c
           if (event.key === 'ContextMenu' || event.key === 'F10' && event.shiftKey) { event.preventDefault(); const rect = event.currentTarget.getBoundingClientRect(); setMenu({ left: rect.left, top: rect.bottom }); }
         }}>
         {expanded ? <ExpandMore sx={{ fontSize: 20 }} /> : <ChevronRight sx={{ fontSize: 20 }} />}<EntityTypeIcon type="folder" />
-        <Typography component="span" fontWeight={600} variant="body2" noWrap title={root.label} sx={{ minWidth: 0, flex: 1 }}>{root.label}</Typography>
+        <CompactName name={root.label} bold title={root.label} />
       </ListItemButton>
       <Box sx={{ display: 'flex', flexShrink: 0 }}>
         {!root.ephemeral && <Tooltip title={t('collab:library.roots.reindex')}><span><IconButton data-testid="folder-refresh" size="small" aria-label={t('collab:library.roots.reindex')} disabled={disabled || busy || !directory} onClick={refreshRoot}><Refresh fontSize="small" /></IconButton></span></Tooltip>}
@@ -308,16 +306,18 @@ function RootGroup({ root, access, progress: fallbackProgress, progressSource, c
       <MenuItem disabled={disabled || !onRename} onClick={() => run(() => onRename?.(root.rootId))}>{t('collab:library.roots.rename')}</MenuItem>
       <MenuItem disabled={disabled} onClick={() => run(() => onRemove?.(root.rootId))}>{t('collab:library.roots.remove')}</MenuItem>
     </Menu>
-    {root.ephemeral && <Box sx={{ ml: 7.75, mr: 1.25 }}>
+    {root.ephemeral && <Box sx={{ ml: 5.5, mr: .5 }}>
       <Typography display="block" variant="caption" color="text.secondary">{t(access?.markerStatus === 'temporary' || access?.markerStatus === 'needs-write' ? 'collab:library.roots.temporary' : 'collab:library.roots.writeDenied')}</Typography>
       {directory && access?.markerStatus === 'needs-write' && <Button size="small" disabled={disabled} onClick={() => run(() => onWriteMarker?.(root.rootId))}>{t('collab:library.roots.writeMarker')}</Button>}
     </Box>}
     {expanded && <>
-      {!directory && <Button size="small" disabled={disabled} onClick={() => run(() => onReauthorize?.(root.rootId))}>{t('collab:library.roots.reauthorize')}</Button>}
+      {!directory && (access?.handle
+        ? <Button size="small" disabled={disabled} onClick={() => run(() => onReauthorize?.(root.rootId))}>{t('collab:library.roots.reauthorizeToBrowse')}</Button>
+        : !root.ephemeral && <Button size="small" disabled={disabled || !onAttachOriginal} onClick={() => onAttachOriginal?.(root.rootId)}>{t('collab:library.roots.attachOriginal')}</Button>)}
       {directory && <FolderWatchContext.Provider value={watch}><DirectoryBranch directory={directory} onOpenFile={openFile} onEntryContextMenu={entryMenu} disabled={disabled} refresh={refresh} isFileSupported={isFileSupported} reveal={stableReveal} stickyLevels={stickyLevels} excludedDirectoryNames={excludedDirectoryNames} drag={dragMeta} /></FolderWatchContext.Provider>}
     </>}
     {/* Match the tree's label column: inset, chevron, icon, and two gaps. */}
-    {!root.ephemeral && <Box sx={{ minHeight: 32, ml: 7.75, mr: 1.25 }}>
+    {!root.ephemeral && <Box sx={{ minHeight: 32, ml: 5.5, mr: .5 }}>
       {showProgress
         ? <RootScanProgress rootId={root.rootId} source={progressSource} fallback={progress} />
         : !failureMessage && <Typography role="status" variant="caption" color="text.secondary" noWrap title={coverageLabel} sx={{ display: 'block', lineHeight: '32px' }}>{coverageLabel}</Typography>}
@@ -331,34 +331,8 @@ function RootGroup({ root, access, progress: fallbackProgress, progressSource, c
   </section>;
 }
 
-// Documents share one row; only projects have an expandable material list.
-function OpenDocumentGroup({ project, expanded, onToggle, disabled, onOpenDocument, onOpenMaterial, onMaterialContextMenu, onDocumentContextMenu }: Pick<SidebarProps, 'onOpenDocument' | 'onOpenMaterial' | 'onMaterialContextMenu' | 'onDocumentContextMenu'> & { project: OpenDocumentEntry; expanded: boolean; onToggle: () => void; disabled: boolean }) {
-  const listId = useId();
-  const contextMenu = onMaterialContextMenu;
-  return <div className="workbench-project-group" data-active={project.active ? 'true' : undefined}>
-    <div className="workbench-project-header" {...(onDocumentContextMenu ? contextMenuEvents(position => onDocumentContextMenu(position, project.key)) : {})}>
-      {project.kind !== 'molecule' ? <IconButton size="small" aria-label={t(expanded ? 'collab:folderSidebar.collapseProject' : 'collab:folderSidebar.expandProject', { v1: project.name })} aria-expanded={expanded} aria-controls={listId} onClick={onToggle}>
-        {expanded ? <ExpandMore fontSize="small" /> : <ChevronRight fontSize="small" />}
-      </IconButton> : <Box sx={{ width: 28, flexShrink: 0 }} />}
-      <ListItemButton component="button" sx={{ ...treeEntrySx, pl: 0 }} selected={project.active} disabled={disabled} title={project.name} onClick={() => onOpenDocument?.(project.key)}>
-        <span className="workbench-entry-icon"><EntityTypeIcon type={project.kind === 'molecule' ? 'dna' : 'project'} circular={project.circular} /></span>
-        <Typography component="span" variant="body2" noWrap fontWeight={600} sx={{ minWidth: 0, flex: 1 }}>{project.name}</Typography>
-      </ListItemButton>
-    </div>
-    {expanded && <ul id={listId} className="workbench-file-tree workbench-project-materials">{project.materials.map(item => <li key={item.id}>
-      <ListItemButton component="button" sx={treeEntrySx} disabled={disabled} {...(contextMenu ? contextMenuEvents(position => contextMenu(position, project.key, item.id, item.name || '')) : {})} onClick={() => onOpenMaterial?.(project.key, item.id)}>
-        <span className="workbench-entry-icon"><EntityTypeIcon type="dna" circular={item.circular} /></span>
-        <Typography component="span" variant="body2" noWrap sx={{ minWidth: 0, flex: 1 }}>{item.name}</Typography>
-        <Typography component="small" variant="caption" color="text.secondary" sx={{ ml: 'auto', whiteSpace: 'nowrap', flexShrink: 0 }}>{item.length} bp</Typography>
-      </ListItemButton>
-    </li>)}</ul>}
-  </div>;
-}
-
-export default function FolderSidebar({ beforeModifyEntry, onOpenFile, onOpenFiles, beforePickOpen, openPickerOptions, onOpenDocument, documents = [], onOpenMaterial, onMaterialContextMenu, onDocumentContextMenu, onClearReveal, rootState, progressSource, onSearchLibrary, onSearchRoot, onReauthorize, onWriteRootMarker, onRemoveRoot, onReindex, onRootChanges, onEntryMoved, onAttachRoot, onRenameRoot, onActivateRoot, onRootReadError, disabled = false }: SidebarProps) {
+export default function FolderSidebar({ beforeModifyEntry, onOpenFile, onOpenFiles, onOpenHandles, beforePickOpen, openPickerOptions, onClearReveal, rootState, progressSource, onSearchLibrary, onSearchRoot, onReauthorize, onWriteRootMarker, onRemoveRoot, onReindex, onRootChanges, onEntryMoved, onAttachRoot, onRenameRoot, onActivateRoot, onRootReadError, disabled = false }: SidebarProps) {
   useTranslation('collab');
-  // Explicit user folds win; otherwise only the active project is expanded.
-  const [expandedOverride, setExpandedOverride] = useState<Partial<Record<string, boolean>>>({});
   const [error, setError] = useState('');
   const [notice, setNotice] = useState<string | null>(null);
   useEffect(() => { if (rootState?.notice) setNotice(rootState.notice); }, [rootState?.notice, rootState?.focusRoot?.sequence]);
@@ -382,6 +356,10 @@ export default function FolderSidebar({ beforeModifyEntry, onOpenFile, onOpenFil
 
   const collapseSidebar = useContext(FileSidebarContext);
   const fileAccess = useContext(BrowserFileContext);
+  const attachFolder = window.showDirectoryPicker ? (expectedRootId?: string) => {
+    const options = expectedRootId ? { expectedRootId } : undefined;
+    void (onAttachRoot?.(options) ?? fileAccess.chooseDirectory?.(options))?.catch(cause => setError(errorDisplayMessage(cause)));
+  } : undefined;
   const pendingSelection = fileAccess.pending;
   const isFileSupported = useCallback((name: string) => supportedFile(name, pendingSelection?.accept), [pendingSelection?.accept]);
   const { requestDecision, decisionDialog } = useDecisionDialog();
@@ -519,35 +497,36 @@ export default function FolderSidebar({ beforeModifyEntry, onOpenFile, onOpenFil
   });
   const openFile = async (handle: FileSystemFileHandle, path: string, parentDirectory: FileSystemDirectoryHandle, rootId?: string) => {
     setError('');
+    if (rootId) onActivateRoot?.(rootId);
     try {
       if (fileAccess.pending) {
         const pending = fileAccess.pending;
         const file = await handle.getFile();
         await pending.onFiles([file], [{ handle, file }]);
         fileAccess.cancelSelection();
-      } else await onOpenFile(handle, path, parentDirectory);
+      } else await onOpenFile(handle, path, parentDirectory, rootId);
     }
     catch (cause) { if (rootId) await onRootReadError?.(rootId, cause); if (!(cause && typeof cause === 'object' && 'name' in cause && cause.name === 'AbortError')) setError(errorDisplayMessage(cause)); }
   };
   const clearReveal = (event: React.SyntheticEvent<HTMLElement>) => {
-    if (!(event.target instanceof Element && event.target.closest('[aria-current="true"]'))) onClearReveal?.();
+    if (!(event.target instanceof Element && event.target.closest('.workbench-file-tree [aria-current="true"]'))) onClearReveal?.();
   };
   return <aside className="workbench-folder-sidebar" aria-label={t('collab:folderSidebar.label')} onPointerDownCapture={clearReveal} onClickCapture={clearReveal}>
       <div className="workbench-sidebar-heading"><Typography component="h2" fontWeight={600}>{t('collab:folderSidebar.localFiles')}</Typography><Box sx={{ display: 'flex', alignItems: 'center', ml: 'auto' }}>
-        {onSearchLibrary && <Tooltip title={t('collab:folderSidebar.searchLibrary')}><IconButton size="small" aria-label={t('collab:folderSidebar.searchLibrary')} onClick={onSearchLibrary}><Search fontSize="small" /></IconButton></Tooltip>}
-        {!!rootState?.roots.length && <Tooltip title={t('collab:library.roots.attach')}><span><IconButton size="small" aria-label={t('collab:library.roots.attach')} disabled={disabled || !window.showDirectoryPicker} onClick={() => { void (onAttachRoot?.() ?? fileAccess.chooseDirectory?.())?.catch(cause => setError(errorDisplayMessage(cause))); }}><Add fontSize="small" /></IconButton></span></Tooltip>}
+        {onSearchLibrary && <Tooltip title={t('collab:folderSidebar.searchLibrary')}><IconButton size="small" aria-label={t('collab:folderSidebar.searchLibrary')} data-shortcut="searchLibrary" onClick={onSearchLibrary}><Search fontSize="small" /></IconButton></Tooltip>}
+        {!!rootState?.roots.length && <Tooltip title={t('collab:library.roots.attach')}><span><IconButton size="small" aria-label={t('collab:library.roots.attach')} disabled={disabled || !attachFolder} onClick={() => attachFolder?.()}><Add fontSize="small" /></IconButton></span></Tooltip>}
         {collapseSidebar && <Tooltip title={t('common:collapseResources')}><IconButton size="small" aria-label={t('common:collapseResources')} aria-expanded={true} aria-controls="workbench-resources" onClick={collapseSidebar}><ChevronLeft fontSize="small" /></IconButton></Tooltip>}</Box></div>
     <div className="workbench-folder-scrollport" ref={scrollport}>
       {fileAccess.pending && <Alert severity="info" action={<Button variant="text" sx={{ whiteSpace: 'nowrap', minWidth: 'auto', px: .5 }} onClick={fileAccess.cancelSelection}>{t('ui:cancel')}</Button>}>{t('ui:localFilePicker.pending', { id: fileAccess.pending.sourceId, name: fileAccess.pending.name })}</Alert>}
       {!rootState?.roots.length && <>
         {!window.showDirectoryPicker && <Typography variant="caption">{t('collab:folderSidebar.unsupportedBrowser')}</Typography>}
-        <Button variant="contained" size="small" disabled={disabled || !window.showDirectoryPicker} onClick={() => { void (onAttachRoot?.() ?? fileAccess.chooseDirectory?.())?.catch(cause => setError(errorDisplayMessage(cause))); }}>{t('collab:library.roots.attach')}</Button>
-        <LocalFilePicker presentation="file" label={t('collab:folderSidebar.openDna')} accept={fileAccess.pending?.accept || DOCUMENT_FILE_ACCEPT} multiple={!fileAccess.pending} disabled={disabled}
-          onFiles={fileAccess.pending?.onFiles || onOpenFiles} beforePick={fileAccess.pending ? undefined : beforePickOpen} pickerOptions={openPickerOptions} inputProps={pickerInputProps} />
+        <Button variant="contained" size="small" disabled={disabled || !attachFolder} onClick={() => attachFolder?.()}>{t('collab:library.roots.attach')}</Button>
+        <LocalFilePicker presentation="file" buttonProps={fileAccess.pending || fileAccess.directory || supportsDirectoryPicker() || supportsOpenFilePicker() ? undefined : { 'aria-keyshortcuts': 'Control+O Meta+O' }} label={t('collab:folderSidebar.openDna')} accept={fileAccess.pending?.accept || DOCUMENT_FILE_ACCEPT} multiple={!fileAccess.pending} disabled={disabled}
+          onFiles={fileAccess.pending?.onFiles || onOpenFiles} onOpenHandles={fileAccess.pending ? undefined : onOpenHandles} beforePick={fileAccess.pending ? undefined : beforePickOpen} pickerOptions={openPickerOptions} inputProps={pickerInputProps} />
       </>}
       {rootState?.roots.map(root => <RootGroup key={root.rootId} root={root} access={rootState.access[root.rootId]} progress={rootState.progress[root.rootId]} progressSource={progressSource} coverage={rootState.coverage.find(coverage => coverage.rootId === root.rootId)} disabled={disabled || operating} stickyLevels={stickyLevels}
-        onOpenFile={(handle, path, parent) => { onActivateRoot?.(root.rootId); return openFile(handle, path, parent, root.rootId); }} onEntryContextMenu={(position, entry) => openEntryMenu(position, { ...entry, rootId: root.rootId })} onDragStartEntry={startDrag} dropState={dropStateFor} hoverDrag={hoverDrag} isDropHovered={path => dragOver?.rootId === root.rootId && dragOver.path === path} onDragEnd={clearDrag} onDropFolder={dropIntoFolder} isFileSupported={isFileSupported}
-        reveal={rootState.focusRoot?.rootId === root.rootId && rootState.focusRoot.relPath ? { path: rootState.focusRoot.relPath, sequence: rootState.focusRoot.sequence } : undefined} focus={rootState.focusRoot?.rootId === root.rootId ? rootState.focusRoot.sequence : undefined} onRename={onRenameRoot} onActivate={onActivateRoot} onReadError={onRootReadError} onReauthorize={onReauthorize} onWriteMarker={onWriteRootMarker} onRemove={onRemoveRoot} onReindex={onReindex} onChanges={onRootChanges} onSearch={onSearchRoot} reportError={cause => setError(errorDisplayMessage(cause))} />)}
+        onOpenFile={(handle, path, parent) => openFile(handle, path, parent, root.rootId)} onEntryContextMenu={(position, entry) => openEntryMenu(position, { ...entry, rootId: root.rootId })} onDragStartEntry={startDrag} dropState={dropStateFor} hoverDrag={hoverDrag} isDropHovered={path => dragOver?.rootId === root.rootId && dragOver.path === path} onDragEnd={clearDrag} onDropFolder={dropIntoFolder} isFileSupported={isFileSupported}
+        reveal={rootState.focusRoot?.rootId === root.rootId && rootState.focusRoot.relPath ? { path: rootState.focusRoot.relPath, sequence: rootState.focusRoot.sequence } : undefined} focus={rootState.focusRoot?.rootId === root.rootId ? rootState.focusRoot.sequence : undefined} onRename={onRenameRoot} onActivate={onActivateRoot} onReadError={onRootReadError} onAttachOriginal={attachFolder} onReauthorize={onReauthorize} onWriteMarker={onWriteRootMarker} onRemove={onRemoveRoot} onReindex={onReindex} onChanges={onRootChanges} onSearch={onSearchRoot} reportError={cause => setError(errorDisplayMessage(cause))} />)}
       <Snackbar open={!!notice} autoHideDuration={6000} onClose={() => setNotice(null)}><Alert severity="info" onClose={() => setNotice(null)}>{notice}</Alert></Snackbar>
       {pendingRecords.length > 0 && <Alert data-testid="folder-move-record-pending" severity="warning" action={<Button data-testid="folder-move-record-retry" color="inherit" size="small" disabled={operating} onClick={() => void retryPendingRecords()}>{t('collab:projectReferences.retryRecord')}</Button>}>{t('collab:projectReferences.moveRecordPending', { count: pendingRecords.length, name: pendingRecords[0].name })}</Alert>}
       {error && <Alert data-testid="folder-operation-error" severity="error" onClose={() => setError('')}>{error}</Alert>}
@@ -556,7 +535,7 @@ export default function FolderSidebar({ beforeModifyEntry, onOpenFile, onOpenFil
           const { entry } = menu;
           const handle = entry.handle, rootId = entry.rootId;
           return [
-            handle.kind === 'file' && <MenuItem key="open" disabled={!entry.supported} onClick={() => { setMenu(null); if (entry.parent) void openFile(handle, entry.path, entry.parent); }}>{t('ui:localFilePicker.openFile')}</MenuItem>,
+            handle.kind === 'file' && <MenuItem key="open" disabled={!entry.supported} onClick={() => { setMenu(null); if (entry.parent) void openFile(handle, entry.path, entry.parent, entry.rootId); }}>{t('ui:localFilePicker.openFile')}</MenuItem>,
             handle.kind === 'file' && <MenuItem key="copyName" onClick={() => void runEntryAction(entry, () => navigator.clipboard.writeText(entry.name))}>{t('ui:directoryMenu.copyName')}</MenuItem>,
             handle.kind === 'directory' && entry.parent && <MenuItem key="toggle" onClick={() => { setMenu(null); entry.toggle(); }}>{t(entry.expanded ? 'ui:directoryMenu.collapse' : 'ui:directoryMenu.expand')}</MenuItem>,
             handle.kind === 'directory' && rootState?.roots.some(root => root.rootId === rootId && !root.ephemeral) && rootId && <MenuItem key="search" onClick={() => { setMenu(null); onSearchRoot(rootId, entry.path.replace(/\/$/, '') || undefined); }}>{t('collab:folderSidebar.searchFolder')}</MenuItem>,
@@ -576,15 +555,6 @@ export default function FolderSidebar({ beforeModifyEntry, onOpenFile, onOpenFil
         {operationError && <Alert severity="error">{operationError}</Alert>}
       </WorkbenchDialog>
       {decisionDialog}
-      {documents.length > 0 && <section className="workbench-sidebar-projects" aria-label={t('collab:documentMenu.openDocuments')}>
-        <div className="workbench-sidebar-heading"><Typography component="h2" fontWeight={600}>{t('collab:documentMenu.openDocuments')}</Typography></div>
-        {documents.map(project => {
-          const expanded = expandedOverride[project.key] ?? project.active;
-          return <OpenDocumentGroup key={project.key} project={project} expanded={expanded} disabled={disabled}
-            onToggle={() => setExpandedOverride(previous => ({ ...previous, [project.key]: !expanded }))}
-            onOpenDocument={onOpenDocument} onOpenMaterial={onOpenMaterial} onMaterialContextMenu={onMaterialContextMenu} onDocumentContextMenu={onDocumentContextMenu} />;
-        })}
-      </section>}
     </div>
   </aside>;
 }

@@ -4,7 +4,7 @@ import type { ProjectSnapshotData } from '@molbench/core/sequenceProjection';
 
 interface Props {
   id: ProjectSnapshotData['sources'][number]['id']; completed: boolean; onEditStep: () => void; editStepDisabledReason?: string;
-  onReplaceMaterial?: () => void; replacementDisabled?: boolean;
+  onReplaceMaterial?: () => void; disabled?: boolean;
 }
 import { Button, Menu, MenuItem, Tooltip } from '@mui/material';
 import DownloadSequenceFileDialog from './DownloadSequenceFileDialog';
@@ -13,7 +13,7 @@ import { useWorkbenchView, type SequenceFileExport } from './WorkbenchViewContex
 import VerificationFileDialog from './verification/VerificationFileDialog';
 
 // Keep the main editing actions visible and group occasional material actions.
-function MaterialActions({ id, completed, onEditStep, editStepDisabledReason, onReplaceMaterial, replacementDisabled = false }: Props) {
+function MaterialActions({ id, completed, onEditStep, editStepDisabledReason, onReplaceMaterial, disabled = false }: Props) {
   const { t } = useTranslation('ui');
   const { commitProjectChange, getMaterialDisplayName, bindSequenceExport } = useWorkbenchView();
   const [renameOpen, setRenameOpen] = React.useState(false);
@@ -30,11 +30,13 @@ function MaterialActions({ id, completed, onEditStep, editStepDisabledReason, on
       {completed && <Button variant="text" size="small" aria-haspopup="menu" aria-controls={menuAnchor ? menuId : undefined}
         aria-expanded={!!menuAnchor} onClick={event => setMenuAnchor(event.currentTarget)}>{t('ui:stepFacts.moreActions')}</Button>}
     </div>
-    <Menu id={menuId} anchorEl={menuAnchor} open={!!menuAnchor} onClose={() => setMenuAnchor(null)}>
-      <MenuItem onClick={() => choose(() => setRenameOpen(true))}>{t('ui:processGraph.renameMaterial')}</MenuItem>
-      <MenuItem onClick={() => choose(() => setVerificationOpen(true))}>{t('ui:verification_files')}</MenuItem>
+    <Menu id={menuId} anchorEl={menuAnchor}
+      anchorOrigin={{ vertical: 'top', horizontal: 'left' }} transformOrigin={{ vertical: 'bottom', horizontal: 'left' }}
+      open={!!menuAnchor} onClose={() => setMenuAnchor(null)}>
+      <MenuItem disabled={disabled} onClick={() => choose(() => setRenameOpen(true))}>{t('ui:processGraph.renameMaterial')}</MenuItem>
+      <MenuItem disabled={disabled} onClick={() => choose(() => setVerificationOpen(true))}>{t('ui:verification_files')}</MenuItem>
       <MenuItem onClick={() => choose(() => setDownloadTarget(bindSequenceExport(id)))}>{t('ui:export_sequence')}</MenuItem>
-      {onReplaceMaterial && <MenuItem disabled={replacementDisabled} onClick={() => choose(onReplaceMaterial)}>{t('ui:stepFacts.replaceMaterial')}</MenuItem>}
+      {onReplaceMaterial && <MenuItem disabled={disabled} onClick={() => choose(onReplaceMaterial)}>{t('ui:stepFacts.replaceMaterial')}</MenuItem>}
     </Menu>
     {renameOpen && <EditSequenceNameDialog currentName={getMaterialDisplayName(id) ?? ''}
       onRename={async name => commitProjectChange({ operation: 'previewRenameMaterial', sequenceId: id, name })} dialogOpen setDialogOpen={setRenameOpen} />}

@@ -9,6 +9,8 @@ export interface CutsiteGlyph {
   readonly enzyme?: string;
   readonly labelColor?: string;
   readonly angle: number;
+  readonly bottomAngle?: number;
+  readonly clockwise?: boolean;
   readonly forward: boolean;
   readonly radius: number;
   readonly height: number;

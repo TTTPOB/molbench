@@ -1,5 +1,6 @@
+import { useLengthField } from './useLengthField';
 import { useTaskParameter } from './sourceParameters';
-import { sourceNumberFieldSx } from './sourceFieldStyles';
+import { sourceLengthFieldSx } from './sourceFieldStyles';
 import { useTranslation } from '@molbench/i18n';
 import React from 'react';
 import type { ProjectSnapshotData } from '@molbench/core/sequenceProjection';
@@ -45,7 +46,7 @@ function SourceHomologousRecombination({ source, requestStatus, previewOperation
 
   const inputIds = [template, insert].filter(id => id !== null);
   const allowSubmit = (template !== null && insert !== null) && (isCrispr ? selectedPrimers.length > 0 : true) && inputsAreNotTemplates;
-  const [minimalHomology, setMinimalHomology] = useTaskParameter<number | string>('minimalHomology', 40);
+  const [minimalHomology, setMinimalHomology, homologyHint] = useLengthField(source.id, 'minimalHomology', 40);
   const onSubmit = (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!allowSubmit) return;
@@ -92,8 +93,8 @@ function SourceHomologousRecombination({ source, requestStatus, previewOperation
         <FormControl fullWidth>
           <TextField
             label={t('ui:minimal_homology_length')}
-            value={minimalHomology} onChange={event => setMinimalHomology(event.target.value)}
-            type="number" sx={sourceNumberFieldSx}
+            helperText={homologyHint} value={minimalHomology} onChange={event => setMinimalHomology(event.target.value)}
+            type="number" sx={sourceLengthFieldSx}
             InputProps={{
               endAdornment: <InputAdornment position="end">bp</InputAdornment>,
             }}

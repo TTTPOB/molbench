@@ -89,8 +89,10 @@ export function installFiles({ getRuntime, c, selectedData, assertDescriptionCom
     }
     throw new DOMException('Cancelled', 'AbortError');
   };
-  const assertSaveAllowed = () => {
-    assertInputCommitted(); assertEditorCompositionAllowsCommand(getRuntime().compositionGate, 'save'); assertDescriptionCommitted();
+  const assertSaveAllowed = (descriptionHistoryCandidateId?: string) => {
+    assertInputCommitted(); assertEditorCompositionAllowsCommand(getRuntime().compositionGate, 'save');
+    if (descriptionHistoryCandidateId === undefined) assertDescriptionCommitted();
+    else if (c.getState().preview?.status !== 'ready' || !c.getState().preview?.candidates.some(candidate => candidate.candidateId === descriptionHistoryCandidateId)) throw businessError('STALE_PREVIEW');
     if (c.getState().history.requiresDraftResolution) throw Object.assign(new Error(t('collab:workbenchFiles.resolveDraftShort')), { code: 'WORKBENCH_FILES_RESOLVE_DRAFT_SHORT' });
   };
   const pickWithDecision = async (kind: DocumentData['kind'], name: string, bound: boolean, message?: string): Promise<FileHandle> => {
@@ -122,9 +124,11 @@ export function installFiles({ getRuntime, c, selectedData, assertDescriptionCom
     let response: { ok: true; binding: NonNullable<SaveRequest['binding']> } | { ok: false; code: string; params: unknown };
     let handle: FileHandle | null | undefined;
     try {
-      assertSaveAllowed();
-      const bound = command.binding, cli = command.saveAs ? null : cliTarget(bound);
+      const { descriptionHistoryCandidateId } = command;
       const pending = getRuntime().pendingSaveTarget;
+      if (descriptionHistoryCandidateId !== undefined && pending?.descriptionHistoryCandidateId !== descriptionHistoryCandidateId) throw businessError('STALE_PREVIEW');
+      assertSaveAllowed(descriptionHistoryCandidateId);
+      const bound = command.binding, cli = command.saveAs ? null : cliTarget(bound);
       if (pending?.cliBindingId && cli?.binding.bindingId !== pending.cliBindingId) throw businessError('STALE_REVISION');
       const original = cli ? pending?.cliBindingId ? { handle: pending.handle } : await resolveCliTarget(cli, false) : undefined;
       const storedHandle = bound?.owner === 'browser' ? await readFileHandle(bound.bindingId) : null;
@@ -143,6 +147,7 @@ export function installFiles({ getRuntime, c, selectedData, assertDescriptionCom
               { value: 'cancel', label: t('collab:documentSessions.cancel') }],
           });
           if (choice === 'timeout') throw businessError('DOCUMENT_SAVE_DECISION_TIMEOUT', { name });
+          if (descriptionHistoryCandidateId !== undefined && choice === 'cancel') throw new DOMException('Cancelled', 'AbortError');
           if (choice !== 'replace') {
             const target = choice === 'saveAs' ? await chooseDestination(getRuntime().kind, name) : choice;
             if (!isFileHandle(target)) throw businessError('DOCUMENT_FILE_CHANGED_ON_DISK', { name });
@@ -166,9 +171,13 @@ export function installFiles({ getRuntime, c, selectedData, assertDescriptionCom
       const params = cause !== null && typeof cause === 'object' && 'params' in cause && cause.params
         || (code === 'WORKBENCH_FILES_SAVE_FAILED' ? { name: handle?.name || command.binding?.displayName, reason: diagnostic } : {});
       response = { ok: false, code, params };
-      getRuntime().error({ code, params, details: { diagnostic } });
+      if (command.descriptionHistoryCandidateId === undefined) getRuntime().error({ code, params, details: { diagnostic } });
     }
-    const receipt = await getRuntime().workspace.request(bridgePath('saveAck', { saveId: command.saveId, sessionId: getRuntime().workspace.sessionId }), response);
+    const receipt = await getRuntime().workspace.request(bridgePath('saveAck', { saveId: command.saveId, sessionId: getRuntime().workspace.sessionId }), response).catch(error => {
+      // A negative ACK also rejects the initiating save. Report that outcome there, not again from SSE.
+      if (command.descriptionHistoryCandidateId !== undefined && !response.ok && businessErrorData(error).code === response.code) return;
+      throw error;
+    });
     if (response.ok && handle) {
       getRuntime().handle = response.binding.owner === 'browser' ? handle : null;
       getRuntime().lastSavedTime = new Date(); getRuntime().updateFileStatus({ ...getRuntime().fileStatus, time: getRuntime().lastSavedTime });
@@ -179,8 +188,8 @@ export function installFiles({ getRuntime, c, selectedData, assertDescriptionCom
     }
     return receipt;
   };
-  const actionSave = async (saveAs = false, selectedHandle?: FileHandle | null): Promise<boolean | undefined> => {
-    assertSaveAllowed();
+  const actionSave = async (saveAs = false, selectedHandle?: FileHandle | null, descriptionHistoryCandidateId?: string): Promise<boolean | undefined> => {
+    assertSaveAllowed(descriptionHistoryCandidateId);
     const { binding, kind, origin, workspace } = getRuntime();
     const name = suggestedName(kind, binding?.displayName || getRuntime().handle?.name || origin.suggestedName || getRuntime().fileStatus.fileName || c.getState().project.name);
     const cli = !saveAs && !selectedHandle ? cliTarget(binding) : null;
@@ -197,14 +206,17 @@ export function installFiles({ getRuntime, c, selectedData, assertDescriptionCom
       else handle = await pickHandle(kind, name);
     } catch (cause) { if (cause !== null && typeof cause === 'object' && 'name' in cause && cause.name === 'AbortError') return; throw cause; }
     if (!handle) {
+      if (descriptionHistoryCandidateId !== undefined) throw businessError('DOCUMENT_FILE_NOT_BOUND');
+      // A download cannot acknowledge a required history backup.
+      if (workspace.decisionPending) return false;
       const file = await actionNativeFile(); downloadArchive(file.bytes, file.name);
       getRuntime().updateFileStatus({ ...getRuntime().fileStatus, downloadNotice: 'downloaded' }); return;
     }
-    getRuntime().pendingSaveTarget = { handle, cliBindingId };
+    getRuntime().pendingSaveTarget = { handle, cliBindingId, descriptionHistoryCandidateId };
     try {
-      const receipt = await workspace.run<Command<'save'>>({ operation: 'save', documentKey: getRuntime().key, saveAs: saveAs || binding?.owner === 'cli' && !cliBindingId });
+      const receipt = await workspace.run<Command<'save'>>({ operation: 'save', documentKey: getRuntime().key, saveAs: saveAs || binding?.owner === 'cli' && !cliBindingId, ...(descriptionHistoryCandidateId !== undefined ? { descriptionHistoryCandidateId } : {}) });
       if (receipt === null || typeof receipt !== 'object' || !('status' in receipt) || !('dirty' in receipt) || typeof receipt.dirty !== 'boolean') throw businessError('INVALID_REQUEST');
-      return receipt.status === 'saved' && !receipt.dirty;
+      return receipt.status === 'saved' && (descriptionHistoryCandidateId !== undefined || !receipt.dirty);
     } finally { getRuntime().pendingSaveTarget = undefined; }
   };
   const actionSaveBound = () => actionSave();

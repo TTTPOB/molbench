@@ -82,7 +82,7 @@ function useWorkbenchValues() {
   });
   const [replacements, setReplacements] = useState<SetterValue<RuntimeOptions['setReplacements']>>({});
   const [replayResult, setReplayResult] = useState<SetterValue<RuntimeOptions['setReplayResult']>>(null);
-  const [nodeMenu, setNodeMenu] = useState<{ id: number; left: number; top: number; documentKey?: string } | null>(null);
+  const [nodeMenu, setNodeMenu] = useState<{ id: number; left: number; top: number; documentKey?: string; trigger?: HTMLElement; canExtend?: boolean } | null>(null);
   const [contextRequest, setContextRequest] = useState(0);
   const [reference, setReference] = useState<ReturnType<typeof pinSequenceReference> | null>(null);
   const [referenceReverse, setReferenceReverse] = useState(false);
@@ -94,7 +94,8 @@ function useWorkbenchValues() {
     const workspace = runtime.workspace;
     if (workspace) {
       const project = workspace.projectFor(activeDocument);
-      if (project) workspace.setDescriptionDraft(project.key, value);
+      // Description input invalidates previews in the controller. Leave any pending review and the input intact.
+      if (project && project.c.getState().preview?.status !== 'ready') workspace.setDescriptionDraft(project.key, value);
     }
   });
   const [verificationId, setVerificationId] = useState<Parameters<WorkbenchDocumentRuntime['openSequenceDocument']>[0] | null>(null);
@@ -108,6 +109,7 @@ function useWorkbenchValues() {
   const [maxBasesPerRow, setMaxBasesPerRow] = useEditorPreference('maxBasesPerRow');
   const { requestDecision, decisionDialog } = useDecisionDialog();
   const previewIdentity = state?.preview?.status === 'ready' && state.preview.presentation !== 'inline'
+    && !runtime.current?.operationPresentation.isInlinePreview(state.preview)
     ? state.preview.previewId || state.preview.candidates.map(candidate => candidate.candidateId).join(':') : null;
   useEffect(() => {
     if (previewIdentity) { setContextView('results'); setContextRequest(value => value + 1); }
@@ -128,7 +130,7 @@ function useWorkbenchValues() {
     setView(view => ({ ...view, error: businessErrorData(error) }));
     return error;
   }, []);
-  const invoke = React.useCallback(<Value,>(fn: (runtime: WorkbenchDocumentRuntime) => Value | Promise<Value>) => invokeWorkbenchAction(runtime, setView, fn), []);
+  const invoke = React.useCallback(<Value,>(fn: (runtime: WorkbenchDocumentRuntime) => Value | Promise<Value>, errorTarget?: 'global' | 'inline') => invokeWorkbenchAction(runtime, setView, fn, errorTarget), []);
   // New/open must work before any document exists; they belong to the workspace.
   const invokeWorkspace = React.useCallback(async <Value,>(fn: (workspace: WorkbenchWorkspaceRuntime) => Value | Promise<Value>) => {
     const workspace = runtime.workspace;

@@ -17,7 +17,7 @@ export default function RecordedLinearMap({molecule,width,compact,recordedCutsit
   const display=React.useMemo<RowDisplay>(()=>({...defaultRowDisplay,
     sequence:false,reverseSequence:false,translations:false,cdsFeatureTranslations:false,orfTranslations:false,orfs:false,
     axis:true,axisNumbers:!compact,fivePrimeThreePrimeHints:false,cutsites:recordedCutsites.length>0,cutsitesInSequence:false,
-    annotationLabelVisibility:{features:!compact,primers:true},mapFeatures:{maximumLanes:compact?3:undefined},
+    annotationLabelVisibility:{features:!compact,primers:true},mapFeatures:{maximumLanes:compact?3:4,discloseOverflow:!compact},
   }),[compact,recordedCutsites]);
   return <div style={{width,minWidth:0}}><RowView molecule={molecule} settings={settings} display={display} viewKind="linear"
     columns={Math.max(1,length)} baseSpacing={linearMapBaseSpacing(width,length)}

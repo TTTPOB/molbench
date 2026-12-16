@@ -15,8 +15,10 @@ export interface CanonicalSequenceInputOptions {
 }
 
 /** The input buffer is transient; all accepted edits use the document's existing transaction gate. */
-export default function useCanonicalSequenceInput({ source, readOnly, copyOptions, onNavigateKeyDown }: CanonicalSequenceInputOptions) {
+export default function useCanonicalSequenceInput({ source, readOnly: viewportReadOnly, copyOptions, onNavigateKeyDown }: CanonicalSequenceInputOptions) {
   const context = useWorkbenchView();
+  const inputHandler = () => viewportReadOnly ? context.getContinuingEditorInput(source.sequenceId) : context.getRecordEditorInput();
+  const readOnly = viewportReadOnly && !inputHandler();
   const { t } = useTranslation();
   const [value, setValue] = useState('');
   const [error, setError] = useState('');
@@ -42,7 +44,7 @@ export default function useCanonicalSequenceInput({ source, readOnly, copyOption
   const clipboard = useAnnotatedCopy(() => ({ molecule: source.molecule, span: selectionSpan(), fragment: selectedFragment(), copyOptions }), { keyboard: true });
   const fail = (cause: unknown) => setError(errorDisplayMessage(cause));
   const replace = async (insert: string | Molecule, explicitSpan?: Span) => {
-    const recordEditorInput = context.getRecordEditorInput();
+    const recordEditorInput = inputHandler();
     if (readOnly || !recordEditorInput || rejectFragmentEdit()) return false;
     const sequence = source.molecule.sequence;
     if (typeof sequence !== 'string') return false;
@@ -90,7 +92,7 @@ export default function useCanonicalSequenceInput({ source, readOnly, copyOption
     if (rejectFragmentEdit()) return;
     const owner = context.getDocumentViewState();
     try {
-      if (owner?.read('focus')) { await owner.deleteFocusedAnnotations(deleteSequence); return; }
+      if (owner?.read('focus')) { if (!viewportReadOnly) await owner.deleteFocusedAnnotations(deleteSequence); return; }
       const span = selectionSpan();
       if (span) { await replace('', span); return; }
       const selection = getSelection();
@@ -121,7 +123,7 @@ export default function useCanonicalSequenceInput({ source, readOnly, copyOption
     if (value) { event.stopPropagation(); return; }
     if ((event.ctrlKey || event.metaKey) && !event.altKey && (key === 'z' || key === 'y')) {
       event.preventDefault(); event.stopPropagation();
-      if (!readOnly) {
+      if (!viewportReadOnly) {
         try { void Promise.resolve(key === 'y' || event.shiftKey ? context.onEditorRedo?.() : context.onEditorUndo?.()).catch(fail); } catch (cause) { fail(cause); }
       }
     } else if ((event.ctrlKey || event.metaKey) && !event.altKey && key === 'a') {

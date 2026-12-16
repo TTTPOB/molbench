@@ -11,9 +11,10 @@ import { packAnnotationItems } from './primerGeometry/packAnnotationItems.ts';
 import { layoutPrimerGlyphs, layoutPrimerLabelHorizontal } from './primerGeometry/primerLayout.ts';
 import type { Column } from './projectDuplex.ts';
 import { appendAnnotationGlyph, appendPrimerGlyph, type GlyphEnv } from './rowGlyphs.ts';
+import { annotationLabelLanes } from './annotationLabelLayout.ts';
 import { placeRowLabelGroups, prepareRowLabelGroups, type RowLabelGroup, type RowLabelPlacements } from './rowLabelGroups.ts';
 import {
-  buildMapLegend, collectMapNamedItems, collectMapPrimerItems, layoutMapSides, placeMapSide, type MapSide
+  buildMapLegend, placeFeatureOverflow, collectMapNamedItems, collectMapPrimerItems, layoutMapSides, placeMapSide, type MapSide
 } from './rowMapLabels.ts';
 import type {
   Analysis, AnnotationRef, Metrics, Rect, RowDisplay, TranslationSliver, PrimerPaint
@@ -66,7 +67,7 @@ export type RowMapLabel = {
   height: number;
   showName: boolean;
   disclosure: boolean;
-  items: { glyph: RowGlyph; anchorX: number; anchorY: number }[];
+  items: { glyph: RowGlyph; anchorX: number; anchorY: number | null }[];
 };
 export type RowTerminalHint = {
   col: number;
@@ -470,13 +471,11 @@ type LaneLayout = {
 
 /** Packs each lane of ordinary glyphs and positions the DNA, axis and glyphs vertically in the row. */
 function packRowLanes(
-  glyphs: { features: RowGlyph[]; forward: RowGlyph[]; reverse: RowGlyph[] },
+  glyphs: { features: (RowGlyph & { distance: number })[]; forward: RowGlyph[]; reverse: RowGlyph[] },
   env: GlyphEnv, above: MapSide, below: MapSide
 ): LaneLayout {
   const { display, metrics } = env;
-  const featurePack = packAnnotationItems(glyphs.features, 2);
-  const laneLimit = (display.mapFeatures?.maximumLanes ?? Infinity) * 16;
-  const mapFeatures = featurePack.placed.filter(g => g.distance < laneLimit);
+  const mapFeatures = glyphs.features;
   const featureDepth = Math.max(0, ...mapFeatures.map(g => g.distance + g.bounds.height));
   const upper = packAnnotationItems(glyphs.forward, 2, true);
   const lower = packAnnotationItems(glyphs.reverse, 2, false);
@@ -540,18 +539,29 @@ function layoutRow(
       backbone.push(glyph);
     } else (glyph.forward ? forward : reverse).push(glyph);
   }
-  const features = display.mapPrimerLegend || display.mapFeatures?.maximumLanes !== undefined
+  const laneBudget = display.mapFeatures?.maximumLanes ?? (linearMap && display.mapFeatures && !display.mapPrimerLegend ? annotationLabelLanes : Infinity);
+  const features = display.mapPrimerLegend || Number.isFinite(laneBudget)
     ? backbone : prepareRowLabelGroups(backbone, metrics, rowWidth, false, groups, 'backbone');
+  const packed = packAnnotationItems(features, 2).placed;
+  const laneLimit = laneBudget * 16;
+  const visibleFeatures = packed.filter(glyph => glyph.distance < laneLimit);
   const primerItems = linearMap ? collectMapPrimerItems(markers, env, sourceSpan) : [];
-  const namedItems = linearMap ? collectMapNamedItems([...features, ...markers], env, sourceSpan) : [];
+  const namedItems = linearMap ? collectMapNamedItems([...visibleFeatures, ...markers], env, sourceSpan) : [];
   const sides = layoutMapSides(primerItems, namedItems, rowWidth);
-  const lanes = packRowLanes({ features,
-    forward: prepareRowLabelGroups(forward, metrics, rowWidth, true, groups, linearMap ? 'linear' : 'sequence'),
-    reverse: prepareRowLabelGroups(reverse, metrics, rowWidth, false, groups, linearMap ? 'linear' : 'sequence')
+  const lanes = packRowLanes({ features: visibleFeatures,
+    forward: display.mapPrimerLegend ? forward : prepareRowLabelGroups(forward, metrics, rowWidth, true, groups, linearMap ? 'linear' : 'sequence'),
+    reverse: display.mapPrimerLegend ? reverse : prepareRowLabelGroups(reverse, metrics, rowWidth, false, groups, linearMap ? 'linear' : 'sequence')
   }, env, sides.above, sides.below);
-  const { placed, sequenceY, reverseY, sequenceTop, reverseBottom, axisY } = lanes;
+  const { placed, sequenceY, reverseY, sequenceTop, reverseBottom } = lanes;
+  let axisY = lanes.axisY;
   let height = lanes.height;
   const mapLabels = linearMap ? placeMapLabels(lanes, sides, env, sourceSpan) : [];
+  if (display.mapFeatures?.discloseOverflow !== false && packed.length > visibleFeatures.length) {
+    const hidden = packed.filter(glyph => glyph.distance >= laneLimit);
+    const added = placeFeatureOverflow(mapLabels, hidden, metrics, sourceSpan, rowWidth, axisY - 6);
+    axisY += added;
+    height += added;
+  }
   let mapLegend: RowModel['mapLegend'];
   if (display.mapPrimerLegend) {
     const legend = buildMapLegend(mapLabels, env, sourceSpan, height);

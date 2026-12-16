@@ -20,7 +20,7 @@ export function assertDecisionIdle(workspace: Pick<DecisionWorkspace, 'decisionP
 }
 
 // Successful editor events remain synchronous. Only destructive history consent yields.
-export function installHistoryDecision({ r, c, w }: { r: { save: () => Promise<unknown> }; c: HistoryController; w: DecisionWorkspace }) {
+export function installHistoryDecision({ r, c, w }: { r: { save: (candidateId?: string) => Promise<unknown> }; c: HistoryController; w: DecisionWorkspace }) {
   const decide = async <Input extends Record<string, unknown>, Result>(command: Input, apply: (value: Input) => Result, failure: unknown, code: string): Promise<Awaited<Result>> => {
     w.decisionPending = true;
     try {
@@ -29,22 +29,42 @@ export function installHistoryDecision({ r, c, w }: { r: { save: () => Promise<u
       const { details } = businessErrorData(failure);
       const committedRedo = code === 'REDO_TRUNCATION_REQUIRED' && 'futureCount' in details && Number(details.futureCount) > 0;
       const needsSave = (committedRedo || code === 'HISTORY_CAPACITY_REQUIRED') && state.savedRevision !== state.baseState.revision;
+      // Never navigate or export an unresolved overlay on the user's behalf.
+      if (needsSave && state.draft) {
+        await w.requestDecision({
+          title: t(!state.history.requiresDraftResolution ? 'collab:historyDecision.saveFirstTitle'
+            : code === 'HISTORY_CAPACITY_REQUIRED' ? 'collab:historyDecision.draftAtCapacityTitle'
+            : 'collab:historyDecision.unresolvedDraftTitle'),
+          message: t(state.history.requiresDraftResolution ? 'collab:historyDecision.unresolvedDraftBody' : 'collab:historyDecision.saveRestoredOverlay'),
+          options: [{ value: 'cancel', label: t('collab:historyDecision.back'), primary: true }],
+        });
+        throw new HistoryDecisionCancelled();
+      }
       const inputImpact = code === 'INPUT_IMPACT_CONFIRMATION_REQUIRED';
       const affected = 'affectedSteps' in details && Array.isArray(details.affectedSteps) ? details.affectedSteps : [];
       const impactMessage = affected.map((step: { sourceId: number; name?: string | null }) => '#' + step.sourceId + (step.name ? ' · ' + step.name : '')).join('\n');
       const choice = await w.requestDecision({
         title: inputImpact ? t('collab:inputImpact.title') : t(code === 'REDO_TRUNCATION_REQUIRED' ? 'collab:historyDecision.redoTitle' : 'collab:historyDecision.trimTitle'),
-        message: inputImpact ? t('collab:inputImpact.message') + '\n' + impactMessage : t(code === 'REDO_TRUNCATION_REQUIRED' ? 'collab:workbenchCreateRuntime.discardRedo' : 'collab:workbenchCreateRuntime.trimHistory'),
+        message: inputImpact ? t('collab:inputImpact.message') + '\n' + impactMessage
+          : code !== 'REDO_TRUNCATION_REQUIRED' ? t('collab:workbenchCreateRuntime.trimHistory')
+          : !committedRedo ? t('collab:historyDecision.discardDraftRedo')
+          : needsSave ? t('collab:historyDecision.saveThenDiscardRedo')
+          : t('collab:historyDecision.discardCommittedRedo'),
         options: [{ value: 'continue', label: inputImpact ? t('collab:inputImpact.confirm') : t(needsSave && !state.draft ? 'collab:historyDecision.saveContinue' : 'collab:historyDecision.continue'), destructive: !inputImpact, primary: true },
           { value: 'cancel', label: t('collab:documentSessions.cancel') }],
       });
       if (choice !== 'continue') throw new HistoryDecisionCancelled();
       if (needsSave) {
-        // An unresolved overlay is not an exportable project. Never cancel it or
-        // navigate it behind the user's back just to manufacture a save receipt.
-        if (state.draft) throw new CoreError('REDO_SAVE_REQUIRED', t('collab:historyDecision.saveBeforeNavigation'));
-        if (!await r.save()) throw new CoreError('REDO_SAVE_REQUIRED', t('collab:historyDecision.saveRequired'));
-        if (c.getState().savedRevision !== c.getState().baseState.revision) throw new CoreError('REDO_SAVE_REQUIRED', t('collab:historyDecision.saveRequired'));
+        const detailsId = command.operation === 'commitCandidate' && typeof command.candidateId === 'string'
+          && state.preview?.method === 'previewProjectDetails' ? command.candidateId : undefined;
+        try {
+          const saved = await r.save(state.descriptionDraft !== null ? detailsId : undefined);
+          if (detailsId !== undefined && saved === undefined) throw new HistoryDecisionCancelled();
+          if (!saved || c.getState().savedRevision !== c.getState().baseState.revision) throw new CoreError('REDO_SAVE_REQUIRED', t('collab:historyDecision.saveRequired'));
+        } catch (error) {
+          if (detailsId !== undefined && ['DOCUMENT_SAVE_CANCELLED', 'DOCUMENT_FIRST_SAVE_CANCELLED'].includes(businessErrorData(error).code)) throw new HistoryDecisionCancelled();
+          throw error;
+        }
       }
       // Clear the gate only for the synchronous retry, after all consent and IO.
       w.decisionPending = false;

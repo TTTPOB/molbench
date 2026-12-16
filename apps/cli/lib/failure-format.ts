@@ -1,10 +1,11 @@
 import { errorDisplayMessage, t } from '@molbench/i18n/runtime';
 import { object } from './bridge.ts';
 import type { FailureReceipt } from './errors.ts';
+import { diagnosticOptions } from './registry.ts';
 
 /** Generate diagnostics only at the output boundary; receipts never contain prose. */
 export function formatFailure({ code, params, details, status }: FailureReceipt): string {
-  const field = '--' + params.field;
+  const field = '--' + params.field + (params.alternative ? ' or --' + params.alternative : '');
   const hints: Record<string, string> = {
     CLI_LIBRARY_ROOT_SELECTION: t('collab:cliLibrary.rootSelection', params),
     LINK_INVALID_TARGET: t('collab:cliLink.invalidTarget'),
@@ -28,8 +29,10 @@ export function formatFailure({ code, params, details, status }: FailureReceipt)
     CLI_PY_POSIX_REQUIRED: 'molbench py requires POSIX file descriptors.',
     CLI_PY_START_FAILED: 'Cannot start Python at ' + params.python + '. Set --python or MOLBENCH_PYTHON.',
     CLI_PY_REQUEST_INVALID: 'The Python client sent a malformed request. Import the molbench module that molbench py puts on PYTHONPATH; do not write to fd 3 directly.',
-    CLI_UNKNOWN_COMMAND: 'Unknown command "' + params.operation + '".' + (params.suggestion ? ' Did you mean "' + params.suggestion + '"?' : '') + ' Run "molbench --help".',
-    CLI_UNKNOWN_FIELD: params.operation + ' does not take ' + field + '.' + (params.suggestion ? ' Did you mean --' + params.suggestion + '?' : '') + ' Allowed options: ' + (Array.isArray(params.allowed) ? params.allowed.map(name => '--' + name).join(', ') : '') + '; --doc, --json. Run "molbench ' + params.operation + ' --help" for types and examples.',
+    CLI_UNKNOWN_COMMAND: 'Unknown command "' + params.operation + '".' + (params.suggestion ? ' Did you mean "' + params.suggestion + '"?' : '') + ' Run "molbench help --search <keyword>".',
+    CLI_UNKNOWN_FIELD: params.operation + ' does not take ' + field + '.' + (params.suggestion ? ' Did you mean --' + params.suggestion + '?' : '')
+      + ' Allowed options: ' + diagnosticOptions(params.operation, Array.isArray(params.allowed) ? params.allowed : []).map(name => '--' + name).join(', ')
+      + '. Run "molbench ' + params.operation + ' --help" for types and examples.',
     CLI_REQUIRED_FIELD: params.operation + ' requires ' + field + '. Run "molbench ' + params.operation + ' --help" for its type and an example.',
     CLI_INVALID_VALUE: field + ' expects ' + (params.expected ?? JSON.stringify(params.allowed)) + '.',
     CLI_INVALID_JSON: field + ' expects valid JSON.',
@@ -37,6 +40,7 @@ export function formatFailure({ code, params, details, status }: FailureReceipt)
     CLI_COMMIT_REQUIRED: 'usage: molbench commit <candidateId> [--doc <documentKey>] [--json]',
     CLI_COMMIT_CONFLICT: 'Pass the candidate id once, positionally or with --candidateId.',
     CLI_USE_ARGUMENTS: 'Use molbench use <documentKey>.',
+    CLI_WORKSPACE_DOCUMENT_TARGET: 'inspectWorkspace reads the whole workspace. Top-level document fields describe the active document. Run "molbench inspectWorkspace --content full --json" without --doc and find the entry by documentKey in ' + params.path + '.',
     CLI_DOCUMENT_REQUIRED: 'Pass --doc <documentKey> or record one with "molbench use <documentKey>".',
     CLI_DOCUMENT_KEY_IS_VIEW: params.viewKey + ' is a viewKey, not a documentKey. Use --doc ' + params.documentKey + '; close one view with --viewKey ' + params.viewKey + '.',
     DOCUMENT_CLOSE_TARGET_REQUIRED: 'Pass --doc <documentKey> or --viewKey <viewKey>; closing never defaults to the visible tab.',
@@ -52,7 +56,9 @@ export function formatFailure({ code, params, details, status }: FailureReceipt)
     CLI_BRIDGE_PAYLOAD: params.field + ' must be ' + params.expected + '.',
     CLI_STALE_REVISION: 'The document kept changing while the command was retried, so it was not executed. Read the current content, then decide whether to retry.',
     CLI_FILE_UNREADABLE: 'Cannot read ' + params.path + '. No request was sent.',
-    CLI_NATIVE_FILE_REQUIRED: 'open requires a native .mbproj or .mbmol file.',
+    ARCHIVE_KIND_MISMATCH: 'Check the file extension: .mbproj for a project or .mbmol for a standalone molecule.',
+    INVALID_PROJECT_ARCHIVE: 'Check that the file is a native MolBench .mbproj or .mbmol file and that it is complete.',
+    CLI_NATIVE_FILE_REQUIRED: 'Choose a native .mbproj or .mbmol file.',
     CLI_FILE_CHANGED_ON_DISK: 'The disk file changed since it was opened or last saved. Retry with --overwrite-changed, or use export --out <new-path> to save a copy.',
     CLI_SAVE_BROWSER_BOUND: errorDisplayMessage({ code, params }),
     CLI_SAVE_TARGET_BOUND: errorDisplayMessage({ code, params }),

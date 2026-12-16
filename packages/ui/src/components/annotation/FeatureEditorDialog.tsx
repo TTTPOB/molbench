@@ -88,14 +88,14 @@ function NotesEditor({ notes, change, disabled, labels, onJsonError }: { notes: 
             const next = { ...notes }; delete next[key];
             next[newKey] = [...(next[newKey] || []), ...values]; change('notes', next);
           }} />
-        <Button disabled={disabled} aria-label={`${labels.remove} ${labels.key} ${keyIndex + 1}`} onClick={() => {
+        <Button disabled={disabled} sx={{ flexShrink: 0, whiteSpace: 'nowrap' }} aria-label={`${labels.remove} ${labels.key} ${keyIndex + 1}`} onClick={() => {
           const next = { ...notes }; delete next[key]; change('notes', next);
         }}>{labels.remove}</Button>
       </Stack>
       {values.map((value, index) => <Stack key={index} direction="row" spacing={1} sx={{ mt: 1 }}>
         <TextField label={`${key} ${labels.value} ${index + 1}`} value={value} disabled={disabled} multiline fullWidth size="small"
           onChange={event => change('notes', { ...notes, [key]: values.map((old, i) => i === index ? event.target.value : old) })} />
-        <Button disabled={disabled} aria-label={`${labels.remove} ${key} ${labels.value} ${index + 1}`}
+        <Button disabled={disabled} sx={{ flexShrink: 0, whiteSpace: 'nowrap' }} aria-label={`${labels.remove} ${key} ${labels.value} ${index + 1}`}
           onClick={() => change('notes', { ...notes, [key]: values.filter((_, i) => i !== index) })}>{labels.remove}</Button>
       </Stack>)}
       <Button disabled={disabled} size="small" onClick={() => change('notes', { ...notes, [key]: [...values, ''] })}>{labels.addValue}</Button>
@@ -158,6 +158,7 @@ export function FeatureEditorFields(props: FeatureFieldProps) {
     onClose={close} closeDisabled={saving} hideCloseButton={isCloseButtonShown === false}
     disableEscapeKeyDown={saving || canEscapeKeyClose === false} maxWidth={muiDialogProps.maxWidth || 'md'}
     actions={<>
+      {!readOnly && <Typography variant="body2" color="text.secondary" sx={{ flex: 1 }}>{labels.draft}</Typography>}
       <Button onClick={close} disabled={saving}>{readOnly ? labels.close : labels.cancel}</Button>
       {!readOnly && <Button variant="contained" disabled={disabled || hasJsonErrors} onClick={save}>{labels.save}</Button>}
     </>}>
@@ -200,7 +201,7 @@ export function FeatureEditorFields(props: FeatureFieldProps) {
               {coord(`locations[${index}].start`, `${labels.start} ${index + 1}`, 'start')}
               {coord(`locations[${index}].end`, `${labels.end} ${index + 1}`, 'end')}
             </>}
-            <Button disabled={disabled} aria-label={`${labels.remove} ${labels.spans} ${index + 1}`} onClick={() => {
+            <Button disabled={disabled} sx={{ flexShrink: 0, whiteSpace: 'nowrap' }} aria-label={`${labels.remove} ${labels.spans} ${index + 1}`} onClick={() => {
               const remaining = locations.filter((_, i) => i !== index);
               if (remaining.length === 1) { change('start', remaining[0].start); change('end', remaining[0].end); }
               change('locations', remaining);
@@ -247,7 +248,6 @@ export function FeatureEditorFields(props: FeatureFieldProps) {
               }} />
           </Stack></AccordionDetails>
         </Accordion>
-        <Typography variant="body2" color="text.secondary">{labels.draft}</Typography>
       </Stack>
     </Box>
   </WorkbenchDialog>;

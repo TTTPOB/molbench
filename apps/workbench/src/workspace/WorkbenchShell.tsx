@@ -1,3 +1,5 @@
+import CompactName from '@molbench/ui/components/CompactName';
+import ArrowBack from '@mui/icons-material/ArrowBack';
 import WorkbenchDialog from '@molbench/ui/components/dialogs/WorkbenchDialog';
 import useLatestCallback from '@molbench/ui/hooks/useLatestCallback';
 import { t, useTranslation } from '@molbench/i18n';
@@ -13,12 +15,14 @@ import PrimerDisplayContext from '@molbench/ui/components/primers/PrimerDisplayC
 import usePrimerDisplayProjection from '../primers/usePrimerDisplayProjection.ts';
 import usePhysicalPrimerVisibility from '../primers/usePhysicalPrimerVisibility.ts';
 import CurrentDnaPrimersPanel from '../primers/CurrentDnaPrimersPanel.tsx';
-import { Alert, Box, Button, Chip, DialogContentText, Paper, Stack, Typography, Table, TableBody, Tabs, Tab, Menu, Tooltip, IconButton } from '@mui/material';
+import { Alert, Box, Button, Chip, DialogContentText, Paper, Stack, Typography, Table, TableBody, Tabs, Tab, Menu, ListSubheader, Tooltip, IconButton } from '@mui/material';
 import Close from '@mui/icons-material/Close';
+import ChevronRight from '@mui/icons-material/ChevronRight';
+import ViewSidebarOutlined from '@mui/icons-material/ViewSidebarOutlined';
 import { terminalSourceBasis } from '@molbench/core/endState';
 import SequenceEndEditorPanel from '../editor/SequenceEndEditorPanel.tsx';
 import MaterialComparisonPanel from '../materials/MaterialComparisonPanel.tsx';
-import MaterialSearchPanel from '../materials/MaterialSearchPanel.tsx';
+import MaterialSearchPanel, { type LocalSearchDraft } from '../materials/MaterialSearchPanel.tsx';
 import { resolveLibraryFile } from '../library/browserRoots.ts';
 import AnnotationListPanel from '../annotations/AnnotationListPanel.tsx';
 import ExistingPrimerBindingPanel from '../primers/ExistingPrimerBindingPanel.tsx';
@@ -47,6 +51,8 @@ import { businessErrorData } from '@molbench/protocol/errors';
 import { fileStatusForDisplay } from '../files/fileStatusLabels.ts';
 import { overlapPairLabel } from '../annotations/analysisLabels';
 import DraftBiologicalChecks from '../history/DraftBiologicalChecks.tsx';
+import { canStageContentEdit } from '@molbench/core/document/editAdapter';
+import ShortcutOverlay from './ShortcutOverlay.tsx';
 import WorkbenchHelp from './WorkbenchHelp.tsx';
 import DataModelDisplayer from '@molbench/ui/components/DataModelDisplayer';
 import StartingMaterialDialog from '../materials/StartingMaterialDialog.tsx';
@@ -64,11 +70,12 @@ const referenceCommitLabels: Record<string, string> = {
 };
 import ProjectFilesPanel from '../files/ProjectFilesPanel';
 import FolderSidebar from '../files/FolderSidebar';
-import { assertEntryNotOpen } from '../files/fileBindings.ts';
+import { assertEntryNotOpen, openedFileHandles } from '../files/fileBindings.ts';
 import ReplaceMaterialsPanel from '../materials/ReplaceMaterialsPanel.tsx';
 import RecomputeFailureNotice from '../operations/RecomputeFailureNotice.tsx';
 import { MaterialNodeContext } from '@molbench/ui/components/MaterialNodeContext';
 import DocumentTabs from './DocumentTabs';
+import { documentQualifiers, projectMaterials, tabLabel } from './tabPaths.ts';
 import useDocumentContextMenu, { renderContextMenuItem } from './useDocumentContextMenu.tsx';
 import { fileActionReason } from '../files/fileActionReason.ts';
 import DownloadSequenceFileDialog from '@molbench/ui/components/DownloadSequenceFileDialog';
@@ -84,7 +91,7 @@ import PrimerInfoIcon from '@molbench/ui/components/primers/primer_details/Prime
 import Primer3Figure from '@molbench/ui/components/primers/primer_details/Primer3Figure';
 import { useWorkbench, useWorkbenchStatus } from './WorkbenchContext.tsx';
 import { MAIN_CHAR_WIDTH, MAIN_ROW_FONT_SIZE } from '@molbench/ui/editor/row/mainRowMetrics';
-import WorkbenchWorkspace from './WorkbenchWorkspace.tsx';
+import WorkbenchWorkspace, { ProjectNavigation } from './WorkbenchWorkspace.tsx';
 import { useDeepLink } from './useDeepLink.tsx';
 import { prepareSelectionLink } from './selectionLink.ts';
 import WorkbenchWorkspaceLayout from './WorkbenchWorkspaceLayout.tsx';
@@ -102,23 +109,6 @@ type ShellValues = NonNullable<ReturnType<typeof useWorkbench>>;
 type ShellState = NonNullable<ShellValues['state']>;
 type Project = ShellState['project'];
 type SourceId = Project['strategy']['sources'][number]['id'];
-type MaterialRow = Pick<ReturnType<typeof sequenceSummary>, 'name' | 'length'> & { id: Project['strategy']['sequences'][number]['id']; circular: boolean };
-
-// Sidebar material rows are derived from immutable project snapshots; cache per snapshot.
-const materialRows = new WeakMap<Project, MaterialRow[]>();
-function projectMaterials(project: Project | null | undefined): MaterialRow[] {
-  if (!project) return [];
-  const cached = materialRows.get(project);
-  if (cached) return cached;
-  const superseded = supersededMaterialIds({ ...project.strategy, target: project.target, replayRecipes: project.replayRecipes, keepInputBaselines: project.keepInputBaselines });
-  const rows = project.strategy.sequences
-      .filter(sequence => sequence.type === 'TextFileSequence' && !superseded.has(sequence.id)).map(sequence => {
-        const data = recordMolecule(sequence);
-        return { id: sequence.id, name: materialDisplayName(sequence.id, data, project), length: data.sequence.length, circular: !!data.circular };
-      });
-  materialRows.set(project, rows);
-  return rows;
-}
 
 function WorkbenchDiagnostics({ fileStatus, documentKey }: { fileStatus: ShellValues['fileStatus']; documentKey: ShellValues['activeDocument'] }) {
   useTranslation('collab');
@@ -196,13 +186,11 @@ function WorkbenchViewportNotice({ runtime }: Pick<ShellValues, 'runtime'>) {
 
 function AgentRequestStatus() {
   const { agentRequests = [], busy, connecting } = useWorkbenchStatus();
-  const active = agentRequests.length > 0 && !busy && !connecting;
-  const label = active ? t('collab:sessionViewport.agentOperations.' + agentRequests[0].operation, { defaultValue: t('collab:sessionViewport.agentWorking') })
-    + (agentRequests.length > 1 ? t('collab:sessionViewport.agentCount', { count: agentRequests.length }) : '') : '';
-  return <Box sx={{ width: 260, height: 32, minWidth: 0 }}>
-    {active && <Box data-testid="agent-request-status" title={label} sx={{ height: '100%' }}>
-      <LoadingState variant="inline" key={agentRequests[0].startedAt} label={label} />
-    </Box>}
+  if (!agentRequests.length || busy || connecting) return null;
+  const label = t('collab:sessionViewport.agentOperations.' + agentRequests[0].operation, { defaultValue: t('collab:sessionViewport.agentWorking') })
+    + (agentRequests.length > 1 ? t('collab:sessionViewport.agentCount', { count: agentRequests.length }) : '');
+  return <Box data-testid="agent-request-status" title={label} sx={{ minWidth: 0, flex: 1, maxWidth: 260, height: 32 }}>
+    <LoadingState variant="inline" key={agentRequests[0].startedAt} label={label} />
   </Box>;
 }
 
@@ -215,7 +203,10 @@ function WorkbenchBusyOverlay({ showIndicator = true }: { showIndicator?: boolea
   const { busy, connecting } = useWorkbenchStatus();
   useTranslation('common');
   if (!busy || connecting) return null;
-  return <Box sx={{ position: 'absolute', inset: 0, zIndex: 2, bgcolor: 'background.paper', display: 'grid', placeItems: 'center', p: 3 }}>{showIndicator && <LoadingState label={t('common:loadingState.working')} />}</Box>;
+  return <Box sx={{ position: 'absolute', inset: 0, zIndex: 2, bgcolor: 'background.paper', display: 'grid', placeItems: 'center', p: 3,
+    // The body-level picker portal owns the indicator during delivery. Keep the underlying interaction shield.
+    'body:has(> [data-folder-file-delivering]) & > *': { display: 'none' },
+  }}>{showIndicator && <LoadingState label={t('common:loadingState.working')} />}</Box>;
 }
 
 // Compare immutable content and its revision separately from the remaining UI data.
@@ -256,6 +247,17 @@ const WorkbenchShellContent = React.memo(function WorkbenchShellContent(workbenc
   const activeRuntime = runtime.current;
   const deepLink = useDeepLink(runtime.workspace, view.connected);
   const draft = state?.draft;
+  const hasDraft = !!draft;
+  const draftView = documents.find(document => document.key === activeDocument);
+  // A local draft can precede its tab-activation receipt. Publish success and
+  // resolution controls only in the viewport that actually owns that draft.
+  const draftDocumentActive = hasDraft && (activeRuntime?.kind === 'molecule'
+    || draftView?.kind === 'project-node' && draftView.sequenceId === draft.targetId);
+  const editorReadOnly = hasDraft && !draftDocumentActive;
+  const continuingInput = React.useSyncExternalStore(
+    activeRuntime?.viewState.subscribe ?? (() => () => {}),
+    () => !!draft && !!activeRuntime?.continuingInput(draft.targetId),
+  );
   const draftSequenceData = draft?.sequenceData, draftTargetId = draft?.targetId;
   const draftPrimerData = React.useMemo(() => draftSequenceData && draftTargetId !== undefined ? { ...draftSequenceData, id: draftTargetId } : null, [draftSequenceData, draftTargetId]);
   const reportError = React.useCallback((error: unknown) => {
@@ -273,17 +275,35 @@ const WorkbenchShellContent = React.memo(function WorkbenchShellContent(workbenc
   const documentAction = React.useCallback(<Value,>(fn: (runtime: WorkbenchDocumentRuntime) => Value | Promise<Value>) => invoke(fn).catch(() => undefined), [invoke]);
   // Busy belongs to command controls, not to the editor content port identity.
   const readBusy = useLatestCallback(() => view.busy);
+  const resumeTask = React.useRef<HTMLButtonElement>(null);
+  const cancelledTrigger = React.useRef<HTMLElement | null>(null);
+  React.useEffect(() => {
+    // The graph is inert while the decision is pending.
+    if (view.busy) return;
+    cancelledTrigger.current?.focus({ preventScroll: true });
+    cancelledTrigger.current = null;
+  }, [view.busy]);
+  const pinReference = useLatestCallback((): void => {
+    try {
+      const source = workbenchView.getCurrentEditorSource();
+      const material = activeKind === 'molecule' ? undefined : materialChoices.find(item => item.id === source?.sequenceId);
+      const name = material ? (material.choicePrefix ?? '') + material.name : active?.kind === 'molecule' ? active.name : source?.molecule.name;
+      setReference(pinSequenceReference(source, workbenchView.getEditorSelection(), name));
+      setReferenceReverse(false); setContextView('reference'); setContextRequest(value => value + 1);
+    } catch (error) { reportError(error); }
+  });
   const workbenchView = React.useMemo(() => ({ ...createWorkbenchView({
-    scope: () => ({ runtime: activeRuntime, documentKey: activeDocument }), current: () => runtime.current,
+    scope: () => ({ runtime: activeRuntime, documentKey: activeDocument, editorReadOnly, continuingInput }), current: () => runtime.current,
     content: () => state?.project ? { project: state.project, draft: state.draft } : null,
     presentation: () => ({ busy: readBusy(), descriptionDraft, activeSourceId, taskPrimerPair }),
     requestDecision, invoke, documentAction, reportError,
     setSelectionPending: pending => requireWorkspace().setSelectionPending(pending),
     setDescriptionDraft, setContextView, requestContext: () => setContextRequest(value => value + 1), setProjectSection,
+    onTaskCancelled: trigger => { cancelledTrigger.current = trigger; },
     requestOperationTask: () => { setContextView('design'); setContextRequest(value => value + 1); },
     openStartingMaterial: () => setAddingStartingMaterial(true), closeNodeMenu: () => setNodeMenu(null), setTool,
     setDocumentNotice: notice => setView(value => ({ ...value, documentNotice: notice })),
-  }), prepareSelectionLink: activeRuntime ? selection => prepareSelectionLink(activeRuntime, selection) : undefined } satisfies ReturnType<typeof createWorkbenchView>), [runtime, activeRuntime, activeDocument, readBusy, state?.project, state?.draft, descriptionDraft, activeSourceId, taskPrimerPair,
+  }), pinReference, prepareSelectionLink: activeRuntime ? selection => prepareSelectionLink(activeRuntime, selection) : undefined } satisfies ReturnType<typeof createWorkbenchView>), [pinReference, runtime, activeRuntime, activeDocument, editorReadOnly, continuingInput, readBusy, state?.project, state?.draft, descriptionDraft, activeSourceId, taskPrimerPair,
     requestDecision, invoke, documentAction, reportError, setDescriptionDraft, setContextView, setContextRequest, setProjectSection, setNodeMenu, setTool, setView, requireWorkspace]);
   const openLibrarySearch = useLatestCallback((rootId?: string, folder?: string) => {
     setTool({ type: 'searchMaterials', scope: 'library', ...(rootId ? { roots: [rootId] } : {}), ...(folder ? { folder } : {}) });
@@ -291,13 +311,6 @@ const WorkbenchShellContent = React.memo(function WorkbenchShellContent(workbenc
   });
   useCommandShortcuts(libraryShortcuts, () => openLibrarySearch(), event => !event.isComposing && event.keyCode !== 229
     && !event.getModifierState?.('AltGraph') && !document.querySelector('[role="dialog"], [role="alertdialog"]'));
-  const hasDraft = !!state?.draft;
-
-  const draftView = documents.find(document => document.key === activeDocument);
-  // A local draft can precede its tab-activation receipt. Publish success and
-  // resolution controls only in the viewport that actually owns that draft.
-  const draftDocumentActive = !!state?.draft && (runtime.current?.kind === 'molecule'
-    || draftView?.kind === 'project-node' && draftView.sequenceId === state.draft.targetId);
   const entries = React.useMemo(() => historyDisplayRows(state?.history.entries || [], state?.project, historyT), [state?.history.entries, state?.project, historyT]);
   const previewState = state?.preview;
   const [dismissedRecomputeId, setDismissedRecomputeId] = React.useState<string>();
@@ -318,10 +331,36 @@ const WorkbenchShellContent = React.memo(function WorkbenchShellContent(workbenc
   const workspaceAction = React.useCallback(<Value,>(fn: (workspace: WorkbenchWorkspaceRuntime) => Value | Promise<Value>) => invokeWorkspace(fn).catch(reportError), [invokeWorkspace, reportError]);
   const newProject = React.useCallback(() => workspaceAction(workspace => workspace.newProject()), [workspaceAction]);
   const duplicateProject = React.useCallback(() => workspaceAction(workspace => workspace.duplicateProject()), [workspaceAction]);
-  const openFiles = React.useCallback<NonNullable<React.ComponentProps<typeof LocalFilePicker>['onFiles']>>((files, entries) => invokeWorkspace(workspace => workspace.pickOpen(entries)), [invokeWorkspace]);
+  type Picker = React.ComponentProps<typeof LocalFilePicker>;
+  type BatchEntry = Parameters<Picker['onFiles']>[1][number] | Parameters<NonNullable<Picker['onOpenHandles']>>[0][number];
+  const [openReport, setOpenReport] = React.useState<{ name: string; error?: string }[]>([]);
+  const openBatch = React.useCallback((entries: BatchEntry[]) => invokeWorkspace(async workspace => {
+    workspace.assertCanPickOpen();
+    const results = [];
+    for (const entry of entries) {
+      const name = 'file' in entry ? entry.file.name : entry.path;
+      try {
+        if ('file' in entry) await workspace.pickOpen([entry]);
+        else await workspace.openHandle(entry.handle, entry.path, entry.directory);
+        results.push({ name });
+      } catch (cause) { results.push({ name, error: errorDisplayMessage(cause) }); }
+    }
+    if (results.some(result => 'error' in result)) setOpenReport(results);
+  }), [invokeWorkspace]);
+  const openFiles = React.useCallback<Picker['onFiles']>((_, entries) => entries.length > 1
+    ? openBatch(entries) : invokeWorkspace(workspace => workspace.pickOpen(entries)), [invokeWorkspace, openBatch]);
+  // The workspace command already owns the open error. Keep only permission recovery here.
+  const openSidebarFile = React.useCallback<React.ComponentProps<typeof FolderSidebar>['onOpenFile']>((handle, path, directory, rootId) =>
+    invokeWorkspace(workspace => workspace.openHandle(handle, path, directory)).catch(async (error: unknown) => {
+      if (rootId) await runtime.workspace?.library.readFailed(rootId, error instanceof Error ? error.cause ?? error : error);
+    }), [invokeWorkspace, runtime]);
   const beforePickOpen = React.useCallback(() => requireWorkspace().assertCanPickOpen(), [requireWorkspace]);
   const pickerStartIn = pickerDirectory || 'documents';
   const openPickerOptions = React.useMemo(() => ({ id: 'molbench-files', startIn: pickerStartIn }), [pickerStartIn]);
+  React.useLayoutEffect(() => {
+    // Only graph menus have a trigger. Sidebar rows may belong to another project.
+    if (nodeMenu?.trigger && nodeMenu.documentKey !== activeRuntime?.key) setNodeMenu(null);
+  }, [nodeMenu, activeRuntime?.key, setNodeMenu]);
   const nodeOwner = nodeMenu ? runtime.workspace?.documentSession(nodeMenu.documentKey || activeDocument) : null;
   const nodeState = nodeOwner?.c.getState(), nodeMaterials = projectMaterials(nodeState?.project);
   const nodeScheme = nodeState ? describeScheme(nodeState.project) : null, nodeHasDraft = !!nodeState?.draft;
@@ -358,7 +397,14 @@ const WorkbenchShellContent = React.memo(function WorkbenchShellContent(workbenc
   const failedSourceId = replayResult?.status === 'failed' ? replayResult.failedSourceId : null;
   const referenceRootLabels = React.useMemo(() => new Map(libraryRoots.map(root => [root.rootId, root.label])), [libraryRoots]);
   const materialNodeActions = React.useMemo(() => ({
-    onContextMenu: (event: React.MouseEvent, id: SourceId) => { event.preventDefault(); event.stopPropagation(); setNodeMenu({ id, left: event.clientX, top: event.clientY, documentKey: requireDocument().key }); },
+    onContextMenu: (event: React.MouseEvent<HTMLElement>, id: SourceId, canExtend: boolean) => {
+      event.preventDefault(); event.stopPropagation();
+      const trigger = event.currentTarget;
+      const rect = trigger.getBoundingClientRect();
+      const point = event.type === 'click' || (!event.clientX && !event.clientY)
+        ? { left: rect.right, top: rect.bottom } : { left: event.clientX, top: event.clientY };
+      setNodeMenu({ id, ...point, documentKey: requireDocument().key, trigger, canExtend });
+    },
     failedSourceId,
     error: replayErrorMessage,
     references: view.referenceObservations?.documentKey === activeRuntime?.key ? view.referenceObservations?.references : undefined,
@@ -390,13 +436,20 @@ const WorkbenchShellContent = React.memo(function WorkbenchShellContent(workbenc
   }), [sequencePairs, sequenceSources, materialFiles, superseded]);
   const records = state && runtime.current?.toolRecords();
   const currentRecord = records?.currentRecord;
+  const materialChoices = projectMaterials(state?.project);
+  const exportDisplayName = activeRuntime?.kind === 'molecule'
+    ? activeRuntime.fileStatus.fileName || documents.find(document => document.key === activeDocument)?.name || t('collab:workbenchShell.unnamedMoleculeDocument')
+    : materialChoices.find(sequence => sequence.id === currentRecord?.sequenceId)?.name || currentRecord?.recordName;
   const toolTargetChanged = !!tool?.targetRecordKey && tool.targetRecordKey !== currentRecord?.key;
   React.useEffect(() => {
     if (!toolTargetChanged) return;
     setTool(null);
     setContextView(current => current === 'tools' ? (reference ? 'reference' : null) : current);
   }, [toolTargetChanged, setTool, setContextView, reference]);
-  const openedSearchHandles = React.useMemo(() => documents.flatMap(tab => { const session = runtime.workspace?.sessions.get(tab.sessionKey); return [session?.handle, session?.origin.sourceHandle].filter((handle): handle is FileSystemFileHandle => !!handle); }), [documents, runtime]);
+  const openedSearchHandles = React.useMemo(() => documents.flatMap(tab => {
+    const session = runtime.workspace?.sessions.get(tab.sessionKey);
+    return session ? openedFileHandles(session) : [];
+  }), [documents, runtime]);
   const currentData = currentRecord?.data;
   const requireCurrentSequenceId = () => {
     const id = currentRecord?.sequenceId;
@@ -411,7 +464,16 @@ const WorkbenchShellContent = React.memo(function WorkbenchShellContent(workbenc
   const titleProvidedBy = state && runtime.current?.kind !== 'molecule' ? 'workbench-context-tab-tools' : undefined;
   const [replacementCloseDisabled, setReplacementCloseDisabled] = React.useState(false);
   const outerToolHeader = !!tool && ['searchMaterials', 'compareMaterials', 'replaceMaterials'].includes(tool.type);
-  const closeTool = () => { setTool(null); setContextView(reference ? 'reference' : null); };
+  // A project and its material tabs share a session. Closing a different tool is not closing search.
+  const searchDocument = runtime.current?.key;
+  const searchWorkspace = runtime.workspace;
+  const localSearch = React.useMemo<{ draft?: LocalSearchDraft } | undefined>(
+    () => searchWorkspace && searchDocument ? {} : undefined, [searchWorkspace, searchDocument]);
+  const closeTool = () => {
+    if (tool?.type === 'searchMaterials' && localSearch) localSearch.draft = undefined;
+    setTool(null);
+    setContextView(reference ? 'reference' : null);
+  };
   const toolLabels: Record<string, string> = { compareMaterials: t('collab:shared.materialComparison'), searchMaterials: t('collab:shared.materialSearch'), annotationList: t('collab:workbenchShell.annotationList'), editSequenceEnds: t('collab:workbenchShell.sequenceEnds'), existingPrimer: t('collab:workbenchShell.existingPrimerBinding'), exportLocalSequence: t('collab:workbenchShell.localImage'), replaceMaterials: t('collab:workbenchShell.replacementReplay') };
   const locateCurrent: NonNullable<React.ComponentProps<typeof AnnotationListPanel>['onLocate']> = coordinate => {
     if (!currentRecord) throw new Error('Locating an annotation requires its current record');
@@ -421,19 +483,23 @@ const WorkbenchShellContent = React.memo(function WorkbenchShellContent(workbenc
     {tool.type === 'replaceMaterials' && <ReplaceMaterialsPanel titleProvidedBy={titleProvidedBy} onCloseDisabledChange={setReplacementCloseDisabled} key={tool.targetId} sequences={sequences} targetId={tool.targetId} onTargetChange={id => setTool(current => { if (!current) throw new Error('Replacement target changes require an open tool'); return { ...current, targetId: id, reloadRequest: null }; })}
       replacements={replacements} directory={pickerDirectory} reloadSource={tool.targetId === undefined ? null : reloadSourceFor(tool.targetId)} reloadRequest={tool.reloadRequest} busy={view.busy || hasDraft}
       onStage={stageReplacement} onRemove={removeReplacement} onPreview={() => action({ operation: 'previewReplay', content: 'full', replacements: Object.fromEntries(Object.entries(replacements).map(([id, entry]) => [id, entry.pair])) })} onClose={closeTool} />}
-    {tool.type === 'compareMaterials' && <MaterialComparisonPanel titleProvidedBy={titleProvidedBy} sources={records?.comparisonSources || []} initialRightKey={currentRecord?.key} onClose={closeTool} onLocate={location => invoke(r => r.locateToolRange(location))} />}
-    {tool.type === 'searchMaterials' && <SelectionMaterialSearch titleProvidedBy={titleProvidedBy} hasDocuments={documents.length > 0} currentRecord={currentRecord} openedRecords={records?.openedRecords} projectRecords={records?.projectRecords} roots={libraryRoots} libraryProgressSource={runtime.workspace?.library} openedHandles={openedSearchHandles} onResolveLibraryFile={resolveLibraryFile} onSearchLibrary={options => requireWorkspace().run({ operation: 'searchLibrary', ...options })} initialScope={tool.scope || 'current'} scopeRequest={tool} onClose={closeTool}
+    {tool.type === 'compareMaterials' && <MaterialComparisonPanel titleProvidedBy={titleProvidedBy} sources={records?.comparisonSources || []} sourcePrefixes={records?.comparisonPrefixes()} initialRightKey={currentRecord?.key}
+      onBackToSearch={localSearch?.draft ? () => {
+        if (localSearch.draft) localSearch.draft.focusQuery = true;
+        runtime.current?.openTool('searchMaterials');
+      } : undefined} onClose={closeTool} onLocate={location => invoke(r => r.locateToolRange(location))} />}
+    {tool.type === 'searchMaterials' && <SelectionMaterialSearch localSearch={localSearch} titleProvidedBy={titleProvidedBy} hasDocuments={documents.length > 0} currentRecord={currentRecord} openedRecords={records?.openedRecords} projectRecords={records?.projectRecords} roots={libraryRoots} libraryProgressSource={runtime.workspace?.library} openedHandles={openedSearchHandles} onResolveLibraryFile={resolveLibraryFile} onSearchLibrary={options => requireWorkspace().run({ operation: 'searchLibrary', ...options })} initialScope={tool.scope} scopeRequest={tool} onClose={closeTool}
       externalRequestsEnabled={externalRequestsEnabled}
-      onLocateHit={hit => workspaceAction(workspace => workspace.locateSearchHit(hit))} onFindCurrent={() => {
+      onLocateHit={hit => invokeWorkspace(workspace => workspace.locateSearchHit(hit))} onFindCurrent={() => {
         const owner = workbenchView.getDocumentViewState();
         if (owner) owner.write('findTool', { ...(owner.read('findTool') ?? defaultFindState), isOpen: true, focusInput: true }, 'user');
       }} />}
-    {tool.type === 'annotationList' && currentRecord && currentData && <AnnotationListPanel draftActive={draftDocumentActive} onConfirmDraft={() => action({ operation: 'confirmDraft' })} onCancelDraft={() => action({ operation: 'cancelDraft' })} sequenceId={requireCurrentSequenceId()} sequenceData={currentData} busy={view.busy} onAddAnnotations={args => invoke(r => r.addAnnotations(args))} onLocate={locateCurrent} onClose={closeTool} />}
-    {tool.type === 'editSequenceEnds' && currentRecord && currentData && <SequenceEndEditorPanel draftActive={draftDocumentActive} onConfirmDraft={() => action({ operation: 'confirmDraft' })} onCancelDraft={() => action({ operation: 'cancelDraft' })} sequenceId={currentRecord.sequenceId ?? currentData.id} name={currentRecord.recordName} sourceBasis={terminalSourceBasis(currentData)} busy={view.busy} readOnly={currentRecord.sequenceId == null}
-      onInspect={runtime.current?.inspectTerminalState} onPreview={operation => invoke(r => r.previewTerminalEdit(operation))} onApply={result => invoke(r => r.applyTerminalEdit(result))} onClose={closeTool} />}
+    {tool.type === 'annotationList' && currentRecord && currentData && <AnnotationListPanel draftActive={draftDocumentActive} onConfirmDraft={() => action({ operation: 'confirmDraft' })} onCancelDraft={() => action({ operation: 'cancelDraft' })} sequenceId={requireCurrentSequenceId()} sequenceData={currentData} busy={view.busy} onAddAnnotations={editorReadOnly ? undefined : args => invoke(r => r.addAnnotations(args))} onLocate={locateCurrent} onClose={closeTool} />}
+    {tool.type === 'editSequenceEnds' && currentRecord && currentData && <SequenceEndEditorPanel draftActive={draftDocumentActive} onConfirmDraft={() => action({ operation: 'confirmDraft' })} onCancelDraft={() => action({ operation: 'cancelDraft' })} sequenceId={currentRecord.sequenceId ?? currentData.id} name={currentRecord.recordName} sourceBasis={terminalSourceBasis(currentData)} busy={view.busy} readOnly={editorReadOnly || currentRecord.sequenceId == null}
+      onInspect={runtime.current?.inspectTerminalState} onPreview={operation => invoke(r => r.previewTerminalEdit(operation))} onApply={editorReadOnly ? undefined : result => invoke(r => r.applyTerminalEdit(result))} onClose={closeTool} />}
     {tool.type === 'existingPrimer' && currentRecord && currentData && currentRecord.sequenceId != null && <ExistingPrimerBindingPanel draftActive={draftDocumentActive} onConfirmDraft={() => action({ operation: 'confirmDraft' })} onCancelDraft={() => action({ operation: 'cancelDraft' })} primer={state?.project.strategy.primers.find(primer => primer.id === tool.primerId)} sequenceId={currentRecord.sequenceId} sequenceData={currentData} busy={view.busy}
-      onSearch={runtime.current?.searchPrimerBindings} onAttachExistingPrimer={args => invoke(r => r.attachExistingPrimer(args))} onInspect={runtime.current?.inspectPrimerBinding} onClose={closeTool} />}
-    {tool.type === 'exportLocalSequence' && currentRecord && currentData && <SelectionLocalSequenceExport displayName={documents.find(document => document.key === activeDocument)?.name || currentRecord.recordName} sequenceData={currentData} primerDisplayProjection={primerPaint.projections} onClose={closeTool} />}
+      onSearch={runtime.current?.searchPrimerBindings} onAttachExistingPrimer={editorReadOnly ? undefined : args => invoke(r => r.attachExistingPrimer(args))} onInspect={runtime.current?.inspectPrimerBinding} onClose={closeTool} />}
+    {tool.type === 'exportLocalSequence' && currentRecord && currentData && <SelectionLocalSequenceExport displayName={exportDisplayName} sequenceData={currentData} primerDisplayProjection={primerPaint.projections} onClose={closeTool} />}
   </WorkbenchRegionErrorBoundary>;
   const taskDraft = state?.taskDraft;
   const isTaskPreview = !!(taskDraft?.previewId && taskDraft.previewId === preview?.previewId);
@@ -452,14 +518,28 @@ const WorkbenchShellContent = React.memo(function WorkbenchShellContent(workbenc
     const superseded = supersededMaterialIds({ ...graph, target: state.project.target, replayRecipes: state.project.replayRecipes, keepInputBaselines: state.project.keepInputBaselines });
     return materials.filter(sequence => !blocked.has(sequence.id) && !superseded.has(sequence.id));
   }, [state?.project, taskDraft, sequences, taskDocumentName]);
-  const contextNavigation = (closeContext: () => void) => <Box sx={{ display: 'flex', alignItems: 'center', minWidth: 0 }}><Tabs sx={{ minWidth: 0, flex: 1 }} variant="scrollable" scrollButtons={false} value={taskContextView ?? false} onChange={(_, value) => setContextView(value)} aria-label={t('collab:workbenchShell.designResults')}>
-      {taskDraft && <Tab label={t('collab:taskOperation.task')} value="design" id="workbench-context-tab-design" aria-controls="workbench-context-design" />}
-      {hasOtherResults && <Tab label={t('collab:workbenchShell.candidates')} value="results" id="workbench-context-tab-results" aria-controls="workbench-context-results" />}
-      {tool && <Tab label={toolLabels[tool.type]} value="tools" id="workbench-context-tab-tools" aria-controls="workbench-context-tools" />}
-      {reference && <Tab label={t('collab:workbenchShell.reference')} value="reference" id="workbench-context-tab-reference" aria-controls="workbench-context-reference" />}
-    </Tabs>
-    {(taskContextView === 'design' || contextView === 'tools' && outerToolHeader) && <Tooltip title={t('ui:close')}><span><IconButton aria-label={t('ui:close')} color="inherit" disabled={contextView === 'tools' && tool?.type === 'replaceMaterials' && replacementCloseDisabled} onClick={taskContextView === 'design' ? closeContext : closeTool}><Close /></IconButton></span></Tooltip>}
-  </Box>;
+  const contextNavigation = (closeContext: () => void) => {
+    const pages = [
+      ...(taskDraft && !addingStartingMaterial ? [{ value: 'design', label: t('collab:taskOperation.task') }] : []),
+      ...(hasOtherResults ? [{ value: 'results', label: t('collab:workbenchShell.candidates') }] : []),
+      ...(tool ? [{ value: 'tools', label: toolLabels[tool.type] }] : []),
+      ...(reference ? [{ value: 'reference', label: t('collab:workbenchShell.reference') }] : []),
+    ];
+    const collapseTask = () => { closeContext(); resumeTask.current?.focus(); };
+    const tabbed = pages.length > 1;
+    const single = pages[0];
+    // Other single panels already provide their own title and close action.
+    if (!tabbed && single?.value !== 'design' && !(single?.value === 'tools' && outerToolHeader)) return null;
+    const header = <Box sx={{ display: 'flex', alignItems: 'center', minWidth: 0 }}>
+      {tabbed ? <Tabs sx={{ minWidth: 0, flex: 1 }} variant="scrollable" scrollButtons={false} visibleScrollbar value={taskContextView ?? false} onChange={(_, value) => setContextView(value)} aria-label={t('collab:workbenchShell.designResults')}>
+        {pages.map(({ value, label }) => <Tab key={value} label={label} value={value} id={`workbench-context-tab-${value}`} aria-controls={`workbench-context-${value}`} />)}
+      </Tabs> : <Typography component="h2" variant="subtitle1" id={`workbench-context-tab-${single.value}`} sx={{ flex: 1, minWidth: 0, px: 2, py: 1, fontWeight: 600, overflowWrap: 'anywhere' }}>{single.label}</Typography>}
+      {taskContextView === 'design' && tabbed ? <Tooltip title={t('collab:resultPanelUx.collapseTask')}><IconButton aria-label={t('collab:resultPanelUx.collapseTask')} onClick={collapseTask}><ChevronRight /></IconButton></Tooltip>
+        : taskContextView === 'design' ? <Button size="small" sx={{ flexShrink: 0, mx: 0.5 }} onClick={collapseTask}>{t('collab:resultPanelUx.collapseTask')}</Button>
+        : contextView === 'tools' && outerToolHeader && <Tooltip title={t('ui:close')}><span><IconButton aria-label={t('ui:close')} color="inherit" disabled={tool?.type === 'replaceMaterials' && replacementCloseDisabled} onClick={closeTool}><Close /></IconButton></span></Tooltip>}
+    </Box>;
+    return { tabbed, header };
+  };
   const overlapAnalysis = analysis?.operation === 'analyzeJunctions' ? analysis.result : null;
   const resultsContext = React.useCallback((onClose: () => void, intro?: React.ReactNode, titleProvidedBy?: string) => <>
       {replayResult?.status === 'failed' && (!('kind' in replayResult) || replayResult.kind !== 'recompute') && <Alert severity="error" closeText={t('ui:close')} onClose={() => action({ operation: 'discardPreview' }).catch(() => {})}>
@@ -498,12 +578,26 @@ const WorkbenchShellContent = React.memo(function WorkbenchShellContent(workbenc
       {preview?.candidates.filter(candidate => candidate.kind === 'primers').map(candidate => <details key={candidate.id} className="workbench-detail"><summary>{t('collab:workbenchShell.primerStructures')}</summary>{candidate.primerChecks.map(primer => <span key={primer.primerId}>{primer.name}<PrimerInfoIcon primerDetails={{ id: primer.primerId, name: primer.name, sequence: primer.sequence, length: primer.sequence.length, ...primer.fullPrimer }} pcrDetails={[]} /></span>)}{candidate.pairChecks.map(pair => <details key={pair.primerIds.join('-')}><summary>{t('collab:workbenchShell.heterodimer', { v1: pair.names.join(' × ') })}</summary>{pair.heterodimer?.figure ? <Table size="small"><TableBody><Primer3Figure figure={pair.heterodimer.figure} /></TableBody></Table> : <Typography>{pair.heterodimer?.status === 'no-structure' ? t('collab:shared.noStructure') : pair.heterodimer?.reason || t('collab:workbenchShell.missingStructure')}</Typography>}</details>)}</details>)}
       {analysis && <details className="workbench-detail"><summary>{t('collab:workbenchShell.readOnlyChecks')}</summary><Paper variant="outlined" sx={{ p: 1 }}><Typography variant="subtitle2">{t('collab:workbenchShell.readOnlyChecksTitle', { v1: JSON.stringify(analysis.result.baseState) !== JSON.stringify(state?.baseState) ? t('collab:workbenchShell.staleChecks') : '' })}</Typography>{overlapAnalysis && <>{overlapAnalysis.pairs.length ? overlapAnalysis.pairs.map((pair, i) => <Typography key={i} variant="body2">{overlapPairLabel(pair)}</Typography>) : <Typography variant="body2">{t('collab:workbenchShell.noOverlap')}</Typography>}<Typography variant="caption">{t('collab:editChecks.overlapLimits')}</Typography></>}</Paper></details>}</>, [replayResult, state?.project, state?.baseState, committedCandidateId, candidateId,
     sequences, preview, committedProducts, analysis, view.busy, hasDraft, action, documentAction, invoke, reportError, setCandidateId, setPrimerCandidateEdit, currentSources, setTool, setContextView, setContextRequest, previewState, overlapAnalysis, committedResult, dismissCommittedResult, isTaskPreview, referenceRootLabels]);
-  const designContext = React.useCallback((onClose: () => void) => taskDraft && <TaskOperationPanel titleProvidedBy="workbench-context-tab-design" task={taskDraft}
+  const [discarded, setDiscarded] = React.useState<{ owner: WorkbenchDocumentRuntime; sourceId: number | null } | null>(null);
+  React.useLayoutEffect(() => {
+    // The graph remains inert until the discard command finishes.
+    if (!discarded || view.busy) return;
+    setDiscarded(null);
+    if (discarded.owner !== activeRuntime) return;
+    const menu = discarded.sourceId === null ? null : document.querySelector<HTMLElement>(
+      `[data-graph-node-id="${discarded.sourceId}"] [aria-haspopup="menu"]`,
+    );
+    (menu ?? document.querySelector<HTMLElement>('.workbench-view-toolbar [aria-current="page"]')
+      ?? document.querySelector<HTMLElement>('.workbench-open-files [role="tab"][aria-selected="true"]')
+      ?? document.querySelector<HTMLElement>('.workbench-open-files [aria-haspopup="dialog"]'))?.focus();
+  }, [activeRuntime, discarded, view.busy]);
+  const designContext = React.useCallback((onClose: () => void) => taskDraft && <TaskOperationPanel
+    onDiscarded={() => { if (activeRuntime) setDiscarded({ owner: activeRuntime, sourceId: taskDraft.targetSourceId }); }}
+    titleProvidedBy="workbench-context-tab-design" task={taskDraft}
     source={currentSources.find(source => source.id === taskDraft.targetSourceId) ?? operationTaskSource(taskDraft)} materials={taskMaterials} primers={state?.project.strategy.primers ?? []} primerPair={taskPrimerPair?.sourceId === taskDraft.targetSourceId ? taskPrimerPair : null}
-    onClose={onClose} disabled={view.busy || hasDraft} hasResult={isTaskPreview} results={isTaskPreview ? controls => resultsContext(onClose, controls, 'workbench-context-tab-design') : undefined} />,
-  [taskDraft, currentSources, taskMaterials, taskPrimerPair, state?.project.strategy.primers, view.busy, hasDraft, isTaskPreview, resultsContext]);
-  // Mount the full draft header immediately to preserve the native editor viewport during promotion.
-  // Enable its actions only after the target view is active; tool success follows the same gate.
+    disabled={view.busy || hasDraft} hasResult={isTaskPreview} results={isTaskPreview ? controls => resultsContext(onClose, controls, 'workbench-context-tab-design') : undefined} />,
+  [activeRuntime, taskDraft, currentSources, taskMaterials, taskPrimerPair, state?.project.strategy.primers, view.busy, hasDraft, isTaskPreview, resultsContext]);
+  // Keep the project navigation in place until promotion. Only the material tab owns draft actions.
   const draftControls = React.useMemo(() => biologyState && draft && <div className="workbench-draft">
     <DraftControls draft={{ ...draft, inPlace: runtime.current?.kind === 'molecule', createsSequence, hasDownstream: downstreamIds(biologyState.project, [draft.targetId]).length > 0, hasChanges: createsSequence || !!draft.primerChanges?.length, targetName: sequences.find(sequence => sequence.id === draft.targetId)?.name }} disabled={view.busy || !draftDocumentActive} onConfirm={() => action({ operation: 'confirmDraft' })} onCancel={() => action({ operation: 'cancelDraft' })} onError={reportError} onEditPrimer={setPrimerDialogEdit} />
     <DraftBiologicalChecks biology={requireDocument().draftBiology} state={biologyState} />
@@ -512,7 +606,7 @@ const WorkbenchShellContent = React.memo(function WorkbenchShellContent(workbenc
   const sidebarProject = projectSession?.snapshot.project;
   const unnamedProjectName = t('collab:workbenchShell.unnamedCloningProject'), unnamedMoleculeName = t('collab:workbenchShell.unnamedMoleculeDocument');
   // Every open document is listed; `documents` changes on open/close/rename and on background Agent edits.
-  const sidebarDocuments = React.useMemo(() => [...(runtime.current?.workspace.sessions.values() || [])]
+  const sidebarEntries = React.useMemo(() => [...(runtime.current?.workspace.sessions.values() || [])]
     .map(session => {
       const project = session.snapshot.project;
       return { key: session.key, kind: session.kind === 'project' ? 'project' as const : 'molecule' as const, active: session === activeRuntime,
@@ -524,16 +618,11 @@ const WorkbenchShellContent = React.memo(function WorkbenchShellContent(workbenc
     }), [documents, projectSession, activeRuntime, sidebarProject, state?.project, fileStatus, runtime, unnamedProjectName, unnamedMoleculeName]);
   const documentList = React.useMemo(() => documents.map(document => {
     const session = runtime.current?.workspace.documentSession(document.key);
-    const binding = session?.binding;
-    const location = binding?.rootLocation;
-    // An open file can keep its binding after the folder is removed from the sidebar.
-    const rootLabel = location && referenceRootLabels.get(location.rootId);
+    const label = tabLabel(document, session, referenceRootLabels);
     return {
-      ...document,
-      path: binding?.owner === 'cli' ? binding.cliPath : location && (rootLabel ? rootLabel + '/' + location.relPath : location.relPath),
+      ...document, ...label,
       // Session projection is content-cached; hovering and selecting never parse DNA for icons.
       circular: document.kind === 'project' ? undefined : session?.selectedData(document.sequenceId)?.circular,
-      name: (document.kind === 'project-node' ? projectMaterials(session?.snapshot.project).find(material => material.id === document.sequenceId)?.name : null) || document.name || (document.kind === 'project' ? unnamedProjectName : document.kind === 'molecule' ? unnamedMoleculeName : t('collab:workbenchShell.projectMaterial', { v1: document.sequenceId })),
       identity: document.kind === 'molecule' ? t('collab:documentSessions.independentDna')
         : document.kind === 'project-node' ? t('collab:workbenchShell.projectMaterial', { v1: document.sequenceId })
           : t('collab:workbenchShell.cloningProject'),
@@ -543,48 +632,71 @@ const WorkbenchShellContent = React.memo(function WorkbenchShellContent(workbenc
   }), [documents, unnamedProjectName, unnamedMoleculeName, runtime, referenceRootLabels, state?.project.strategy, state?.draft]);
   const active = documentList.find(document => document.key === activeDocument);
   const activeKind = active?.kind;
+  const currentMaterialId = activeKind === 'project-node' || (activeKind === 'project' && projectSection === 'sequence') ? currentRecord?.sequenceId : undefined;
+  const directories = React.useMemo(() => documentQualifiers(documentList), [documentList]);
+  const sidebarDocuments = React.useMemo(() => {
+    return sidebarEntries.map(entry => {
+      const directory = directories.get(entry.key);
+      return { ...entry, name: directory?.fullName ?? entry.name, currentMaterialId: entry.active ? currentMaterialId : undefined };
+    });
+  }, [sidebarEntries, directories, currentMaterialId]);
+  const ownerProject = activeKind === 'project-node' ? sidebarDocuments.find(entry => entry.key === activeRuntime?.key) : undefined;
   const referenceContext = reference && <SequenceReference reference={reference} reverse={referenceReverse} onReverseChange={setReferenceReverse} onClose={() => { setReference(null); setContextView(tool ? 'tools' : null); }} />;
-  const pinReference = useLatestCallback(() => {
-    try {
-      setReference(pinSequenceReference(workbenchView.getCurrentEditorSource(), workbenchView.getEditorSelection(), active?.name));
-      setReferenceReverse(false); setContextView('reference'); setContextRequest(value => value + 1);
-    } catch (error) { reportError(error); }
-  });
-  const sequenceTools = React.useMemo(() => <WorkbenchSequenceTools onPinReference={pinReference} onOpenTool={type => { try { runtime.current?.openTool(type); } catch (error) { reportError(error); } }} key={activeDocument} editorName="mainEditor" sequenceDataId={editorSequenceDataId} sequenceId={currentRecord?.sequenceId ?? null} readOnly={false} onSelectionOrCaretChanged={selection => runtime.current?.selectRange(sharedSequenceSelection(selection))} onOpenVerification={({ sequenceId }) => documentAction(async r => {
+  const sequenceTools = React.useMemo(() => <WorkbenchSequenceTools onOpenTool={type => { try { runtime.current?.openTool(type); } catch (error) { reportError(error); } }} key={activeDocument} editorName="mainEditor" sequenceDataId={editorSequenceDataId} sequenceId={currentRecord?.sequenceId ?? null} onSelectionOrCaretChanged={selection => runtime.current?.selectRange(sharedSequenceSelection(selection))} onOpenVerification={({ sequenceId }) => documentAction(async r => {
     if (r.c.getState().draft) throw new Error(t('collab:workbenchShell.resolveDraftBeforeSequencingOpen'));
     await r.openSequenceDocument(sequenceId);
     setVerificationId(sequenceId);
-  })} />, [activeDocument, editorSequenceDataId, currentRecord?.sequenceId, runtime, documentAction, reportError, pinReference, setVerificationId]);
-  const primerDisplay = React.useMemo(() => ({ ...primerPaint, physicalPrimerVisibility, physicalPrimersPanel: CurrentDnaPrimersPanel, physicalPrimerDocumentKey: currentRecord?.key, documentName: activeDocument === 'project' ? sequences.find(sequence => sequence.id === currentRecord?.sequenceId)?.name : documentList.find(document => document.key === activeDocument)?.name, minBasesPerRow, setMinBasesPerRow, maxBasesPerRow, setMaxBasesPerRow, charWidth: MAIN_CHAR_WIDTH, rowFontSize: MAIN_ROW_FONT_SIZE, onDeleteAnnotations: (args: Parameters<WorkbenchDocumentRuntime['removeAnnotations']>[0]) => invoke(r => r.removeAnnotations(args)) }), [primerPaint, physicalPrimerVisibility, currentRecord?.key, currentRecord?.sequenceId, activeDocument, sequences, minBasesPerRow, maxBasesPerRow, documentList, setMinBasesPerRow, setMaxBasesPerRow, invoke]);
+  })} />, [activeDocument, editorSequenceDataId, currentRecord?.sequenceId, runtime, documentAction, reportError, setVerificationId]);
+  const primerDisplay = React.useMemo(() => ({ ...primerPaint, physicalPrimerVisibility, physicalPrimersPanel: CurrentDnaPrimersPanel, physicalPrimerDocumentKey: currentRecord?.key, documentName: exportDisplayName, minBasesPerRow, setMinBasesPerRow, maxBasesPerRow, setMaxBasesPerRow, charWidth: MAIN_CHAR_WIDTH, rowFontSize: MAIN_ROW_FONT_SIZE, onDeleteAnnotations: (args: Parameters<WorkbenchDocumentRuntime['removeAnnotations']>[0]) => invoke(r => r.removeAnnotations(args)) }), [primerPaint, physicalPrimerVisibility, currentRecord?.key, exportDisplayName, minBasesPerRow, maxBasesPerRow, setMinBasesPerRow, setMaxBasesPerRow, invoke]);
   const hasUnsavedInput = activeRuntime?.unsavedInput().any || false;
-  const filesPanel = React.useMemo(() => <WorkbenchFilesPanel noDocument={!state} documentKind={activeRuntime?.kind === 'molecule' ? 'molecule' : 'project'} dirty={hasUnsavedInput} busy={view.busy} hasDraft={hasDraft} requiresDraftResolution={state?.history.requiresDraftResolution} status={fileStatus} onNewProject={newProject} onDuplicateProject={(activeKind === 'project' || activeKind === 'project-node') ? duplicateProject : undefined} onOpenFiles={openFiles} beforePickOpen={beforePickOpen} openPickerOptions={openPickerOptions} onSave={() => invoke(r => r.save())} onSaveAs={() => invoke(r => r.save(true))} onSaveMolecule={() => invoke(r => r.saveMolecule())} onExportProject={() => invoke(r => r.exportProject())} onExportSequence={format => invoke(r => r.exportSequence(format))} onExportPrimers={() => invoke(r => r.exportPrimers())} onImportMaterials={files => invoke(r => r.importMaterials(files))} onError={reportError} />,
-    [activeKind, activeRuntime?.kind, hasUnsavedInput, state, view.busy, hasDraft, fileStatus, invoke, reportError, newProject, duplicateProject, openFiles, beforePickOpen, openPickerOptions]);
+  const filesPanel = React.useMemo(() => <WorkbenchFilesPanel historyNavigation={state && <HistoryNavigation history={state.history} disabled={view.busy} onJump={cursor => action({ operation: 'jump', cursor }).catch(() => {})} />} noDocument={!state} documentKind={activeRuntime?.kind === 'molecule' ? 'molecule' : 'project'} dirty={hasUnsavedInput} busy={view.busy} hasDraft={hasDraft} requiresDraftResolution={state?.history.requiresDraftResolution} status={fileStatus} onNewProject={newProject} onDuplicateProject={(activeKind === 'project' || activeKind === 'project-node') ? duplicateProject : undefined} onOpenFiles={openFiles} onOpenHandles={openBatch} beforePickOpen={beforePickOpen} openPickerOptions={openPickerOptions} onSave={() => invoke(r => r.save())} onSaveAs={() => invoke(r => r.save(true))} onSaveMolecule={() => invoke(r => r.saveMolecule())} onExportProject={() => invoke(r => r.exportProject())} onExportSequence={format => invoke(r => r.exportSequence(format))} onExportPrimers={() => invoke(r => r.exportPrimers())} onImportMaterials={files => invoke(r => r.importMaterials(files))} onError={reportError} />,
+    [activeKind, activeRuntime?.kind, hasUnsavedInput, state, view.busy, hasDraft, fileStatus, invoke, reportError, newProject, duplicateProject, openFiles, openBatch, beforePickOpen, openPickerOptions, action]);
   const [, setFilesVisible] = useBrowserPreference('filesVisible');
   const { excludedDirectoryNames } = useConfig();
   const [exportTarget, setExportTarget] = React.useState<SequenceFileExport | null>(null);
   const sidebarMaterialMenu = React.useCallback((position: { left: number; top: number }, key: string, id: number) => {
     setNodeMenu({ ...position, id, documentKey: key });
   }, [setNodeMenu]);
-  const documentMenu = useDocumentContextMenu({ runtime, roots: rootState, busy: view.busy, run: workspaceAction, onReveal: () => setFilesVisible(true) });
+  const documentMenu = useDocumentContextMenu({ runtime, onMaterialMenu: sidebarMaterialMenu, roots: rootState, busy: view.busy, run: workspaceAction, onReveal: () => setFilesVisible(true) });
   const historyPanel = React.useMemo(() => state ? <HistoryPanel entries={entries} cursor={state.history.cursor} trimmedCount={state.history.trimmedCount} draft={state.draft} requiresDraftResolution={state.history.requiresDraftResolution} showDraftControls={false} disabled={view.busy} onJump={(_, entry) => action({ operation: 'jump', cursor: entry.index })} onError={reportError} /> : null,
     [state, entries, view.busy, action, reportError]);
-  const sidebarPanel = React.useMemo(() => <FolderSidebar beforeModifyEntry={handle => assertEntryNotOpen(handle, requireWorkspace().sessions.values())} rootState={rootState} progressSource={runtime.workspace?.library} onReauthorize={rootId => requireWorkspace().library.reauthorize(rootId)} onWriteRootMarker={rootId => requireWorkspace().library.writeMarker(rootId)} onRemoveRoot={rootId => requireWorkspace().library.remove(rootId)} onReindex={rootId => requireWorkspace().library.reindex(rootId)} onRootChanges={(rootId, changes) => requireWorkspace().library.reindex(rootId, changes)} onEntryMoved={(rootId, oldPath, newPath) => requireWorkspace().library.recordMove(rootId, oldPath, newPath)} onRenameRoot={rootId => requireWorkspace().library.rename(rootId)} onActivateRoot={rootId => requireWorkspace().library.activate(rootId)} onRootReadError={(rootId, cause) => requireWorkspace().library.readFailed(rootId, cause)} onMaterialContextMenu={sidebarMaterialMenu} onDocumentContextMenu={documentMenu.openDocument} onClearReveal={() => requireWorkspace().library.clearReveal()} onSearchLibrary={() => openLibrarySearch()} onSearchRoot={openLibrarySearch} documents={sidebarDocuments} disabled={view.busy} onOpenFiles={openFiles} beforePickOpen={beforePickOpen} openPickerOptions={openPickerOptions} onOpenDocument={key => documentAction(r => r.showDocument(key))} onOpenMaterial={(key, id) => documentAction(r => { const session = r.workspace.sessions.get(key); if (!session) throw new Error(t('collab:workbenchDocuments.closedDocument')); return session.openSequenceDocument(id); })} onOpenFile={(handle, path, directory) => state ? invoke(r => r.openHandle(handle, path, directory)) : workspaceAction(workspace => workspace.openHandle(handle, path, directory))} />,
-    [rootState, runtime.workspace?.library, openLibrarySearch, sidebarMaterialMenu, documentMenu.openDocument, sidebarDocuments, state, view.busy, documentAction, invoke, workspaceAction, openFiles, beforePickOpen, openPickerOptions, requireWorkspace]);
-  const documentTabs = React.useMemo(() => <DocumentTabs documents={documentList} activeDocument={activeDocument} onDocumentContextMenu={documentMenu.openDocument} disabled={view.busy} onSelect={key => documentAction(r => r.showDocument(key))} onClose={key => documentAction(r => r.closeDocument(key))} />,
-    [documentList, activeDocument, view.busy, documentAction, documentMenu.openDocument]);
+  const sidebarPanel = React.useMemo(() => <FolderSidebar beforeModifyEntry={handle => assertEntryNotOpen(handle, requireWorkspace().sessions.values())} rootState={rootState} progressSource={runtime.workspace?.library} onReauthorize={rootId => requireWorkspace().library.reauthorize(rootId)} onWriteRootMarker={rootId => requireWorkspace().library.writeMarker(rootId)} onRemoveRoot={rootId => requireWorkspace().library.remove(rootId)} onReindex={rootId => requireWorkspace().library.reindex(rootId)} onRootChanges={(rootId, changes) => requireWorkspace().library.reindex(rootId, changes)} onEntryMoved={(rootId, oldPath, newPath) => requireWorkspace().library.recordMove(rootId, oldPath, newPath)} onRenameRoot={rootId => requireWorkspace().library.rename(rootId)} onActivateRoot={rootId => requireWorkspace().library.activate(rootId)} onRootReadError={(rootId, cause) => requireWorkspace().library.readFailed(rootId, cause)} onClearReveal={() => requireWorkspace().library.clearReveal()} onSearchLibrary={() => openLibrarySearch()} onSearchRoot={openLibrarySearch} disabled={view.busy} onOpenFiles={openFiles} onOpenHandles={openBatch} beforePickOpen={beforePickOpen} openPickerOptions={openPickerOptions} onOpenFile={openSidebarFile} />,
+    [rootState, runtime.workspace?.library, openLibrarySearch, view.busy, openSidebarFile, openFiles, openBatch, beforePickOpen, openPickerOptions, requireWorkspace]);
+  const documentTabs = React.useMemo(() => <DocumentTabs onClearReveal={() => requireWorkspace().library.clearReveal()} projects={sidebarDocuments} onMaterialContextMenu={sidebarMaterialMenu} onOpenMaterial={(key, id) => documentAction(r => { const session = r.workspace.sessions.get(key); if (!session) throw new Error(t('collab:workbenchDocuments.closedDocument')); return session.openSequenceDocument(id); })} documents={documentList} activeDocument={activeDocument} onDocumentContextMenu={documentMenu.openDocument} disabled={view.busy} onSelect={key => documentAction(r => r.showDocument(key))} onClose={key => documentAction(r => r.closeDocument(key))} />,
+    [requireWorkspace, sidebarDocuments, sidebarMaterialMenu, documentList, activeDocument, view.busy, documentAction, documentMenu.openDocument]);
+  const targetId = taskDraft?.targetSourceId;
+  const originId = taskDraft?.method === '' && taskDraft.inputIds.length === 1 ? taskDraft.inputIds[0] : null;
+  const targetName = targetId != null ? currentSources.find(source => source.id === targetId)?.output_name
+    : originId != null ? taskMaterials.find(material => material.id === originId)?.name : null;
+  const operationLabel = targetId != null
+    ? t('ui:edit') + ' #' + targetId
+    : originId != null ? t('collab:taskOperation.fromMaterial', { id: originId })
+    : t(taskDraft ? 'collab:taskOperation.task' : 'collab:workbenchShell.candidates');
+  const editAccess = useLatestCallback((targetId: number): 'blocked' | 'annotations' | 'content' => {
+    if (!state || (state.draft && state.draft.targetId !== targetId)) return 'blocked';
+    return canStageContentEdit(state.project, targetId, activeRuntime?.kind === 'molecule') ? 'content' : 'annotations';
+  });
   const toolbar = React.useMemo(() => <>
-      {filesPanel}
-      {state && <HistoryNavigation history={state.history} disabled={view.busy} onJump={cursor => action({ operation: 'jump', cursor }).catch(() => {})} />}
+
       <EditSyncStatus runtime={runtime} />
-      <AgentRequestStatus />
-      {hasOperationContent && <Button size="small" variant="text" onClick={() => { setContextView(taskDraft ? 'design' : 'results'); setContextRequest(value => value + 1); }}>{t(taskDraft ? 'collab:taskOperation.task' : 'collab:workbenchShell.candidates')}</Button>}
+      <Box sx={{ flex: 1, minWidth: 0, display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: 1 }}>
+        <AgentRequestStatus />
+        {hasOperationContent && <Button ref={resumeTask} size="small" variant="text" startIcon={<ViewSidebarOutlined />}
+          title={targetName ? operationLabel + ' ' + targetName : operationLabel} sx={{ minWidth: 0, maxWidth: 'min(18vw, 100%)', whiteSpace: 'nowrap' }}
+          onClick={() => { setContextView(taskDraft ? 'design' : 'results'); setContextRequest(value => value + 1); }}>
+          <Typography component="span" variant="inherit" noWrap sx={{ flexShrink: 0, maxWidth: '100%' }}>{operationLabel}</Typography>
+          {targetName && <Typography component="span" variant="inherit" noWrap sx={{ ml: 0.5 }}>{targetName}</Typography>}
+        </Button>}
+      </Box>
       <Stack direction="row" alignItems="center" spacing={.5} sx={{ ml: 'auto', flexShrink: 0 }}>
+        {activeKind === 'project' && <ProjectNavigation projectSection={projectSection} setProjectSection={setProjectSection} busy={view.busy} />}
         <WorkspaceSwitcher runtime={runtime} />
         <WorkbenchHelp />
+        <ShortcutOverlay editAccess={editAccess} />
         <BrowserPreferencesControl />
       </Stack>
     </>,
-    [filesPanel, view.busy, state, action, runtime, hasOperationContent, taskDraft, setContextView, setContextRequest]);
+    [activeKind, projectSection, setProjectSection, view.busy, editAccess, runtime, hasOperationContent, taskDraft, operationLabel, targetName, setContextView, setContextRequest]);
   const diagnostics = React.useMemo(() => <WorkbenchDiagnostics documentKey={activeRuntime?.key || null} fileStatus={fileStatus} />, [activeRuntime?.key, fileStatus]);
   // The pending open/create candidate is read back through state, not only the command response.
   const pendingDocument = view.pendingDocument || null;
@@ -601,21 +713,35 @@ const WorkbenchShellContent = React.memo(function WorkbenchShellContent(workbenc
     </Stack>}>{pendingDocument.kind === 'new' ? t('collab:projectFiles.pendingNew') : t('collab:projectFiles.pendingOpen', { v1: pendingDocument.name || t('collab:workbenchShell.unnamedCloningProject') })}</Alert>}{state?.warnings?.map(warning => <Alert key={warning.code + ('attachmentId' in warning ? warning.attachmentId : undefined)} severity="warning">{errorDisplayMessage(warning)}</Alert>)}{view.recoveryFailures?.map(failure => <Alert key={failure.documentKey} severity="error">{errorDisplayMessage({ code: 'DOCUMENT_RECOVERY_FAILED', params: { name: failure.name || failure.documentKey, reason: errorDisplayMessage(failure.error) } })}</Alert>)}{view.sessionNotice && <Alert severity="warning" closeText={t('ui:close')} onClose={() => setView(v => ({ ...v, sessionNotice: null }))}>{sessionNoticeMessage}</Alert>}{view.documentNotice && <Alert severity="info" onClose={() => setView(v => ({ ...v, documentNotice: null }))}>{view.documentNotice}</Alert>}{view.error && <Alert severity="error" sx={{ whiteSpace: 'pre-line', overflowWrap: 'anywhere' }} closeText={t('ui:close')} onClose={() => setView(v => ({ ...v, error: '' }))}>{errorPath ? <Tooltip title={errorPath} describeChild><span tabIndex={0}>{errorMessage}</span></Tooltip> : errorMessage}</Alert>}</>,
     [runtime, readyRecomputeId, dismissedRecomputeId, pendingDocument, state?.warnings, state?.project, replayResult, view.busy, view.recoveryFailures, view.sessionNotice, sessionNoticeMessage, view.documentNotice, view.error, setView, workspaceAction, documentAction, action, errorMessage, errorPath]);
   return <BrowserFileProvider directory={pickerDirectory} excludedDirectoryNames={excludedDirectoryNames} onDirectory={attachRoot}><WorkbenchViewContext.Provider value={workbenchView}><WorkbenchLayout
-    sidebar={sidebarPanel}
+    busy={view.localBusy} filesPanel={filesPanel} sidebar={sidebarPanel}
     documentTabs={documentTabs}
+    currentDocument={active && <div className="workbench-document-name"><CompactName name={directories.get(active.key)?.fullName ?? active.name} bold /></div>}
+    draftNotice={activeKind === 'project' && draft && !continuingInput && <Stack direction="row" alignItems="center" spacing={1} sx={{ px: 1, flexWrap: 'wrap' }}>
+        <Typography variant="body2" role="status">{t('ui:navigationScope.draftReadOnly')}</Typography>
+        <Button size="small" disabled={view.busy} onClick={() => documentAction(r => r.openSequenceDocument(draft.targetId))}>{t('ui:navigationScope.resumeDraft')}</Button>
+      </Stack>}
+
+    projectReturn={ownerProject && <Tooltip title={t('ui:navigationScope.back') + ' ' + ownerProject.name} describeChild>
+        <Box component="span" sx={{ display: 'flex', minWidth: 0, width: '100%', maxWidth: 240 }}>
+          <Button size="small" aria-label={t('ui:navigationScope.back') + ' ' + ownerProject.name} startIcon={<ArrowBack />} disabled={view.busy} sx={{ minWidth: 0, px: 1.5, whiteSpace: 'nowrap', justifyContent: 'flex-start' }}
+            onClick={() => documentAction(r => r.showDocument(ownerProject.key))}>
+            <CompactName name={ownerProject.name} />
+          </Button>
+        </Box>
+      </Tooltip>}
     toolbar={toolbar}
     notice={notice}
     history={historyPanel}
     diagnostics={diagnostics}
   >
-    <Box data-document-key={activeDocument || undefined} sx={{ position: 'relative', height: '100%', minHeight: 0, display: 'flex', flexDirection: 'column' }}><WorkbenchContentLoadingBoundary><PrimerDisplayContext.Provider value={primerDisplay}><MaterialNodeContext.Provider value={materialNodeActions}>{state ? <WorkbenchWorkspace graphSourceId={deepLink.graphLocation?.key === activeRuntime?.key ? deepLink.graphLocation?.sourceId : undefined} onGraphLocated={deepLink.clearGraphLocation} {...{ runtime, projectSection, setProjectSection, activeDocument, draftControls, sequenceTools, referenceContext, toolsContext, contextRequest, busy: view.localBusy, materialChoices: sequences, onSelectMaterial: view.busy ? undefined : id => requireDocument().selectSequence(id).catch(requireDocument().error), materialSwitchReason: !view.connected ? t('collab:sessionViewport.offlineMaterialSwitch') : undefined, contextNavigation: (activeKind !== 'molecule' || taskDraft || hasOtherResults) && (hasOperationContent || tool || reference) ? contextNavigation : null, designContext: taskDraft && !addingStartingMaterial ? designContext : null, resultsContext: hasOtherResults ? resultsContext : null, contextView: taskContextView, documentKind: activeKind === 'project' ? 'project' : 'dna', documentName: active?.name, readOnly: false }} /> : <WorkbenchWorkspaceLayout toolsContext={toolsContext} contextView="tools" documentKind="workspace" materials={<Box component="section" className="workbench-empty" data-testid="workbench-empty" sx={{ p: 4, minHeight: '55vh', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 1.5 }}>
+    <Box data-document-key={activeDocument || undefined} sx={{ position: 'relative', height: '100%', minHeight: 0, display: 'flex', flexDirection: 'column' }}><WorkbenchContentLoadingBoundary><PrimerDisplayContext.Provider value={primerDisplay}><MaterialNodeContext.Provider value={materialNodeActions}>{state ? <WorkbenchWorkspace graphSourceId={deepLink.graphLocation?.key === activeRuntime?.key ? deepLink.graphLocation?.sourceId : undefined} onGraphLocated={deepLink.clearGraphLocation} {...{ runtime, projectSection, setProjectSection, activeDocument, draftControls, sequenceTools, referenceContext, toolsContext, contextRequest, busy: view.localBusy, materialChoices, onSelectMaterial: view.busy ? undefined : id => requireDocument().selectSequence(id).catch(requireDocument().error), materialSwitchReason: !view.connected ? t('collab:sessionViewport.offlineMaterialSwitch') : undefined, contextNavigation: (activeKind !== 'molecule' || taskDraft || hasOtherResults) && (hasOperationContent || tool || reference) ? contextNavigation : null, designContext: taskDraft && !addingStartingMaterial ? designContext : null, resultsContext: hasOtherResults ? resultsContext : null, contextView: taskContextView, documentKind: activeKind === 'project' ? 'project' : 'dna', documentName: active?.name, readOnly: editorReadOnly }} /> : <WorkbenchWorkspaceLayout toolsContext={toolsContext} contextView="tools" documentKind="workspace" materials={<Box component="section" className="workbench-empty" data-testid="workbench-empty" sx={{ p: 4, minHeight: '55vh', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 1.5 }}>
       <Typography variant="h6">{t('collab:workbenchShell.emptyTitle')}</Typography>
       <Typography color="text.secondary" textAlign="center">{t('collab:workbenchShell.emptyHint')}</Typography>
       <Stack direction="row" spacing={1}>
         <Button variant="contained" data-testid="empty-new-project" onClick={newProject}>{t('collab:projectFiles.newProject')}</Button>
         <LocalFilePicker label={t('collab:projectFiles.openFile')} accept={DOCUMENT_FILE_ACCEPT} multiple
-          onFiles={openFiles} beforePick={beforePickOpen} pickerOptions={openPickerOptions}
-          buttonProps={{ 'data-testid': 'empty-open-file' }} inputProps={{ 'data-testid': 'empty-open-input' }} />
+          onFiles={openFiles} onOpenHandles={openBatch} beforePick={beforePickOpen} pickerOptions={openPickerOptions}
+          buttonProps={{ 'data-testid': 'empty-open-file', 'aria-keyshortcuts': 'Control+O Meta+O' }} inputProps={{ 'data-testid': 'empty-open-input' }} />
       </Stack>
     </Box>} />}</MaterialNodeContext.Provider></PrimerDisplayContext.Provider></WorkbenchContentLoadingBoundary>
     {!addingStartingMaterial && <WorkbenchBusyOverlay showIndicator={verificationId === null} />}</Box>
@@ -623,12 +749,21 @@ const WorkbenchShellContent = React.memo(function WorkbenchShellContent(workbenc
     {deepLink.notice}
     {exportTarget && <DownloadSequenceFileDialog target={exportTarget} dialogOpen setDialogOpen={open => { if (!open) setExportTarget(null); }} />}
     <Menu open={!!nodeMenu} onClose={() => setNodeMenu(null)} anchorReference="anchorPosition" anchorPosition={nodeMenu ? { top: nodeMenu.top, left: nodeMenu.left } : undefined}>
+      {nodeMenu && <ListSubheader disableSticky sx={{ lineHeight: 1.5, py: 0.75, maxWidth: 320, overflowWrap: 'anywhere', color: 'text.primary', fontWeight: 600 }}>
+        #{nodeMenu.id} {nodeMaterial?.name}
+      </ListSubheader>}
+      {nodeMenu?.canExtend && renderContextMenuItem('ui:add_cloning_step', nodeEditReason, () => {
+        setNodeMenu(null);
+        void workbenchView.openOperationTask({ method: '', inputIds: [nodeMenu.id] }, nodeMenu.trigger).catch(() => {});
+      })}
+      {renderContextMenuItem('collab:scheme.editStepSidebar', nodeEditReason || (!nodeState?.project.strategy.sources.find(source => source.id === nodeMenu?.id)?.input?.length ? t('collab:documentMenu.noEditableStep') : ''), () => nodeAction(async (owner, id) => {
+        if (!await owner.openSource(id)) cancelledTrigger.current = nodeMenu?.trigger ?? null;
+      }))}
       {renderContextMenuItem('collab:documentMenu.openMaterial', nodeBrowseReason, () => nodeAction((owner, id) => owner.openSequenceDocument(id)))}
       {renderContextMenuItem('ui:export_sequence', nodeEditReason, () => nodeAction((owner, id) => setExportTarget(owner.bindSequenceExport(id))))}
       {renderContextMenuItem('ui:directoryMenu.copyName', nodeBrowseReason || (!navigator.clipboard?.writeText ? t('collab:documentMenu.clipboardUnavailable') : ''), () => {
         setNodeMenu(null); workspaceAction(async () => navigator.clipboard.writeText(nodeMaterial?.name || ''));
       })}
-      {renderContextMenuItem('collab:scheme.editStepSidebar', nodeEditReason || (!nodeState?.project.strategy.sources.find(source => source.id === nodeMenu?.id)?.input?.length ? t('collab:documentMenu.noEditableStep') : ''), () => nodeAction((owner, id) => owner.openSource(id)))}
       {renderContextMenuItem('collab:scheme.designate', nodeEditReason || (nodeScheme?.target?.sequenceId === nodeMenu?.id ? t('collab:documentMenu.alreadyTarget') : ''), () => nodeAction((owner, id) => owner.commitProjectChange({ operation: 'previewDesignateTarget', content: 'full', sequenceId: id })))}
       {renderContextMenuItem('collab:scheme.markDownstream', markDownstreamReason(nodeMenu?.id), () => { if (nodeMenu) markDownstream(nodeMenu.id); })}
       {renderContextMenuItem('collab:scheme.keepCurrentVersion', keepCurrentReason(nodeMenu?.id), () => { if (nodeMenu) keepCurrentVersion(nodeMenu.id); })}
@@ -636,7 +771,7 @@ const WorkbenchShellContent = React.memo(function WorkbenchShellContent(workbenc
       {renderContextMenuItem('collab:workbenchShell.reread', nodeEditReason || (!(nodeMenu && replacementSourceFor(nodeOwner ?? null, nodeMenu.id)) ? t('collab:documentMenu.noSourceFile') : ''), () => { if (nodeMenu && nodeOwner) openReplacement(nodeMenu.id, true, nodeOwner.key); })}
     </Menu>
     {primerDialogEdit && state?.draft && <ManualPrimerDialog key={primerDialogEdit.editKey} dialogProps={{ title: t('collab:workbenchShell.editDraftPrimer', { v1: primerDialogEdit.name }) }} initialValues={{ ...primerDialogEdit, originalPrimerId: primerDialogEdit.primerId }} sequenceData={draftPrimerData ?? unavailable()}
-      readOnly={view.busy} hideModal={() => setPrimerDialogEdit(null)} />}
+      readOnly={view.busy || editorReadOnly} hideModal={() => setPrimerDialogEdit(null)} />}
     {primerCandidateEdit && preview?.status === 'ready' && candidateTemplateData && <ManualPrimerDialog key={primerCandidateEdit.candidateId + ':' + primerCandidateEdit.primer.id} dialogProps={{ title: t('collab:workbenchShell.editUnconfirmedCandidate', { v1: primerCandidateEdit.primer.name }) }} initialValues={{ name: primerCandidateEdit.primer.name, sequence: primerCandidateEdit.primer.sequence, notes: primerCandidateEdit.primer.notes, oligoFeatures: primerCandidateEdit.primer.oligoFeatures }} sequenceData={candidateTemplateData}
       pcrContext={candidatePrimerEnzymeContext(preview.candidates.find(candidate => candidate.candidateId === primerCandidateEdit.candidateId), primerCandidateEdit.primer.id)}
       readOnly={view.busy} hideModal={() => setPrimerCandidateEdit(null)} onInspect={() => {}} onQueryInvalidate={() => {}}
@@ -644,5 +779,13 @@ const WorkbenchShellContent = React.memo(function WorkbenchShellContent(workbenc
       onSave={change => invoke(r => r.run({ operation: 'previewEditPrimerCandidate', content: 'full', candidateId: primerCandidateEdit.candidateId, primerId: primerCandidateEdit.primer.id, change }))} />}
     {addingStartingMaterial && <StartingMaterialDialog key={activeDocument} onClose={() => setAddingStartingMaterial(false)} />}
     {verificationId !== null && <VerificationFileDialog id={verificationId} dialogOpen setDialogOpen={open => { if (!open) setVerificationId(null); }} />}
+    {!!openReport.length && <WorkbenchDialog title={t('collab:projectFiles.openReport', { total: openReport.length, failed: openReport.filter(item => item.error).length })} onClose={() => setOpenReport([])}>
+      <Stack spacing={1} sx={{ overflowWrap: 'anywhere' }}>
+        {openReport.map(({ name, error }, index) => <Box key={index}>
+          <Typography fontWeight={600}>{name}</Typography>
+          <Typography variant="body2" color={error ? 'error.main' : 'text.secondary'}>{error || t('collab:projectFiles.opened')}</Typography>
+        </Box>)}
+      </Stack>
+    </WorkbenchDialog>}
   </WorkbenchLayout></WorkbenchViewContext.Provider></BrowserFileProvider>;
 }, sameShellProps);

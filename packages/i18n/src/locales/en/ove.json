@@ -1,5 +1,5 @@
 {
-  "splitViews": { "cancel": "Cancel split", "closePane": "Close this pane" },
+  "splitViews": { "generic": "Move current view to right pane", "closePane": "Close this pane", "moreViews": "More pane views" },
   "fragmentClipboard": {
     "editRangeRequired": "This fragment has different strand boundaries and can't be edited directly. Select an ordinary range, or place the cursor to type, delete or paste.",
     "insertedWithoutOverhangs": "Inserted as sequence bases; the fragment's overhangs were not retained. To keep its ends, select the source fragment and choose New material from selection."
@@ -20,6 +20,8 @@
   "annotationGroup": {
     "expand": "Expand {{count}} labels",
     "list": "Map labels",
+    "positionedLabel": "{{name}} ({{position}})",
+    "heading": "{{heading}} ({{count}})",
     "rowList": "Sequence row labels",
     "close": "Close label list",
     "printLegendTitle": "Collapsed label members",
@@ -42,7 +44,7 @@
   "copyOptions": "Copy Options",
   "create": "Create",
   "exportSequence": "Export Sequence",
-  "print": "Print",
+  "print": "Print map",
   "properties": "Properties",
   "changeCase": "Change Case",
   "changeCircularLinear": "Change Circular/Linear",
@@ -443,8 +445,8 @@
   "panels": {
     "map": "Map",
     "mapCompact": "Map",
-    "sequencing": "Alignments",
-    "sequencingCompact": "Alignments",
+    "sequencing": "Reads",
+    "sequencingCompact": "Reads",
     "rail": "Linear Map",
     "railCompact": "Linear",
     "sequence": "Sequence",
@@ -463,7 +465,7 @@
   "length": "Length",
   "isEditable": "Is Editable",
   "description": "Description",
-  "hideShow": "Hide/Show",
+  "showAnnotation": "Show {{name}}",
   "new": "New",
   "delete": "Delete",
   "visibilityFilter": "Visibility Filter",
@@ -486,7 +488,7 @@
   "openEditor": "Open Editor",
   "noPanel": "No Panel Found!",
   "collapseSplit": "Collapse Split Screen",
-  "viewSplit": "View in Split Screen",
+  "viewSplit": "Move “{{view}}” to right pane",
   "viewFullscreen": "View in Fullscreen",
   "minimizeTab": "Minimize Tab",
   "addTab": "+ Add Tab",
@@ -786,8 +788,6 @@
   "savedAlignmentNumber": "Saved Alignment {{number}}",
   "template": "template",
   "untitledSequence": "Untitled Sequence",
-  "scaleChromatogramUp": "Scale Chromatogram Up",
-  "scaleChromatogramDown": "Scale Chromatogram Down",
   "zoom": "Zoom",
   "rotate": "Rotate",
   "rotateCounterclockwise": "Rotate counterclockwise",

@@ -2,17 +2,27 @@ import { t } from '@molbench/i18n';
 import type { FileBinding } from '@molbench/protocol/session';
 import { getSessionId } from '../workspace/sessionContext.ts';
 
-
-// Both save bindings and imported sources must remain valid while their documents are open.
-export async function assertEntryNotOpen(entry: FileSystemFileHandle | FileSystemDirectoryHandle, sessions: Iterable<{
+type OpenFile = {
   binding?: FileBinding | null;
   handle: FileSystemFileHandle | null;
-  origin: { sourceHandle?: FileSystemFileHandle | null };
-}>) {
+  origin: { sourceHandle?: FileSystemFileHandle | null; recordIndex?: number };
+};
+
+// Imported records retain their source alongside a saved native copy. Native Save As replaces it.
+export function usesOriginalSource({ binding, origin }: OpenFile) {
+  return !binding || origin.recordIndex != null;
+}
+
+export function openedFileHandles(session: OpenFile, savedHandle = session.handle) {
+  const bound = session.binding?.owner === 'browser' ? savedHandle : null;
+  const source = usesOriginalSource(session) ? session.origin.sourceHandle : null;
+  return [bound, source !== bound && source].filter((handle): handle is FileSystemFileHandle => !!handle);
+}
+
+export async function assertEntryNotOpen(entry: FileSystemFileHandle | FileSystemDirectoryHandle, sessions: Iterable<OpenFile>) {
   for (const session of sessions) {
     const bound = session.binding?.owner === 'browser' ? await readFileHandle(session.binding.bindingId) : null;
-    for (const handle of [bound, session.handle, session.origin.sourceHandle]) {
-      if (!handle) continue;
+    for (const handle of openedFileHandles(session, bound?.kind === 'file' ? bound : session.handle)) {
       if (await entry.isSameEntry(handle) || (entry.kind === 'directory' && await entry.resolve(handle) !== null)) {
         throw new Error(t('ui:directoryMenu.closeOpenDocuments'));
       }

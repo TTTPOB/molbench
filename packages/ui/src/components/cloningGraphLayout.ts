@@ -28,7 +28,6 @@ export const NODE_GAP_X = 20;
 export const NODE_GAP_Y = 60;
 export const MIN_ZOOM = 0.5;
 export const MAX_ZOOM = 1.8;
-export const MIN_FIT_SCALE = 0.7;
 // Every arrow enters a card through its own port on the top border and the last
 // segment stays vertical for at least this length so the head is never on a bend.
 export const EDGE_APPROACH = 14;
@@ -518,11 +517,11 @@ export async function buildCloningGraph(sources: readonly LayoutSource[] = [], o
 }
 
 /** Scale that shows the whole graph when the user explicitly asks to fit. */
-export function fitScale(viewportWidth: number, viewportHeight: number, graphWidth: number, graphHeight: number, minScale = MIN_FIT_SCALE) {
+export function fitScale(viewportWidth: number, viewportHeight: number, graphWidth: number, graphHeight: number) {
   if (!(viewportWidth > 0) || !(viewportHeight > 0) || !(graphWidth > 0) || !(graphHeight > 0)) return 1;
-  return Math.min(1, Math.max(minScale, Math.min(viewportWidth / graphWidth, viewportHeight / graphHeight)));
+  return Math.min(1, viewportWidth / graphWidth, viewportHeight / graphHeight);
 }
 
-export function clampZoom(scale: number) {
-  return Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, scale));
+export function clampZoom(scale: number, minimum = MIN_ZOOM) {
+  return Math.min(MAX_ZOOM, Math.max(minimum, scale));
 }

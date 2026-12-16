@@ -7,6 +7,7 @@ import { useTranslation } from '@molbench/i18n';
 import type { WorkbenchRuntimeReference } from '../session/createRuntime.ts';
 import { useWorkbenchStatus } from './WorkbenchContext.tsx';
 import WorkspaceChooser from './WorkspaceChooser.tsx';
+import { recordWorkspaceVisit } from './knownWorkspaces.ts';
 import { enterWorkspace, WorkspaceSessionContext } from './WorkspaceGateway.tsx';
 
 export default function WorkspaceSwitcher({ runtime }: { runtime: WorkbenchRuntimeReference }) {
@@ -15,21 +16,28 @@ export default function WorkspaceSwitcher({ runtime }: { runtime: WorkbenchRunti
   const status = useWorkbenchStatus();
   const [open, setOpen] = React.useState(false), [copied, setCopied] = React.useState(false), [copyFailed, setCopyFailed] = React.useState(false);
   if (!info) return null;
+  const id = info.sessionId.slice(0, 6);
+  const named = info.label !== id;
   const instructions = t('workspaceSessions.agentInstructions', { sessionId: info.sessionId, url: window.location.origin });
   return <>
-    <Button startIcon={<SwapHorizOutlined />} aria-label={t('workspaceSessions.switch')} onClick={() => { setOpen(true); setCopied(false); setCopyFailed(false); }} data-testid="workspace-switcher">
-      <Box component="span" sx={{ maxWidth: 180, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{info.label}</Box>
-      <Box component="span" sx={{ ml: 1, color: 'text.secondary' }}>{info.sessionId.slice(0, 6)}</Box>
+    <Button title={info.label} aria-label={t('workspaceSessions.switch')} onClick={() => { setOpen(true); setCopied(false); setCopyFailed(false); }} data-testid="workspace-switcher">
+      <SwapHorizOutlined fontSize="small" sx={{ mr: 1 }} />
+      <Box component="span" sx={{ maxWidth: 'clamp(54px, 100vw - 945px, 180px)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{info.label}</Box>
+      {named && <Box component="span" sx={{ ml: 1, color: 'text.secondary' }}>{id}</Box>}
     </Button>
     <WorkbenchDialog open={open} onClose={() => setOpen(false)} hideCloseButton closeOnBackdrop title={t('workspaceSessions.switch')}
       actions={<Button onClick={() => setOpen(false)}>{t('shared.close')}</Button>}>
       <Stack spacing={2}>
-        <Typography>{t('workspaceSessions.current', { label: info.label, id: info.sessionId.slice(0, 6) })}</Typography>
+        <Typography sx={{ overflowWrap: 'anywhere' }}>{t(named ? 'workspaceSessions.current' : 'workspaceSessions.currentId', { label: info.label, id })}</Typography>
         <WorkspaceChooser currentId={info.sessionId} beforeEnter={async () => {
           const workspace = runtime.workspace;
           if (!workspace || status.busy || workspace.busy || workspace.decisionPending) throw new Error(t('workspaceSessions.waitForOperation'));
           await workspace.flush();
-        }} onEnter={enterWorkspace} />
+        }} onEnter={target => {
+          // Another tab may have visited a different workspace since this one opened.
+          recordWorkspaceVisit(info);
+          return enterWorkspace(target);
+        }} />
         <Divider />
         <Typography component="h2" variant="subtitle1">{t('workspaceSessions.connectAgent')}</Typography>
         <Typography component="pre" sx={{ m: 0, p: 1.5, bgcolor: 'background.default', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', fontSize: 13 }}>{instructions}</Typography>

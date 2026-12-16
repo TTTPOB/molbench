@@ -1,11 +1,9 @@
 import { errorDisplayMessage, t, useTranslation } from '@molbench/i18n';
 import React from 'react';
-import { useEditorSelection } from '@molbench/ui/editor/useEditorSelection';
 import type { EditorSource, ViewSelection } from '@molbench/core/editor/viewTypes';
 import { useWorkbenchView, type WorkbenchView } from '@molbench/ui/components/WorkbenchViewContext';
 import { useSequenceAnalysis } from '@molbench/ui/editor/SequenceAnalysisContext';
-import { Alert, Button, IconButton, Tooltip, Stack, TextField, Typography } from '@mui/material';
-import PushPinOutlined from '@mui/icons-material/PushPinOutlined';
+import { Alert, Button, Stack, TextField, Typography } from '@mui/material';
 import SequenceCommandShortcuts from './SequenceCommandShortcuts.tsx';
 import { isHistoryDecisionCancelled } from '../session/historyDecision.ts';
 import WorkbenchDialog from '@molbench/ui/components/dialogs/WorkbenchDialog';
@@ -15,11 +13,11 @@ import type { SequenceToolContext } from './sequenceToolCommands.ts';
 import NativeSequenceMenu from './NativeSequenceMenu';
 import type { SequenceMenuCommand } from './NativeSequenceMenu';
 
-type Props = Omit<SequenceToolContext, 'editorName' | 'sequenceId' | 'readOnly' | 'disabled'> & Partial<Pick<SequenceToolContext, 'editorName' | 'sequenceId' | 'readOnly' | 'disabled'>> & { onPinReference?: () => unknown };
+type Props = Omit<SequenceToolContext, 'editorName' | 'sequenceId' | 'readOnly' | 'disabled'> & Partial<Pick<SequenceToolContext, 'editorName' | 'sequenceId' | 'readOnly' | 'disabled'>>;
 
 /** Bind the Main frame's existing source and S0 ports to one controlled menu. */
 export default function SequenceTools({ editorName = 'mainEditor', sequenceDataId, sequenceId = null, readOnly = true, disabled = false,
-  onSelectionOrCaretChanged, onOpenVerification, onPinReference, onOpenTool, onFind, onNewFeature, onNewPrimer, onPrint, panelsShown, onPanelsChange }: Props) {
+  onSelectionOrCaretChanged, onOpenVerification, onOpenTool, onFind, onNewFeature, onNewPrimer, onPrint, panelsShown, onPanelsChange }: Props) {
   useTranslation('collab');
   const view = useWorkbenchView(), owner = view.getDocumentViewState(), frame = useSequenceAnalysis();
   const frameRef = React.useRef(frame); frameRef.current = frame;
@@ -42,7 +40,6 @@ export default function SequenceTools({ editorName = 'mainEditor', sequenceDataI
   };
   definitionsRef.current = createSequenceToolCommands({ view, getContext: () => context.current, getSource, openRange });
   const unavailable = sequenceToolsUnavailable(context.current, currentSource);
-  const hasSelection = useEditorSelection(selection => !!currentSource && !!selectedSequenceSpan(selection, currentSource).span);
   const goTo = rangeRequest?.kind === 'goTo', staleRange = !!rangeRequest && rangeRequest.sequenceDataId !== sequenceDataId;
   const rangeResult = sequenceData ? parseSequenceToolRange(from, goTo ? from : to, sequenceData) : { error: t('collab:shared.noBases') };
   const applyRange = (event: React.FormEvent) => {
@@ -55,17 +52,14 @@ export default function SequenceTools({ editorName = 'mainEditor', sequenceDataI
   const reportShortcutError = React.useCallback((cause: unknown) => setShortcutError(cause == null || isHistoryDecisionCancelled(cause) ? null : typeof cause === 'string' ? cause : errorDisplayMessage(cause)), []);
   return <div ref={toolsRef} className="sequence-tools" aria-label={t('collab:sequenceTools.label')}>
     <div className="sequence-tools-primary">
-      <NativeSequenceMenu groups={sequenceToolMenu()} commands={definitionsRef.current} onError={reportShortcutError} subscribe={owner?.subscribe} />
+      <NativeSequenceMenu groups={sequenceToolMenu(panelsShown)} commands={definitionsRef.current} onError={reportShortcutError} subscribe={owner?.subscribe} />
       <SequenceCommandShortcuts definitions={definitionsRef} owner={toolsRef} onError={reportShortcutError} />
-      <div className="sequence-tools-actions">
-        {onPinReference && <Tooltip title={hasSelection ? t('collab:sequenceTools.pin') : t('collab:sequenceTools.selectBeforePin')}><span><IconButton size="small" aria-label={t('collab:sequenceTools.pin')} disabled={!!unavailable || !hasSelection} onClick={onPinReference}><PushPinOutlined fontSize="small" /></IconButton></span></Tooltip>}
-      </div>
     </div>
     {shortcutError && <Alert severity="warning" onClose={() => setShortcutError(null)}>{shortcutError}</Alert>}
     <WorkbenchDialog open={!!rangeRequest} title={t(goTo ? 'collab:shortcuts.goTo' : 'collab:sequenceTools.rangeTitle')} onClose={() => setRangeRequest(null)} maxWidth="xs" aria-labelledby="sequence-tools-range-title"
       PaperProps={{ component: 'form', onSubmit: applyRange }}
       actions={<><Button onClick={() => setRangeRequest(null)}>{t('collab:sequenceTools.cancel')}</Button>
-          <Button variant="contained" type="submit" disabled={!!unavailable || staleRange || !!rangeResult.error}>{t('collab:sequenceTools.apply')}</Button></>}>
+          <Button variant="contained" type="submit" disabled={!!unavailable || staleRange || !!rangeResult.error}>{t(goTo ? 'collab:shortcuts.goTo' : 'collab:sequenceTools.apply')}</Button></>}>
           <Typography variant="body2" sx={{ mb: 2 }}>{goTo ? t('collab:shortcuts.goToHint') : t('collab:sequenceTools.coordinatesHint', { v1: sequenceData?.circular
             ? t('collab:sequenceTools.circularRangeHint') : t('collab:sequenceTools.linearRangeHint') })}</Typography>
           <Stack direction="row" spacing={2}>

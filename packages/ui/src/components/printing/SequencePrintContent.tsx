@@ -2,7 +2,7 @@ import React from 'react';
 import { useCallback } from 'react';
 import type { RefObject } from 'react';
 import { useTranslation } from '@molbench/i18n';
-import CircularMapCanvas from '../../editor/maps/CircularMapCanvas';
+import CircularMapCanvas, { circularGroupLabel } from '../../editor/maps/CircularMapCanvas';
 import type { MapHit } from '../../editor/maps/oveDrawingAdapter';
 import ReadonlyLinearMap from '../../editor/maps/ReadonlyLinearMap';
 import useLatestCallback from '../../hooks/useLatestCallback';
@@ -45,15 +45,17 @@ export default function SequencePrintContent({ snapshot, circular, editorName, c
         frame = requestAnimationFrame(() => {
           if (!mounted) return;
           // The painter already folded crowded labels into "+N" groups; read those groups back so paper can list the members it hides.
-          // Member names come from the same hit index the on-screen badge menu opens from (MapHit.label).
-          setFoldedGroups(readFoldedLabelGroups(contentRef.current, id => labelIndexRef.current?.get(id)?.label ?? null));
+          setFoldedGroups(readFoldedLabelGroups(contentRef.current, id => {
+            const hit = labelIndexRef.current?.get(id);
+            return hit ? circularGroupLabel(hit, snapshot.source.molecule) : null;
+          }));
           setReady(true);
           notifyReady();
         });
       });
     });
     return () => { mounted = false; if (frame !== undefined) cancelAnimationFrame(frame); };
-  }, [notifyReady, contentRef]);
+  }, [notifyReady, contentRef, snapshot.source.molecule]);
   return <div ref={contentRef} data-testid="sequence-print-content" data-ove-print-content="" data-ove-print-editor={editorName} data-ove-print-ready={String(ready)}
     style={{ width: 'fit-content', background: 'white', paddingBottom: addPaddingBottom ? 20 : 0 }}>
     {circular ? <CircularMapCanvas molecule={snapshot.source.molecule} sequenceId={snapshot.source.sequenceId}

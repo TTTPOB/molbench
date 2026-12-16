@@ -9,7 +9,7 @@ import { useWorkbenchView } from './WorkbenchViewContext';
 import type { CloningProjectionState } from '../state/cloning';
 import './SchemeStatusPanel.css';
 
-export default function SchemeStatusPanel({ onClose, onLocate }: { onClose: () => void; onLocate: (id: number) => unknown }) {
+export default function SchemeStatusPanel({ onClose, onLocate }: { onClose: () => void; onLocate: ((id: number) => void) | undefined }) {
   const { t } = useTranslation('collab');
   const { getScheme, getTargetName, getHasDraft, onDesignateTarget, onRecompute, getMaterialDisplayName } = useWorkbenchView();
   const scheme = getScheme(), targetName = getTargetName(), hasDraft = getHasDraft();
@@ -33,7 +33,7 @@ export default function SchemeStatusPanel({ onClose, onLocate }: { onClose: () =
     <p>{t('scheme.' + caption)}</p>
     {key === 'needsRecompute' && !resolved && <p className="scheme-status-hint">{t('scheme.selectBeforeRecompute')}</p>}
     <ul>{ids.map(id => <li key={id}>
-      <Button variant="text" size="small" onClick={() => onLocate(id)} aria-label={t('scheme.locateStep', { name: nameOf(id) })}>{nameOf(id)}</Button>
+      <Button variant="text" size="small" disabled={!onLocate} onClick={() => onLocate?.(id)} aria-label={t('scheme.locateStep', { name: nameOf(id) })}>{nameOf(id)}</Button>
       {tags && pending.includes(id) && <span className="scheme-status-pending-tag">{t('scheme.needsRecompute')}</span>}
       {tags && !pending.includes(id) && scheme.kept?.includes(id) && <span className="scheme-status-kept-tag">{t('scheme.keptTag')}</span>}
     </li>)}</ul>
@@ -41,7 +41,9 @@ export default function SchemeStatusPanel({ onClose, onLocate }: { onClose: () =
   return <aside className="scheme-status-panel" aria-label={t('scheme.status')}>
     <header><h2>{t('scheme.status')}</h2><IconButton size="small" aria-label={t('scheme.closeStatus')} onClick={onClose}><Close fontSize="small" /></IconButton></header>
     <div className="scheme-status-product">
-      <h3>{t('scheme.finalProduct')}</h3>
+      <h3>{t('scheme.finalProduct')}
+        {resolved && <Button size="small" variant="text" disabled={!onLocate} onClick={() => onLocate?.(target.sequenceId)}>{t('scheme.locateProduct')}</Button>}
+      </h3>
       {resolved ? ((alternatives.length > 0 || target.explicit)
         ? menuButton(targetName || nameOf(target.sequenceId))
         : <p className="scheme-status-product-name">{targetName || nameOf(target.sequenceId)}</p>)

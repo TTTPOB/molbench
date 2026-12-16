@@ -159,7 +159,11 @@ function MainRow({shared,owner,context,paneId,readOnly,displayToolbar,columns,ba
   const reveal=React.useMemo(()=>navigation&&navigation.selection.sequenceId===source.sequenceId&&navigation.sourcePaneId!==paneId&&navigation.heldSourceViewKind!==viewKind
     ?resolveNavigationBoundary(navigation,{length:shared.analysis.content.length,circular:shared.analysis.content.circular}):null,
   [navigation,paneId,source.sequenceId,shared.analysis.content.length,shared.analysis.content.circular,viewKind]);
-  const getReveal=React.useCallback(()=>owner.pendingNavigation(paneId)===navigation?reveal:null,[owner,paneId,navigation,reveal]);
+  // Splitting can remount the pane. Keep an explicit destination until the reader takes over.
+  const getReveal=React.useCallback((includeApplied:boolean)=>{
+    const current=includeApplied&&viewKind==='sequence'&&!navigation?.sourcePaneId?owner.read('navigation'):owner.pendingNavigation(paneId);
+    return current===navigation?reveal:null;
+  },[owner,paneId,navigation,reveal,viewKind]);
   const revealApplied=React.useCallback(()=>{if(navigation)owner.consumeNavigation(paneId,navigation.request);},[owner,paneId,navigation]);
   return <div data-testid={viewKind==='linear'?'linear-display-panel':'sequence-display-panel'} data-pane-id={paneId} style={{display:'flex',height:'100%',minHeight:0,minWidth:0,overflow:'hidden'}}>
     {displayToolbar}

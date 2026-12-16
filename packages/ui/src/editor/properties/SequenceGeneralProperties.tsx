@@ -37,7 +37,7 @@ export default function SequenceGeneralProperties({ molecule, readOnly, onRename
   return <Stack spacing={2} sx={{ p: 2, overflow: 'auto', maxWidth: 720 }}>
     {!editingDescription && error && <Alert severity="error">{error}</Alert>}
     {/* The name field and the topology select share one column, so their left and right edges match. */}
-    <Box sx={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) auto', gap: 2, alignItems: 'center' }}>
+    <Box sx={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) auto', gap: 2, alignItems: 'last baseline' }}>
       <TextField label={t('ove:name')} value={molecule.name ?? ''} size="small" fullWidth InputProps={{ readOnly: true }} />
       <Button sx={{ flexShrink: 0, whiteSpace: 'nowrap' }} disabled={readOnly || busy} onClick={onRename}>{t('ui:rename')}</Button>
       {!molecule.isProtein && !molecule.isOligo && !molecule.isRna && <TextField select fullWidth size="small" label={t('ove:circularLinear')} value={molecule.circular ? 'circular' : 'linear'} disabled={readOnly || busy}

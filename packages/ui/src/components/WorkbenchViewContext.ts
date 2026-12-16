@@ -48,6 +48,7 @@ export interface WorkbenchView {
   subscribeEditorSource: (listener: () => void) => () => void;
   getHasDraft: () => boolean;
   getBusy: () => boolean;
+  pinReference?: () => void;
   prepareSelectionLink?: (selection: { sequenceId: number; span: Span; context: CoordinateContext; view?: DeepLinkView }) => Promise<{ link: string } | { reason: string }>;
   onRecompute: () => Promise<void>;
   getScheme: () => ReturnType<typeof describeScheme> | null;
@@ -70,12 +71,12 @@ export interface WorkbenchView {
   getPrimerEnzymeSourceId: () => number | null;
   getPrimerEnzymePair: () => PrimerDesignPair | null;
   getRecordPrimerEdit: () => ((request: PrimerEditInput) => Promise<Revision>) | undefined;
-  setAnnotationsHidden: (annotationIds: readonly NonNullable<Annotation['id']>[], hidden: boolean) => Promise<unknown>;
+  setAnnotationsHidden?: (annotationIds: readonly NonNullable<Annotation['id']>[], hidden: boolean) => Promise<unknown>;
   getInspectPrimerBinding: () => ((request: { sequenceId: Identifier; templateLocation?: Location | null; query?: Parameters<NonNullable<ComponentProps<typeof PrimerBindingPreview>['onInspect']>>[1] }) => void) | undefined;
   getInspectTerminalState: () => ((request: { sequenceId: Identifier; sequenceData?: Molecule }) => ReturnType<typeof inspectTerminalState>) | undefined;
   clearPrimerQuery: () => void;
   openStartingMaterial: () => void;
-  openOperationTask: (request: { method: string; inputIds: readonly number[]; selection?: ViewSelection; parameters?: Record<string, unknown>; prepareSelection?: boolean }) => Promise<unknown>;
+  openOperationTask: (request: { method: string; inputIds: readonly number[]; selection?: ViewSelection; parameters?: Record<string, unknown>; prepareSelection?: boolean }, returnFocus?: HTMLElement) => Promise<unknown>;
   previewTaskDraft: () => Promise<unknown>;
   commitProjectChange: (command: Command) => Promise<ProjectChangeSummary>;
   primerDeletionImpact: (primerIds: number[]) => ReturnType<typeof computePrimerDeletionImpact> & { baseState: Revision };
@@ -92,7 +93,7 @@ export interface WorkbenchView {
   flushTaskDraft: () => Promise<unknown>;
   importMaterials: (files: readonly File[]) => Promise<unknown>;
   branchImpact: (sourceId: number) => ReturnType<typeof branchImpact> | undefined;
-  openSource: (sourceId: number) => Promise<void>;
+  openSource: (sourceId: number) => Promise<boolean>;
   openReplacement: (id: number, reload?: boolean, documentKey?: string) => void;
   getDescriptionDraft: () => string | null;
   setDescriptionDraft: (value: string | null) => void;
@@ -104,6 +105,7 @@ export interface WorkbenchView {
   // Opaque legacy editor proposals are interpreted only by the existing native edit ingress.
   getRecordEditorEdit: () => ((proposal: EditorEditRequest) => boolean | Promise<boolean>) | undefined;
   getRecordEditorInput: () => ((proposal: EditorEditRequest) => boolean | Promise<boolean>) | undefined;
+  getContinuingEditorInput: (id: EditorSource['sequenceId']) => ReturnType<WorkbenchView['getRecordEditorInput']>;
   canEditorUndo: () => boolean;
   canEditorRedo: () => boolean;
   onEditorUndo: () => Promise<unknown> | undefined;

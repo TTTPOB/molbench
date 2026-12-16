@@ -83,7 +83,7 @@ export default function SequenceReference({reference,onClose,reverse:controlledR
   const copyChosen=(strand:number)=>{try{setCopyStatus(copySelection(strand)?'copied':'failed');}catch{setCopyStatus('failed');}setContextMenu(null);};
   const context={length:content.sequence.length,circular:content.circular},description=toDisplay(reference.sourceSpan,reference.sourceContext);
   const selected=!!selection?.parts.some(part=>part.span);
-  return <ToolPanel title={t('collab:sequenceReference.title',{v1:reference.sourceName})} onClose={onClose} aria-label={t('collab:sequenceReference.label')}>
+  return <ToolPanel compact title={t('collab:sequenceReference.title',{v1:reference.sourceName})} onClose={onClose} aria-label={t('collab:sequenceReference.label')}>
     <Stack direction="row" alignItems="center" flexWrap="wrap" gap={1}>
       <Button size="small" onClick={()=>onReverseChange?onReverseChange(!reverse):setLocalReverse(!reverse)} aria-pressed={reverse}>{t(reverse?'collab:shared.reverseComplement5to3':'collab:shared.forward5to3')}</Button>
       <Button size="small" onClick={()=>void copyAll()}>{t('collab:sequenceReference.copy')}</Button>
@@ -91,14 +91,16 @@ export default function SequenceReference({reference,onClose,reverse:controlledR
     </Stack>
     <Typography component="p" variant="body2" color="text.secondary" sx={{m:0}}>{t('collab:sequenceReference.description',{v1:description.start,v2:description.end,v3:reference.sourceSpan.end>reference.sourceContext.length?t('collab:shared.acrossOrigin'):'',v4:content.sequence.length})}</Typography>
     {copyStatus&&<Alert severity={copyStatus==='copied'?'success':'warning'} onClose={()=>setCopyStatus('')} sx={{py:0}}>{t(copyStatus==='copied'?'collab:sequenceReference.copied':'collab:sequenceReference.copyFailed')}</Alert>}
-    {!collapsed&&<div data-testid="sequence-reference-content" onKeyDown={event=>{if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==='f'){event.preventDefault();openFind();}}} onContextMenu={event=>{event.preventDefault();setContextMenu({left:event.clientX,top:event.clientY});}}>
-      <Stack direction="row" flexWrap="wrap" alignItems="center">
+    {!collapsed&&<div data-testid="sequence-reference-content" style={{ display: 'flex', flexDirection: 'column', flex: '1 0 auto', minHeight: 0 }} onKeyDown={event=>{if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==='f'){event.preventDefault();openFind();}}} onContextMenu={event=>{event.preventDefault();setContextMenu({left:event.clientX,top:event.clientY});}}>
+      <Stack direction="row" flexWrap="wrap" alignItems="center" flexShrink={0}>
         <EditorLayerControls orientation="horizontal" visibility={display} onToggle={layer=>changeDisplay({[layer]:!display[layer]})}/>
         <Button onClick={()=>openFind()}>{t('ove:sequenceSearch')}</Button>
         <Button onClick={event=>setSettingsAnchor(event.currentTarget)}>{t('ove:visibilityOptions')}</Button>
         <Button onClick={event=>{setCutsRequested(true);setEnzymesAnchor(event.currentTarget);}}>{t('ove:filterCutSitesLabel')}</Button>
       </Stack>
-      <RowView molecule={molecule} analysis={layoutAnalysis} display={display} selection={selection} activeEnd={snapshot.selection?.activeEnd} onSelectionChange={select} camera={snapshot.panes.sequence} onCameraChange={changeCamera} onCopy={onCopy} searchHits={searchHits} getReveal={getReveal} onInteractionStart={cancelReveal} ariaLabel={t('collab:sequenceReference.label')}/>
+      <div style={{ flex: '1 0 160px', minHeight: 0 }}>
+        <RowView height="fill" molecule={molecule} analysis={layoutAnalysis} display={display} selection={selection} activeEnd={snapshot.selection?.activeEnd} onSelectionChange={select} camera={snapshot.panes.sequence} onCameraChange={changeCamera} onCopy={onCopy} searchHits={searchHits} getReveal={getReveal} onInteractionStart={cancelReveal} ariaLabel={t('collab:sequenceReference.label')}/>
+      </div>
       {findOpen&&<FindBar context={context} state={{...find,matchesTotal:matches.length}} onChange={patch=>setFind(value=>({...value,...patch,matchNumber:patch.searchText!==undefined?0:patch.matchNumber??value.matchNumber}))} onMatchNumber={matchNumber=>{setFind(value=>({...value,matchNumber}));if(matchNumber===find.matchNumber&&matches[matchNumber])setReveal({position:matches[matchNumber].span.start});}} onClose={()=>setFindOpen(false)} onFocusConsumed={()=>setFind(value=>({...value,focusInput:false}))} annotationMatches={annotationMatches} onAnnotationSelect={({annotation})=>{if(annotation.location){select(annotation.location);setReveal(resolveNavigationBoundary({selection:{location:annotation.location},edge:'start'},context));}}}/> }
       <Popover open={!!settingsAnchor} anchorEl={settingsAnchor} onClose={()=>setSettingsAnchor(null)} anchorOrigin={{vertical:'bottom',horizontal:'left'}}>
         <div style={{padding:12,width:360,maxWidth:'85vw',maxHeight:'70vh',overflow:'auto'}}><AnalysisDisplayControls display={display} frames={frames} orfSettings={orfSettings} features={content.features} primers={content.primers} context={context} onDisplayChange={changeDisplay} onFramesChange={setFrames} onOrfSettingsChange={patch=>setOrfSettings(value=>({...value,...patch}))}/></div>

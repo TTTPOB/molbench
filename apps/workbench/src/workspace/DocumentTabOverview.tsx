@@ -71,10 +71,6 @@ const placementModifiers: PopperProps['modifiers'] = [
   { name: 'flip', enabled: false },
   { name: 'offset', options: { offset: [0, cardGap] } },
   { name: 'preventOverflow', options: { padding: 8, tether: false, altAxis: false } },
-  { name: 'availableHeight', enabled: true, phase: 'beforeWrite', fn: ({ state }) => {
-    const bottom = state.elements.reference.getBoundingClientRect().bottom;
-    state.elements.popper.style.setProperty('--overview-height', Math.max(0, window.innerHeight - bottom - cardGap - 8) + 'px');
-  } },
 ];
 const popperOptions = { strategy: 'fixed' as const };
 
@@ -82,29 +78,30 @@ export default function DocumentTabOverview({ document, anchor, overview }: {
   document: TabEntry; anchor: HTMLElement; overview: ReturnType<typeof useDocumentOverviewData>;
 }) {
   const { i18n } = useTranslation('collab');
-  // Include the strip's scrollbar in the anchor, not just the tab button.
+  // Position beside the entire list, clear of the close buttons and scrollbar.
   const placementAnchor = useMemo(() => ({ contextElement: anchor, getBoundingClientRect() {
     const rect = anchor.getBoundingClientRect();
-    const bottom = anchor.closest('nav')?.getBoundingClientRect().bottom ?? rect.bottom;
-    return new DOMRect(rect.left, rect.top, rect.width, bottom - rect.top);
+    const right = anchor.closest('nav')?.getBoundingClientRect().right ?? rect.right;
+    return new DOMRect(rect.left, rect.top, right - rect.left, rect.height);
   } }), [anchor]);
   const molecule = useMemo(() => overview && typeof overview !== 'string' && overview.kind !== 'project'
     ? annotationMapMolecule({ length: overview.length, circular: overview.circular, name: document.name, features: overview.map.features })
     : null, [overview, document.name]);
   const last = document.lastChange;
   const lastActor = last?.actor === 'human' || last?.actor === 'agent' ? last.actor : null;
-  return <Popper open anchorEl={placementAnchor} placement="bottom-start" modifiers={placementModifiers} popperOptions={popperOptions}
+  return <Popper open anchorEl={placementAnchor} placement="right-start" modifiers={placementModifiers} popperOptions={popperOptions}
     aria-label={t('collab:documentTabs.overview.label')}
     sx={{ pointerEvents: 'none', '& *': { pointerEvents: 'none !important' }, zIndex: theme => theme.zIndex.tooltip }}>
     <Paper elevation={4} sx={{
-      boxSizing: 'border-box', width: 'min(320px, calc(100vw - 16px))', p: 1.5,
-      border: 1, borderColor: 'divider', overflowWrap: 'anywhere', maxHeight: 'var(--overview-height)', overflow: 'hidden',
+      boxSizing: 'border-box', width: 'min(380px, calc(100vw - 16px))', p: 1.25,
+      border: 1, borderColor: 'divider', overflowWrap: 'anywhere', maxHeight: 'calc(100vh - 16px)', overflow: 'hidden',
     }}>
       <Box sx={{ display: 'flex', alignItems: 'start', gap: .75 }}>
         <span className="workbench-entry-icon"><EntityTypeIcon type={document.kind === 'project' ? 'project' : 'dna'} circular={document.circular} /></span>
         <Typography variant="body2" fontWeight={600}>{document.name}</Typography>
       </Box>
       <Typography variant="body2" color="text.secondary">{document.shortPath || document.fileStatus?.binding?.displayName || t('collab:documentTabs.overview.noFile')}</Typography>
+      {document.uploadSource && <Typography variant="body2" color="text.secondary">{t('collab:documentTabs.uploadSource', { name: document.uploadSource })}</Typography>}
       {(document.dirty || document.hasDraft || document.agentModified) && <Box sx={{ mt: .75, color: 'warning.dark' }}>
         {document.dirty && <Typography variant="body2">{t('collab:projectFiles.unsaved')}</Typography>}
         {document.hasDraft && <Typography variant="body2">{t('collab:documentTabs.overview.draft')}</Typography>}

@@ -37,6 +37,11 @@ export const editorDisplayToggleSx = (theme: Theme) => {
   };
 };
 
+export const editorDisplayOptionsSx = {
+  width: 24, height: 34, borderRadius: 1, color: 'text.secondary',
+  '&[aria-expanded="true"]': { color: 'primary.main', bgcolor: 'action.selected' },
+} as const;
+
 export function EditorLayerIcon({ layer }: { layer: EditorLayer }) {
   return <SvgIcon viewBox="0 0 24 24" sx={{ fontSize: 25, fill: 'none', stroke: 'currentColor', strokeWidth: 1.5, strokeLinecap: 'round', strokeLinejoin: 'round' }}>{drawings[layer]}</SvgIcon>;
 }
@@ -44,10 +49,10 @@ export function EditorLayerIcon({ layer }: { layer: EditorLayer }) {
 /** Shared paint controls have no editor store, preference writer or analysis ownership. */
 export default function EditorLayerControls({ visibility, onToggle, disabled = false, orientation = 'vertical', renderAfterToggle, renderDescription }: EditorLayerControlsProps) {
   const { t } = useTranslation('collab');
-  return <Stack direction={orientation === 'vertical' ? 'column' : 'row'} alignItems="center" spacing={.5} sx={{ width: orientation === 'vertical' ? '100%' : undefined }}>
+  return <Stack direction={orientation === 'vertical' ? 'column' : 'row'} alignItems={orientation === 'vertical' ? 'stretch' : 'center'} spacing={.5} sx={{ width: orientation === 'vertical' ? '100%' : undefined }}>
     {editorLayers.map((layer, index) => <Fragment key={layer}>
-      {index === 5 && <Divider flexItem orientation={orientation === 'vertical' ? 'horizontal' : 'vertical'} sx={{ mx: orientation === 'vertical' ? 1.5 : .5, my: .5 }} />}
-      <Stack direction="row" alignItems="center" sx={{ width: orientation === 'vertical' ? '100%' : undefined, pl: orientation === 'vertical' ? 1 : 0 }}>
+      {index === 5 && <Divider flexItem orientation={orientation === 'vertical' ? 'horizontal' : 'vertical'} sx={{ mx: orientation === 'vertical' ? 0 : .5, my: .5 }} />}
+      <Stack direction="row" alignItems="center" sx={{ columnGap: '1px' }}>
         <Tooltip title={t('sequenceDisplay.' + layer)} placement={orientation === 'vertical' ? 'right' : 'bottom'}><span><IconButton aria-label={t('sequenceDisplay.' + layer)} aria-pressed={!!visibility[layer]} disabled={disabled} onMouseDown={event => event.preventDefault()} onClick={() => onToggle(layer)} sx={editorDisplayToggleSx}>
           <EditorLayerIcon layer={layer} />
         </IconButton></span></Tooltip>

@@ -50,8 +50,7 @@ export async function pickOpenFiles({ accept, ...options }: FilePickerOptions & 
   let handles;
   try { handles = await picker.call(window, { ...(accept ? { types: filePickerTypes(accept) } : {}), ...pickerLocation(options) }); }
   catch (error) { if (isFilePickerCancellation(error)) return { status: 'cancelled' as const }; throw error; }
-  const entries = await Promise.all(handles.map(async handle => ({ file: await handle.getFile(), handle })));
-  return { status: 'selected' as const, entries };
+  return { status: 'selected' as const, handles };
 }
 
 export async function pickSaveFile(options: FilePickerOptions = {}) {

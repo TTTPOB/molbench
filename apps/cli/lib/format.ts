@@ -33,12 +33,13 @@ export const formatHumanSelection = (input: unknown) => {
   return 'human selection: ' + (selections.browser == null ? 'none' : JSON.stringify(selections.browser));
 };
 
-const sequenceRow = (item: Record<string, unknown>) => [item.id, character(item.name), item.length + ' bp', item.topology, count(item.features)];
+const featureCount = (item: Record<string, unknown>) => item.features == null ? 'omitted' : count(item.features);
+const sequenceRow = (item: Record<string, unknown>) => [item.id, character(item.name), item.length + ' bp', item.topology, featureCount(item)];
 
 const formatSequence = (item: Record<string, unknown>, header: string) => [
   header,
   '  name: ' + item.name + '  length: ' + item.length + ' bp  topology: ' + item.topology,
-  '  mode: ' + (item.mode ?? 'unknown') + '  features: ' + count(item.features) + '  requested strand: ' + (item.strand ?? 1),
+  '  mode: ' + (item.mode ?? 'unknown') + '  features: ' + featureCount(item) + '  requested strand: ' + (item.strand ?? 1),
   item.requestedSpan == null ? null : '  requested: ' + JSON.stringify({ span: item.requestedSpan }),
   item.bases === undefined ? null : '  bases: ' + character(item.bases) + ' (' + (item.basesLength ?? readText(item.bases, 'bases').length) + ' nt)',
   item.selections === undefined ? null : '  ' + formatHumanSelection(item.selections),
@@ -48,7 +49,7 @@ const formatSequences = (result: Record<string, unknown>) => {
   const sequences = records(result.sequences);
   const header = 'document: ' + (result.documentKey ?? 'unknown') + '  mode: ' + (result.mode ?? 'unknown') + '  ' + sequences.length + ' sequence(s)';
   if (!sequences.length) return header + '\nno sequences in this document\n' + formatHumanSelection(result.selections);
-  if (sequences.length === 1) return formatSequence(sequences[0], header);
+  if (sequences.length === 1) return formatSequence(sequences[0], header + '  #' + sequences[0].id);
   return header + '\n' + formatHumanSelection(result.selections) + '\n' + table(['#', 'name', 'length', 'topology', 'features'], sequences.map(sequenceRow));
 };
 
@@ -61,8 +62,7 @@ const candidateLabel = (label: unknown) => {
 const candidateRow = (candidate: Record<string, unknown>) => [candidate.candidateId, candidate.kind ?? 'operation', candidateLabel(candidate.label ?? candidate.name ?? ''),
   candidate.length ?? (candidate.sequence == null ? undefined : readRecord(candidate.sequence).length) ?? '', count(candidate.warnings)];
 
-// Print a ready-to-run commit command for the first candidate, with the document the
-// CLI already resolved, so the caller never has to fill in a placeholder.
+
 const formatCandidates = (result: Record<string, unknown>, documentKey?: unknown) => {
   if (result.status === 'computing') return 'preview: computing' + (result.previewId ? '  preview: ' + result.previewId : '');
   const candidates = records(result.candidates);
@@ -70,21 +70,26 @@ const formatCandidates = (result: Record<string, unknown>, documentKey?: unknown
     'preview: ' + (result.status ?? 'unknown') + (result.method ? '  method: ' + result.method : '') + (result.previewId ? '  preview: ' + result.previewId : ''),
     table(['candidateId', 'kind', 'label', 'length', 'warnings'], candidates.map(candidateRow)),
   ];
-  const first = candidates[0]?.candidateId;
-  if (first && result.method !== 'replay_project' && candidates[0].canCommit !== false) {
-    const target = result.workspacePreview ? '   (workspace preview: no --doc)' : (documentKey ? ' --doc ' + documentKey : '');
-    const more = candidates.length > 1 ? '   (or another candidateId from the table)' : '';
-    lines.push('commit one: molbench commit ' + first + target + more);
-  } else if (Array.isArray(candidates[0]?.next) && candidates[0].next.length) {
-    lines.push('next: ' + formatCommand(readRecord(candidates[0].next[0])));
-  }
+  const target = !result.workspacePreview && documentKey ? ' --doc ' + documentKey : '';
   for (const candidate of candidates) {
-    if (candidate.referenceObservation) lines.push('reference: ' + JSON.stringify(candidate.referenceObservation));
-    if (candidate.attachmentOverwrites) lines.push('attachment overwrites: ' + JSON.stringify(candidate.attachmentOverwrites));
-    for (const warning of records(candidate.warnings ?? [])) lines.push('warning: ' + JSON.stringify(warning));
+    const prefix = candidates.length > 1 ? '[' + candidate.candidateId + '] ' : '';
+    if (candidate.destination === 'new-molecule') lines.push(prefix + 'destination: new unsaved independent DNA document (source unchanged)');
+    if (candidate.destination === 'current-document') lines.push(prefix + 'destination: current document');
+    const affected = count(candidate.affectedSteps) > 0;
+    if (affected) lines.push(prefix + 'affectedSteps: ' + JSON.stringify(candidate.affectedSteps));
+    if (candidate.candidateId && result.method !== 'replay_project' && candidate.canCommit !== false) {
+      if (affected) lines.push(prefix + 'Review affected steps before committing. Add --confirmAffectedSteps only if you agree.');
+      else lines.push(prefix + 'commit one: molbench commit ' + candidate.candidateId + target);
+    } else if (Array.isArray(candidate.next) && candidate.next.length) {
+      const next = readRecord(candidate.next[0]);
+      lines.push(prefix + 'next: ' + formatCommand(next) + (next.operation === 'exportNativeFile' ? ' --json' : ''));
+    }
+    if (candidate.referenceObservation) lines.push(prefix + 'reference: ' + JSON.stringify(candidate.referenceObservation));
+    if (candidate.attachmentOverwrites) lines.push(prefix + 'attachment overwrites: ' + JSON.stringify(candidate.attachmentOverwrites));
+    for (const warning of records(candidate.warnings ?? [])) lines.push(prefix + 'warning: ' + JSON.stringify(warning));
     const history = historyImpactLine(candidate.historyImpact);
-    if (history) lines.push(history);
-    if (candidate.deletionImpact) lines.push('deletion: ' + JSON.stringify(candidate.deletionImpact));
+    if (history) lines.push(prefix + history);
+    if (candidate.deletionImpact) lines.push(prefix + 'deletion: ' + JSON.stringify(candidate.deletionImpact));
   }
   return lines.join('\n');
 };
@@ -103,7 +108,8 @@ const formatEditPreview = (result: Record<string, unknown>) => {
 const formatCommitted = (value: Record<string, unknown>) => {
   const outputIds = readList(value.outputIds);
   return [
-    value.baseState ? 'committed: revision ' + readRecord(value.baseState).revision : 'committed: document ' + value.documentKey,
+    value.baseState ? 'committed: revision ' + readRecord(value.baseState).revision + (value.documentKey ? '  document: ' + value.documentKey : '')
+      : 'committed: document ' + value.documentKey,
     'output ids: ' + (outputIds.length ? outputIds.join(', ') : 'none'),
   ].join('\n');
 };
@@ -168,8 +174,33 @@ const formatGeneric = (result: unknown) => {
 export function formatResult(input: unknown, options: { documentKey?: unknown } = {}) {
   const text = formatContentResult(input, options);
   if (!object(input) || !Array.isArray(input.omitted)) return text;
-  return [text, ...records(input.omitted).map(item => {
-    return 'omitted: ' + item.path + ' (' + item.size + ' bytes); fetch: ' + formatCommand(readRecord(item.fetch));
+  const omitted = records(input.omitted);
+  if (omitted.length > 1 && readRecord(omitted[0].fetch).operation === 'inspectWorkspace') {
+    const command = formatCommand(readRecord(omitted[0].fetch));
+    if (omitted.every(item => formatCommand(readRecord(item.fetch)) === command)) {
+      return text + '\nomitted: ' + omitted.length + ' fields; fetch: ' + command + ' --json';
+    }
+  }
+  if (Array.isArray(input.sequences) && omitted.every(item => {
+    const fetch = readRecord(item.fetch);
+    return fetch.operation === 'inspectSequence' && Number.isSafeInteger(readRecord(fetch.params).sequenceId);
+  })) {
+    const groups = new Map<string, { params: Record<string, unknown>; ids: Set<unknown>; fields: Set<string> }>();
+    for (const item of omitted) {
+      const { sequenceId, ...params } = readRecord(readRecord(item.fetch).params);
+      const key = JSON.stringify(params);
+      const group = groups.get(key) ?? { params, ids: new Set<unknown>(), fields: new Set<string>() };
+      group.ids.add(sequenceId);
+      group.fields.add(String(item.path).replace(/^sequences\[\d+\]\./, ''));
+      groups.set(key, group);
+    }
+    return [text, ...Array.from(groups.values(), ({ params, ids, fields }) => {
+      const command = formatCommand({ operation: 'inspectSequence', params: { sequenceIds: [...ids].join(','), ...params } });
+      return 'omitted: ' + [...fields].join(', ') + '; fetch: ' + command + ' --json';
+    })].join('\n');
+  }
+  return [text, ...omitted.map(item => {
+    return 'omitted: ' + item.path + ' (' + item.size + ' bytes); fetch: ' + formatCommand(readRecord(item.fetch)) + ' --json';
   })].join('\n');
 }
 const shellArgument = (value: string) => /^[\w:./-]+$/.test(value) ? value : "'" + value.replaceAll("'", "'\\''") + "'";

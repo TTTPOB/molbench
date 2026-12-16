@@ -21,7 +21,7 @@ interface InvocationRuntime {
 }
 type SetStatus<State extends WorkbenchStatus> = (update: (value: State) => State) => void;
 /** The same UI command gate is used by mounted and headless renderers. */
-export async function invokeWorkbenchAction<R extends InvocationRuntime, T, State extends WorkbenchStatus = WorkbenchStatus>(reference: { current: R | null }, setStatus: SetStatus<State>, action: (runtime: R) => T | Promise<T>): Promise<T> {
+export async function invokeWorkbenchAction<R extends InvocationRuntime, T, State extends WorkbenchStatus = WorkbenchStatus>(reference: { current: R | null }, setStatus: SetStatus<State>, action: (runtime: R) => T | Promise<T>, errorTarget: 'global' | 'inline' = 'global'): Promise<T> {
   const runtime = reference.current;
   if (!runtime) {
     const error = Object.assign(new Error('WORKBENCH_UNINITIALIZED'), { code: 'WORKBENCH_UNINITIALIZED', params: {} });
@@ -35,6 +35,6 @@ export async function invokeWorkbenchAction<R extends InvocationRuntime, T, Stat
     const result = await action(runtime);
     setStatus(value => ({ ...value, error: '' }));
     return result;
-  } catch (error) { runtime.error(error); throw error; }
+  } catch (error) { if (errorTarget === 'global') runtime.error(error); throw error; }
   finally { runtime.busy = false; setStatus(value => ({ ...value, busy: false })); runtime.publish(); }
 }

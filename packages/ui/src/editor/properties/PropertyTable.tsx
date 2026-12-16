@@ -1,5 +1,5 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Box, Button, Checkbox, FormControlLabel, IconButton, Menu, MenuItem, Stack, TableBody, TableCell, TableHead, TableRow, TableSortLabel, TextField, Tooltip, Typography } from '@mui/material';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Alert, Box, Button, Checkbox, FormControlLabel, IconButton, Menu, MenuItem, Popover, Stack, TableBody, TableCell, TableHead, TableRow, TableSortLabel, TextField, Tooltip, Typography } from '@mui/material';
 import ContentCopy from '@mui/icons-material/ContentCopy';
 import FilterList from '@mui/icons-material/FilterList';
 import ViewColumn from '@mui/icons-material/ViewColumn';
@@ -29,9 +29,23 @@ export interface PropertyTableProps<T extends object> {
   onEdit?: (record: T) => void;
   activeId?: string | null;
   toolbar?: React.ReactNode;
+  selectionSummary?: (record: T | undefined) => string;
   selectionActions?: (records: readonly T[]) => React.ReactNode;
   initialSorting?: SortingState;
   initialSelection?: RowSelectionState;
+  checks?: PropertyTableChecks;
+  readingState?: PropertyTableReadingState;
+}
+export interface PropertyTableChecks { selection?: RowSelectionState }
+/** In-memory reading state outlives the current visit, unlike actionable checks. */
+export interface PropertyTableReadingState {
+  query?: string;
+  sorting?: SortingState;
+  filters?: Record<string, PropertyColumnFilter>;
+  showFilters?: boolean;
+  scrollTop?: number;
+  scrollLeft?: number;
+  viewportWidth?: number;
 }
 const features = tableFeatures({ columnFilteringFeature, columnResizingFeature, columnSizingFeature, columnVisibilityFeature, globalFilteringFeature, rowSelectionFeature, rowSortingFeature, filteredRowModel: createFilteredRowModel(), sortedRowModel: createSortedRowModel(), sortFns: { alphanumeric: sortFn_alphanumeric, basic: sortFn_basic } });
 interface VirtualRowProps<T extends object> {
@@ -43,15 +57,15 @@ interface VirtualRowProps<T extends object> {
   onCellMenu: (rowId: string, columnId: string, event: React.MouseEvent) => void;
 }
 interface VirtualBodyProps<T extends object> {
-  rows: readonly Row<typeof features, T>[]; scroll: React.RefObject<HTMLDivElement>; density: number; activeId?: string | null; emptyLabel: string;
+  rows: readonly Row<typeof features, T>[]; scroll: React.RefObject<HTMLDivElement>; density: number; initialOffset?: number; activeId?: string | null; emptyLabel: string;
   columns: readonly PropertyTableColumn<T>[]; rowLabel: (record: T) => string;
   RowComponent: React.ComponentType<VirtualRowProps<T>>;
   onSelect: VirtualRowProps<T>['onSelect']; onEdit: VirtualRowProps<T>['onEdit'];
   onCellFocus: VirtualRowProps<T>['onCellFocus']; onCellMenu: VirtualRowProps<T>['onCellMenu'];
 }
-function VirtualBody<T extends object>({ rows, scroll, density, activeId, emptyLabel, columns, rowLabel, RowComponent, onSelect, onEdit, onCellFocus, onCellMenu }: VirtualBodyProps<T>) {
+function VirtualBody<T extends object>({ rows, scroll, density, initialOffset, activeId, emptyLabel, columns, rowLabel, RowComponent, onSelect, onEdit, onCellFocus, onCellMenu }: VirtualBodyProps<T>) {
   const { t } = useTranslation();
-  const virtual = useVirtualizer({ count: rows.length, getScrollElement: () => scroll.current, estimateSize: () => density, overscan: 8 });
+  const virtual = useVirtualizer({ count: rows.length, getScrollElement: () => scroll.current, estimateSize: () => density, overscan: 8, initialOffset });
   useEffect(() => { virtual.measure(); }, [density, virtual]);
   const items = virtual.getVirtualItems(), first = items[0], last = items.at(-1);
   const spacer = (height: number, key: string) => height > 0 ? <TableRow key={key} aria-hidden><TableCell colSpan={columns.length + 1} sx={{ p: 0, border: 0, height }} /></TableRow> : null;
@@ -59,7 +73,7 @@ function VirtualBody<T extends object>({ rows, scroll, density, activeId, emptyL
     {spacer(first?.start ?? 0, 'before')}
     {items.map(item => { const row = rows[item.index]; return row ? <RowComponent key={row.id} row={row} index={item.index} selected={row.getIsSelected()} active={row.id === activeId} columns={columns}
       label={t('ui:propertyTable.selectRow', { name: rowLabel(row.original) })} onSelect={onSelect} onEdit={onEdit} onCellFocus={onCellFocus} onCellMenu={onCellMenu} /> : null; })}
-    {spacer(last ? virtual.getTotalSize() - last.end : 0, 'after')}
+    {spacer(virtual.getTotalSize() - (last?.end ?? 0), 'after')}
     {!rows.length && <TableRow><TableCell colSpan={columns.length + 1}>{emptyLabel}</TableCell></TableRow>}
   </TableBody>;
 }
@@ -74,21 +88,32 @@ const tsvCell = (value: PropertyCellValue): string => {
 };
 
 /** One local table state and row model; no biological analysis or document writes. */
-export default function PropertyTable<T extends object>({ label, records, columns, getRowId, rowLabel, onActivate, onEdit, activeId, toolbar, selectionActions, initialSorting = [], initialSelection = {} }: PropertyTableProps<T>) {
+export default function PropertyTable<T extends object>({ label, records, columns, getRowId, rowLabel, onActivate, onEdit, activeId, toolbar, selectionSummary, selectionActions, initialSorting = [], initialSelection = {}, checks, readingState }: PropertyTableProps<T>) {
   const { t } = useTranslation();
   const cursor = useDragCursor();
-  const [query, setQuery] = useState('');
-  const [sorting, setSorting] = useState<SortingState>(initialSorting);
-  const [selection, setSelection] = useState<RowSelectionState>(initialSelection);
+  const [query, setQuery] = useState(readingState?.query ?? '');
+  const [sorting, setSorting] = useState<SortingState>(readingState?.sorting ?? initialSorting);
+  const [selection, setSelection] = useState<RowSelectionState>(checks?.selection ?? initialSelection);
+  useLayoutEffect(() => { if (checks) checks.selection = selection; }, [checks, selection]);
   const [visibility, setVisibility] = useState<ColumnVisibilityState>({});
-  const [filters, setFilters] = useState<Record<string, PropertyColumnFilter>>({});
-  const [showFilters, setShowFilters] = useState(false);
+  const [filters, setFilters] = useState<Record<string, PropertyColumnFilter>>(readingState?.filters ?? {});
+  const [showFilters, setShowFilters] = useState(readingState?.showFilters ?? false);
   const [density, setDensity] = useState(32);
   const [displayAnchor, setDisplayAnchor] = useState<HTMLElement | null>(null);
   const [copyTarget, setCopyTarget] = useState<CopyTarget | null>(null);
   const [copyError, setCopyError] = useState('');
   const [copied, setCopied] = useState(false);
   const scroll = useRef<HTMLDivElement>(null);
+  const [initialOffset] = useState(readingState?.scrollTop ?? 0);
+  useLayoutEffect(() => {
+    const element = scroll.current;
+    if (!element || !readingState) return;
+    element.scrollTop = readingState.scrollTop ?? 0;
+    element.scrollLeft = readingState.viewportWidth === element.clientWidth ? readingState.scrollLeft ?? 0 : 0;
+  }, [readingState]);
+  useLayoutEffect(() => {
+    if (readingState) Object.assign(readingState, { query, sorting, filters, showFilters });
+  }, [readingState, query, sorting, filters, showFilters]);
   const selectionAnchor = useRef<string | null>(null);
   const focusedCell = useRef<{ rowId: string; columnId: string } | null>(null);
   const terms = useMemo(() => parsePropertySearch(query), [query]);
@@ -101,20 +126,32 @@ export default function PropertyTable<T extends object>({ label, records, column
   // A new accessor definition must also give TanStack new core rows, invalidating its own value cache.
   const inputs = useMemo(() => ({ data: [...records], columns: definitions }), [records, definitions]);
   const columnFilters = useMemo(() => Object.entries(filters).filter(([, filter]) => isActiveFilter(filter)).map(([id, value]) => ({ id, value })), [filters]);
-  const globalFilterFn = useCallback((row: Row<typeof features, T>, id: string) => matchesPropertySearch(row.getValue<PropertyCellValue>(id), terms), [terms]);
-  const hasNumericTerm = useMemo(() => terms.some(term => term.numeric !== null), [terms]);
-  const getColumnCanGlobalFilter = useCallback((column: { id: string }) => visibility[column.id] !== false && (hasNumericTerm || !columnMap.get(column.id)?.numeric), [visibility, hasNumericTerm, columnMap]);
+  // TanStack keys filtered rows on globalFilter, not on column visibility. With no
+  // searchable columns it skips filtering, so reject hidden cells in the predicate.
+  const globalFilter = useMemo(() => query ? { terms, visibility } : undefined, [query, terms, visibility]);
   const table = useTable<typeof features, T>({
     features,
-    data: inputs.data, columns: inputs.columns, getRowId, state: { sorting, rowSelection: selection, columnVisibility: visibility, globalFilter: query, columnFilters },
-    onSortingChange: setSorting, onRowSelectionChange: setSelection, onColumnVisibilityChange: setVisibility, onGlobalFilterChange: setQuery,
-    globalFilterFn, getColumnCanGlobalFilter, columnResizeMode: 'onChange', enableMultiSort: true,
+    data: inputs.data, columns: inputs.columns, getRowId, state: { sorting, rowSelection: selection, columnVisibility: visibility, globalFilter, columnFilters },
+    onSortingChange: setSorting, onRowSelectionChange: setSelection, onColumnVisibilityChange: setVisibility,
+    getColumnCanGlobalFilter: () => true,
+    globalFilterFn: (row, id, search: NonNullable<typeof globalFilter>) => search.visibility[id] !== false && matchesPropertySearch(row.getValue<PropertyCellValue>(id), search.terms),
+    columnResizeMode: 'onChange', enableMultiSort: true,
   });
   // Materialize the table's own display accessor cache when its inputs change, not on the first keystroke.
   useMemo(() => { const coreRows = table.getCoreRowModel().rows; for (let index = 0; index < inputs.data.length; index++) for (const column of columns) coreRows[index].getValue(column.id); }, [table, inputs, columns]);
   const rowColumns = useMemo(() => columns.filter(column => visibility[column.id] !== false), [columns, visibility]);
   const rows = table.getRowModel().rows;
   const selected = useMemo(() => rows.filter(row => selection[row.id]), [rows, selection]);
+  // Narrowing the result set must not leave latent checks for a later bulk action.
+  useLayoutEffect(() => {
+    if (selected.length !== Object.keys(selection).length) {
+      setSelection(Object.fromEntries(selected.map(row => [row.id, true])));
+    }
+    if (selectionAnchor.current && !rows.some(row => row.id === selectionAnchor.current)) selectionAnchor.current = null;
+  }, [rows, selected, selection]);
+  const summary = selectionSummary?.(selected.length === 1 ? selected[0].original : undefined);
+  const allChecked = rows.length > 0 && selected.length === rows.length;
+  const partiallyChecked = selected.length > 0 && !allChecked;
   const visibleColumns = table.getVisibleLeafColumns();
   const setFilter = (id: string, patch: Partial<PropertyColumnFilter>, numeric?: boolean) => setFilters(current => ({ ...current, [id]: { ...(current[id] ?? initialFilter(numeric)), ...patch } }));
   const selectRow = useCallback((row: Row<typeof features, T>, range: boolean, toggle: boolean) => {
@@ -132,7 +169,7 @@ export default function PropertyTable<T extends object>({ label, records, column
     return <TableRow hover tabIndex={0} aria-rowindex={index + 2} aria-selected={selected} selected={selected || active} sx={{ cursor: 'pointer' }}
       onClick={event => onSelect(row, event.shiftKey, event.ctrlKey || event.metaKey)} onDoubleClick={() => onEdit?.(row.original)}
       onKeyDown={event => { if (event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); onSelect(row, event.shiftKey, event.ctrlKey || event.metaKey); } }}>
-      <TableCell padding="checkbox"><Checkbox size="small" checked={selected} inputProps={{ 'aria-label': label }}
+      <TableCell padding="none" align="center"><Checkbox size="small" sx={{ p: 0.5 }} checked={selected} inputProps={{ 'aria-label': label }}
         onClick={event => { event.stopPropagation(); onSelect(row, event.shiftKey, true); }} /></TableCell>
       {columns.map((column, columnIndex) => {
         const value = row.getValue<PropertyCellValue>(column.id);
@@ -153,6 +190,14 @@ export default function PropertyTable<T extends object>({ label, records, column
   const copyColumnIds = visibleColumns.map(column => column.id);
   const targetRow = copyTarget ? table.getRowModel().rowsById[copyTarget.rowId] : undefined;
   return <Box sx={{ height: '100%', minHeight: 0, display: 'flex', flexDirection: 'column' }}
+    onScrollCapture={event => {
+      const element = scroll.current;
+      if (readingState && element && event.target === element) {
+        readingState.scrollTop = element.scrollTop;
+        readingState.scrollLeft = element.scrollLeft;
+        readingState.viewportWidth = element.clientWidth;
+      }
+    }}
     onKeyDown={event => {
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'c' && !(event.target instanceof Element && event.target.closest('input, textarea, [contenteditable="true"]'))) {
         event.preventDefault(); event.stopPropagation();
@@ -161,22 +206,25 @@ export default function PropertyTable<T extends object>({ label, records, column
         else if (cell && row) void copy([row], [cell.columnId], false);
       }
     }}>
-    <Stack direction="row" spacing={1} alignItems="center" useFlexGap flexWrap="wrap" sx={{ p: 1 }}>
+    <Stack direction="row" alignItems="center" flexWrap="wrap" sx={{ p: 'var(--property-toolbar-padding, 8px)', gap: 'var(--property-toolbar-gap, 8px)' }}>
       {toolbar}
       <TextField size="small" placeholder={t('ove:table.searchPlaceholder')} inputProps={{ 'aria-label': t('ove:table.searchPlaceholder') }} value={query} onChange={event => setQuery(event.target.value)} sx={{ flex: '1 1 180px' }} />
+      <Stack direction="row" alignItems="center" sx={{ flexWrap: 'wrap', maxWidth: '100%' }}>
       <Tooltip title={t('ove:table.filter')}><IconButton aria-label={t('ove:table.filter')} aria-pressed={showFilters} onClick={() => setShowFilters(value => !value)}><FilterList /></IconButton></Tooltip>
-      <Tooltip title={t('ove:table.tableDisplayOptions')}><IconButton aria-label={t('ove:table.tableDisplayOptions')} onClick={event => setDisplayAnchor(event.currentTarget)}><ViewColumn /></IconButton></Tooltip>
+      <Tooltip title={t('ove:table.tableDisplayOptions')}><IconButton aria-label={t('ove:table.tableDisplayOptions')} aria-haspopup="dialog" aria-expanded={!!displayAnchor} onClick={event => setDisplayAnchor(event.currentTarget)}><ViewColumn /></IconButton></Tooltip>
       <Tooltip title={t('ove:table.copyRows')}><span><IconButton aria-label={t('ove:table.copyRows')} disabled={!selected.length} onClick={() => void copy(selected, copyColumnIds, true)}><ContentCopy /></IconButton></span></Tooltip>
       {selectionActions?.(selected.map(row => row.original))}
-      <Typography variant="caption" role="status">{t('ui:propertyTable.count', { shown: rows.length, total: records.length, selected: selected.length })}</Typography>
+      </Stack>
+      <Typography variant="caption" role="status">{t('ui:propertyTable.count', { label, shown: rows.length, total: records.length, selected: selected.length })}</Typography>
       {copied && <Typography variant="caption" role="status">{t('ui:propertyTable.copied')}</Typography>}
     </Stack>
+    {summary && <Typography variant="caption" noWrap role="status" title={summary} sx={{ px: 1, flexShrink: 0 }}>{summary}</Typography>}
     {copyError && <Alert severity="error" onClose={() => setCopyError('')}>{copyError}</Alert>}
-    {showFilters && <Box sx={{ p: 1, maxHeight: 240, overflowY: 'auto', borderBottom: 1, borderColor: 'divider' }}>
+    {showFilters && <Box sx={{ p: 1, maxHeight: "min(240px, 42%)", flexShrink: 0, overflowY: 'auto', borderBottom: 1, borderColor: 'divider' }}>
       {columns.map(column => {
         const filter = filters[column.id] ?? initialFilter(column.numeric);
         const operators = column.numeric ? numberOperators : textOperators;
-        return <Stack key={column.id} direction="row" spacing={1} alignItems="center" sx={{ mb: 1 }}>
+        return <Stack key={column.id} direction="row" gap={1} flexWrap="wrap" alignItems="last baseline" sx={{ mb: 1 }}>
           <Typography variant="body2" sx={{ width: 120, flexShrink: 0 }}>{column.label}</Typography>
           <TextField select SelectProps={{ native: true }} size="small" label={t('ui:propertyTable.filterOperator', { column: column.label })} value={filter.operator}
             onChange={event => { const operator = operators.find(item => item === event.target.value); if (operator) setFilter(column.id, { operator }, column.numeric); }}>
@@ -190,12 +238,16 @@ export default function PropertyTable<T extends object>({ label, records, column
       })}
       <Button onClick={() => setFilters({})}>{t('ove:table.clear')}</Button>
     </Box>}
-    <DataTable fill containerRef={scroll} stickyHeader aria-label={label} aria-rowcount={rows.length + 1} sx={{ tableLayout: 'fixed', width: table.getTotalSize() + 42, minWidth: '100%', '& td': { typography: 'body1', borderBottom: 1, borderColor: 'divider', verticalAlign: 'inherit', textAlign: 'left' }, '& th, & td': { px: 1 }, '& tbody tr[aria-rowindex] td': { py: 0, height: density, maxHeight: density, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' } }}>
+    <DataTable fill containerRef={scroll} stickyHeader aria-label={label} aria-rowcount={rows.length + 1} sx={{ tableLayout: 'fixed', width: '100%', minWidth: table.getTotalSize() + 34, '& td': { typography: 'body1', borderBottom: 1, borderColor: 'divider', verticalAlign: 'inherit' }, '& th:first-of-type, & tr[aria-rowindex] td:first-of-type': { px: 0, position: 'sticky', left: 0 }, '& th:first-of-type': { zIndex: 3 }, '& tr[aria-rowindex] td:first-of-type': { bgcolor: 'background.paper', zIndex: 1 }, '& th:not(:first-of-type), & td:not(:first-of-type)': { px: .5, textAlign: 'left', textOverflow: 'ellipsis' }, '& tbody tr[aria-rowindex] td': { py: 0, height: density, maxHeight: density, whiteSpace: 'nowrap', overflow: 'hidden' } }}>
       <TableHead><TableRow>
-        <TableCell padding="checkbox" sx={{ width: 42 }}><Checkbox size="small" checked={table.getIsAllRowsSelected()} indeterminate={table.getIsSomeRowsSelected()}
-          inputProps={{ 'aria-label': t('ui:propertyTable.selectAll') }} onChange={table.getToggleAllRowsSelectedHandler()} /></TableCell>
+        <TableCell padding="none" align="center" sx={{ width: 34 }}><Checkbox size="small" sx={{ p: 0.5 }} disabled={!rows.length} checked={allChecked} indeterminate={partiallyChecked}
+          inputProps={{ 'aria-label': t('ui:propertyTable.selectAll'), 'aria-checked': partiallyChecked ? 'mixed' : allChecked }}
+          onChange={(_, checked) => {
+            selectionAnchor.current = null;
+            setSelection(checked ? Object.fromEntries(rows.map(row => [row.id, true])) : {});
+          }} /></TableCell>
         {table.getFlatHeaders().map(header => { const column = header.column; return <TableCell key={column.id} sx={{ position: 'sticky', width: column.getSize() }} sortDirection={column.getIsSorted() || false}>
-          <TableSortLabel active={!!column.getIsSorted()} direction={column.getIsSorted() || 'asc'} onClick={column.getToggleSortingHandler()}>{columnMap.get(column.id)?.label}
+          <TableSortLabel hideSortIcon sx={{ fontSize: 13, overflowWrap: 'anywhere', '& .MuiTableSortLabel-icon': { mx: 0, width: 14 } }} active={!!column.getIsSorted()} direction={column.getIsSorted() || 'asc'} onClick={column.getToggleSortingHandler()}>{columnMap.get(column.id)?.label}
             {sorting.length > 1 && column.getIsSorted() && <Typography component="span" variant="caption" sx={{ ml: .5 }}>{column.getSortIndex() + 1}</Typography>}
           </TableSortLabel>
           <Box role="separator" aria-orientation="vertical" aria-valuemin={70} aria-valuenow={column.getSize()} aria-label={t('ui:propertyTable.resize', { column: columnMap.get(column.id)?.label })} tabIndex={0}
@@ -205,16 +257,21 @@ export default function PropertyTable<T extends object>({ label, records, column
             sx={{ position: 'absolute', right: 0, top: 0, bottom: 0, width: 6, cursor: 'col-resize', touchAction: 'none', '&:hover, &:focus-visible': { bgcolor: 'primary.light' } }} />
         </TableCell>; })}
       </TableRow></TableHead>
-      <VirtualBody rows={rows} scroll={scroll} density={density} activeId={activeId} emptyLabel={records.length ? t('ove:table.noRowsFound') : t('ove:table.noData')} columns={rowColumns} rowLabel={rowLabel} RowComponent={RecordRow}
+      <VirtualBody rows={rows} scroll={scroll} density={density} initialOffset={initialOffset} activeId={activeId} emptyLabel={records.length ? t('ove:table.noRowsFound') : t('ove:table.noData')} columns={rowColumns} rowLabel={rowLabel} RowComponent={RecordRow}
         onSelect={selectRow} onEdit={onEdit} onCellFocus={focusCell} onCellMenu={openCellMenu} />
     </DataTable>
-    <Menu open={!!displayAnchor} anchorEl={displayAnchor} onClose={() => setDisplayAnchor(null)}>
-      {table.getAllLeafColumns().map(column => <MenuItem key={column.id}><FormControlLabel label={columnMap.get(column.id)?.label} control={<Checkbox checked={column.getIsVisible()} onChange={column.getToggleVisibilityHandler()} />} /></MenuItem>)}
-      <MenuItem><TextField select SelectProps={{ native: true }} size="small" label={t('ove:table.displayDensity')} value={density} onChange={event => setDensity(Number(event.target.value))}>
-        <option value={32}>{t('ove:table.compact')}</option><option value={40}>{t('ove:table.normal')}</option><option value={48}>{t('ove:table.comfortable')}</option>
-      </TextField></MenuItem>
-      <MenuItem onClick={() => { table.resetColumnVisibility(); table.resetColumnSizing(); }}>{t('ove:table.resetColumnVisibilities')}</MenuItem>
-    </Menu>
+    <Popover open={!!displayAnchor} anchorEl={displayAnchor} onClose={() => setDisplayAnchor(null)}
+      anchorOrigin={{ vertical: 'bottom', horizontal: 'left' }}
+      slotProps={{ paper: { role: 'dialog', 'aria-modal': true, 'aria-label': t('ove:table.tableDisplayOptions') } }}>
+      <Stack sx={{ px: 2, py: 1 }}>
+        {table.getAllLeafColumns().map((column, index) => <FormControlLabel key={column.id} label={columnMap.get(column.id)?.label}
+          control={<Checkbox autoFocus={index === 0} checked={column.getIsVisible()} onChange={column.getToggleVisibilityHandler()} />} />)}
+        <TextField select SelectProps={{ native: true }} size="small" sx={{ my: 1 }} label={t('ove:table.displayDensity')} value={density} onChange={event => setDensity(Number(event.target.value))}>
+          <option value={32}>{t('ove:table.compact')}</option><option value={40}>{t('ove:table.normal')}</option><option value={48}>{t('ove:table.comfortable')}</option>
+        </TextField>
+        <Button onClick={() => { table.resetColumnVisibility(); table.resetColumnSizing(); }}>{t('ove:table.resetColumnVisibilities')}</Button>
+      </Stack>
+    </Popover>
     <Menu open={!!copyTarget} anchorReference="anchorPosition" anchorPosition={copyTarget ? { top: copyTarget.y, left: copyTarget.x } : undefined} onClose={() => setCopyTarget(null)}>
       <MenuItem disabled={!targetRow} onClick={() => { if (targetRow && copyTarget) void copy([targetRow], [copyTarget.columnId], false); }}>{t('ove:table.copyCell')}</MenuItem>
       <MenuItem onClick={() => { if (copyTarget) void copy(rows, [copyTarget.columnId], true); }}>{t('ove:table.copyColumn')}</MenuItem>

@@ -1,9 +1,13 @@
 // The command surface comes from the shared operation registry: this package
 // never keeps its own operation list or field list.
-import { COMMAND_GROUPS, COMMON_PARAMS, HELP_DOCS, OPERATIONS, PARAM_HELP, operationHelp, paramHelp } from '@molbench/protocol';
+import { COMMAND_GROUPS, COMMON_PARAMS, HELP_DOCS, OPERATIONS, PARAM_HELP, operationHelp, paramHelp as wireParamHelp } from '@molbench/protocol';
 
 import type { OperationName } from '@molbench/protocol/operations';
-export { COMMAND_GROUPS, COMMON_PARAMS, HELP_DOCS, OPERATIONS, PARAM_HELP, operationHelp, paramHelp };
+export { COMMAND_GROUPS, COMMON_PARAMS, HELP_DOCS, OPERATIONS, PARAM_HELP, operationHelp };
+
+export const paramHelp = (operation: string, field: string) => operation === 'previewVerificationImport' && field === 'filePaths'
+  ? { type: 'string list', description: 'JSON array of local paths. Use either --filePaths or --files, not both.', example: '["a.fa","b.fa"]' }
+  : wireParamHelp(operation, field);
 
 // Bridge protocol and document addressing are resolved by the CLI, not passed as wire flags.
 const REVISION_FIELD = 'baseRevision';
@@ -18,16 +22,26 @@ export const commandNames = () => Object.keys(OPERATIONS).filter(isCommand);
 export const isCommand = (name: string): name is OperationName => Object.hasOwn(OPERATIONS, name);
 export const policyFor = (name: OperationName) => OPERATIONS[name];
 
+/** Help and typo hints describe document targeting without changing argument validation. */
+export const acceptsDocument = (name: OperationName) => !policyFor(name).documentFree && operationHelp(name)?.candidates !== 'workspace';
+export const diagnosticOptions = (operation: unknown, fields: readonly string[]) =>
+  typeof operation === 'string' && isCommand(operation) && acceptsDocument(operation)
+    ? [...fields, 'doc', 'json'] : [...fields, 'json'];
+
 /** Wire body fields this command declares, excluding the CLI-managed revision. */
 const wireFields = (name: OperationName) => [...Object.keys(COMMON_PARAMS), ...Object.keys(OPERATIONS[name].params)].filter((field: string) => field !== REVISION_FIELD);
 
 // The CLI derives these itself: the document comes from --doc/use, and a dry run is
 // requested with --dry-run so the wire field never becomes a second spelling.
-const CLI_MANAGED_FIELDS = new Set([DOCUMENT_FIELD, 'dryRun', 'allowTruncate', 'allowTrim', 'cliPathSave', 'referenceReadPackage']);
+const CLI_MANAGED_FIELDS = new Set([DOCUMENT_FIELD, 'dryRun', 'allowTruncate', 'allowTrim', 'cliPathSave', 'descriptionHistoryCandidateId', 'referenceReadPackage']);
 
 /** Fields a caller may set explicitly; the document is addressed with --doc. */
-export const optionNames = (name: OperationName) => wireFields(name).filter(field => !CLI_MANAGED_FIELDS.has(field)
-  && !(name === 'open' && ['file', 'envelope', 'binding', 'name'].includes(field)));
+export const optionNames = (name: OperationName) => {
+  const fields = wireFields(name).filter(field => !CLI_MANAGED_FIELDS.has(field)
+    && !(name === 'open' && ['file', 'envelope', 'binding', 'name'].includes(field)));
+  if (name === 'previewVerificationImport') fields.push('filePaths');
+  return fields;
+};
 
 /** Preview or commit commands that change project content must name their document. */
 export const needsExplicitDocument = (name: OperationName) => {
@@ -45,8 +59,9 @@ const groupCommands = (group: string) => commandNames().filter(name => operation
 export const groupedCommands = () => COMMAND_GROUPS.map(group => ({ ...group, commands: groupCommands(group.id) }));
 
 /** Required fields for one command, split from the "at least one of" groups. */
-export const requiredFields = (name: OperationName) => operationHelp(name)?.required ?? [];
-export const oneOfFields = (name: OperationName) => operationHelp(name)?.oneOf ?? [];
+export const requiredFields = (name: OperationName) => (operationHelp(name)?.required ?? [])
+  .filter(field => name !== 'previewVerificationImport' || field !== 'files');
+export const oneOfFields = (name: OperationName) => name === 'previewVerificationImport' ? [['filePaths', 'files']] : operationHelp(name)?.oneOf ?? [];
 
 /** Commands whose preview/candidate can remove content or history. */
 export const deletionCommands = () => commandNames().filter(name => OPERATIONS[name].deletion === true).sort();
