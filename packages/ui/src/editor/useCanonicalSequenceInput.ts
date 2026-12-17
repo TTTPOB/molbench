@@ -123,7 +123,8 @@ export default function useCanonicalSequenceInput({ source, readOnly: viewportRe
     if (value) { event.stopPropagation(); return; }
     if ((event.ctrlKey || event.metaKey) && !event.altKey && (key === 'z' || key === 'y')) {
       event.preventDefault(); event.stopPropagation();
-      if (!viewportReadOnly) {
+      // Native input and its history stay editable on the owning canvas during promotion.
+      if (!readOnly) {
         try { void Promise.resolve(key === 'y' || event.shiftKey ? context.onEditorRedo?.() : context.onEditorUndo?.()).catch(fail); } catch (cause) { fail(cause); }
       }
     } else if ((event.ctrlKey || event.metaKey) && !event.altKey && key === 'a') {

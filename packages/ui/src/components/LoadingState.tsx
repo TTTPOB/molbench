@@ -23,6 +23,17 @@ import { useTranslation } from '@molbench/i18n';
 // A region with an owning busy overlay suppresses its children's duplicate indicators.
 export const LoadingStateVisibleContext = createContext(true);
 
+/** Avoid flashing progress on every keystroke when a derived view refreshes quickly. */
+export function useDelayedProgress(pending: boolean) {
+  const [visible, setVisible] = useState(false);
+  useEffect(() => {
+    if (!pending) { setVisible(false); return; }
+    const timer = setTimeout(() => setVisible(true), 180);
+    return () => clearTimeout(timer);
+  }, [pending]);
+  return pending && visible;
+}
+
 // Indeterminate work never claims a percentage or automatically retries a transaction.
 export default function LoadingState({ label, active = true, children, fullScreen = false, variant = 'embedded', layout = 'stacked', align = 'center', error, errorOverflow, details, onRetry, slowLabel }: LoadingStateProps) {
   const visible = useContext(LoadingStateVisibleContext);

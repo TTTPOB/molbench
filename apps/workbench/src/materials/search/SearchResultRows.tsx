@@ -1,5 +1,30 @@
 import React from 'react';
-import { Box, ButtonBase, Typography } from '@mui/material';
+import { Box, Button, ButtonBase, Typography } from '@mui/material';
+import { t } from '@molbench/i18n';
+
+export function useSearchResultBatch(result: object, size: number) {
+  const [revealed, setRevealed] = React.useState<{ result: object; limit: number }>();
+  const limit = revealed?.result === result ? revealed.limit : size;
+  const firstNew = limit > size ? limit - size : undefined;
+  const firstNewRef = React.useRef<HTMLLIElement>(null);
+  React.useLayoutEffect(() => {
+    const row = firstNewRef.current;
+    if (!row) return;
+    let target = row.querySelector<HTMLElement>('summary, button') ?? row;
+    // A previously collapsed group stays closed; focus its disclosure instead.
+    for (let group = row.closest('details:not([open])'); group; group = group.parentElement?.closest('details:not([open])') ?? null) {
+      target = group.querySelector<HTMLElement>(':scope > summary') ?? target;
+    }
+    target.focus();
+  }, [firstNew]);
+  return { limit, firstNew, firstNewRef, showMore: () => setRevealed({ result, limit: limit + size }) };
+}
+
+export function ShowMoreSearchResults({ onClick }: { onClick: () => void }) {
+  return <Button type="button" variant="text" size="small" onClick={onClick} sx={{ alignSelf: 'flex-start' }}>
+    {t('collab:materialSearch.showMoreResults')}
+  </Button>;
+}
 
 /** The same quiet, keyboard-accessible row treatment is used by every search scope. */
 export function SearchHitRow({ children, onOpen, rowId, source }: { children: React.ReactNode; onOpen?: () => void; rowId: string; source: string }) {

@@ -1,6 +1,9 @@
 import { t, useTranslation } from '@molbench/i18n';
 import { errorDisplayMessage } from '@molbench/i18n';
 import React from 'react';
+import { createEffectiveContent } from '@molbench/core/editor/effectiveContent';
+import { useBackgroundRowAnalysis } from '@molbench/ui/editor/backgroundRows';
+import LoadingState from '@molbench/ui/components/LoadingState';
 import { toDisplay } from '@molbench/protocol/coordinates';
 import { pickSaveFile, writeFile, downloadFile } from '@molbench/utils/browserFileAccess';
 import { Alert, Button, Typography } from '@mui/material';
@@ -32,6 +35,10 @@ export default function LocalSequenceExportPanel({ sequenceData, displayName, pr
   }, [sequenceData, span, reverse, primerDisplayProjection,fragment]);
   React.useEffect(() => setMessage(''), [sequenceData, span, reverse]);
   const data = projection.value;
+  // The capture and its button must refer to the same finished preview.
+  const derive = React.useMemo(createEffectiveContent, []);
+  const content = React.useMemo(() => data ? derive(data.sequenceData) : null, [data, derive]);
+  const { analysis, translations } = useBackgroundRowAnalysis(content, undefined, data?.primerDisplayProjection);
   const viewport = React.useRef<HTMLDivElement>(null);
   const [fit, setFit] = React.useState(true);
   const [width, setWidth] = React.useState(0);
@@ -64,12 +71,15 @@ export default function LocalSequenceExportPanel({ sequenceData, displayName, pr
     finally { setSaving(false); }
   };
   return <ToolPanel title={t('collab:localSequenceExport.label')} onClose={onClose} aria-label={t('collab:localSequenceExport.label')}
-    actions={<Button variant="contained" disabled={saving || !data} onClick={display ? () => exportPng(display) : undefined}>{t('collab:localSequenceExport.download')}</Button>}>
+    actions={<Button variant="contained" disabled={saving || !data || translations.phase !== 'ready'} onClick={display ? () => exportPng(display) : undefined}>{t('collab:localSequenceExport.download')}</Button>}>
     <div style={{ display: 'flex', justifyContent: 'center', flexWrap: 'wrap' }}>
     <Button size="small" disabled={saving} onClick={() => setReverse(value => !value)}>{reverse ? t('collab:shared.reverseComplement') : t('collab:shared.forward')}</Button>
     {scale < 1 && <Button size="small" onClick={() => setFit(value => !value)}>{fit ? t('collab:localSequenceExport.actualSize') : t('collab:localSequenceExport.fitWidth')}</Button>}
     </div>
     {projection.error && <Alert severity="warning">{projection.error}</Alert>}
+    {data && translations.phase !== 'ready' && <LoadingState variant="inline" layout="inline"
+      error={translations.phase === 'error' ? errorDisplayMessage(translations.error) : undefined}
+      onRetry={translations.phase === 'error' ? translations.retry : undefined} />}
     {data && display && <div ref={viewport} style={{ overflow: 'auto', maxHeight: 390, marginTop: 8 }}>
       {/* Scale outside the capture so font metrics and exported pixels stay at native size. */}
       <div style={fit && scale < 1 ? { height: Math.ceil(height * scale), overflow: 'hidden' } : undefined}>
@@ -77,7 +87,7 @@ export default function LocalSequenceExportPanel({ sequenceData, displayName, pr
       <div ref={render} data-testid="local-sequence-export-capture" style={{ width: data.width, background: '#fff', padding: 12, boxSizing: 'border-box', color: '#111' }}>
         <Typography data-testid="local-sequence-export-selection" sx={{ fontSize: 16, fontWeight: 600 }}>{t('collab:localSequenceExport.selection', { v1: name, v2: display.start, v3: display.end, v4: span.end > sequenceData.sequence.length ? t('collab:shared.acrossOrigin') : '', v5: data.selectedLength, v6: reverse ? t('collab:shared.reverseComplement') : t('collab:shared.forward') })}</Typography>
         <Typography sx={{ fontSize: 12 }}>{t('collab:localSequenceExport.coordinatesHint', { v1: reverse ? t('collab:localSequenceExport.descending') : t('collab:localSequenceExport.ascending') })}</Typography>
-        <PrimerBindingWindow sequenceData={data.sequenceData} primerDisplayProjection={data.primerDisplayProjection} windowRanges={data.windowRanges} fragment={data.fragment} selection={data.selection} formatAxisLabel={data.formatAxisLabel} />
+        <PrimerBindingWindow sequenceData={data.sequenceData} analysis={analysis ?? undefined} windowRanges={data.windowRanges} fragment={data.fragment} selection={data.selection} formatAxisLabel={data.formatAxisLabel} />
         {data.completeOligos.map(primer => { const thermo = thermodynamicOf(primer); return <div key={primer.id} style={{ paddingTop: 8 }}>
           <Typography sx={{ fontSize: 13, fontWeight: 600 }}>{t('collab:localSequenceExport.primerOrientation', { v1: primer.name || t('collab:shared.primer'), v2: primer.originalStrand === -1 ? 'REV' : 'FWD', v3: primer.strand === -1 ? t('collab:localSequenceExport.reverseTrack') : t('collab:localSequenceExport.forwardTrack') })}</Typography>
           <Typography sx={{ fontFamily: 'monospace', fontSize: 14, whiteSpace: 'nowrap' }}>{t('collab:localSequenceExport.completeOligo', { v1: primer.bases || t('collab:localSequenceExport.unknownSequence') })}</Typography>

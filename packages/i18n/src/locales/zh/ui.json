@@ -165,6 +165,7 @@
     "failed": "无法导出文件：{{reason}}。请检查保存位置和写入权限后重试。"
   },
   "localFilePicker": {
+    "pageStatus": "第 {{page}} 页，共 {{total}} 页",
     "openFile": "打开",
     "unsupported": "此操作不支持该文件",
     "emptyFolder": "文件夹为空",

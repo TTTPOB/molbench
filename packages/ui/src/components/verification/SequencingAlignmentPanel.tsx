@@ -4,7 +4,7 @@ import { errorDisplayMessage, useTranslation } from '@molbench/i18n';
 import { Alert, Box, Button, Popover, Typography } from '@mui/material';
 import FolderOpen from '@mui/icons-material/FolderOpen';
 import ArrowDropDown from '@mui/icons-material/ArrowDropDown';
-import LoadingState from '../LoadingState';
+import LoadingState, { useDelayedProgress } from '../LoadingState';
 import AlignmentView, { type AlignmentReadingState } from '../../editor/alignment/AlignmentView.tsx';
 import { useSequenceAnalysis } from '../../editor/SequenceAnalysisContext';
 import useSettledSize from '../../hooks/useSettledSize';
@@ -14,9 +14,9 @@ import { useSequencingDisplay } from '../../editor/alignment/useAlignmentPrefere
 import { VerificationFilesPanel } from './VerificationFileDialog';
 import { useWorkbenchView } from '../WorkbenchViewContext';
 import type { CloningProjectionState } from '../../state/cloning';
-import type workbenchViewReducer from '../../state/workbenchView';
+import useSequencingProjection from '../../hooks/useSequencingProjection';
 
-type AlignmentState = { cloning: CloningProjectionState; workbenchView: ReturnType<typeof workbenchViewReducer> };
+type AlignmentState = { cloning: CloningProjectionState };
 function SequencingFiles({ id, count, onSelectRead, renderVisibility }: React.ComponentProps<typeof VerificationFilesPanel> & { count: number }) {
   const { t } = useTranslation('ui');
   const [anchor, setAnchor] = React.useState<HTMLElement | null>(null);
@@ -34,35 +34,29 @@ function SequencingFiles({ id, count, onSelectRead, renderVisibility }: React.Co
 }
 
 type ReadingMemory = { current: AlignmentReadingState | null };
-export type SequencingReading = WeakMap<NonNullable<AlignmentState['workbenchView']['sequencing']>['model'], ReadingMemory>;
+type Files = CloningProjectionState['files'];
+export type SequencingReading = WeakMap<Files[number], { files: Files; memory: ReadingMemory }>;
 
-/** A tab can resume its published result without keeping that result alive. */
-export function useSequencingReading(tabReading?: SequencingReading) {
-  const id = useSelector((state: AlignmentState) => state.cloning.mainSequenceId);
-  const projection = useSelector((state: AlignmentState) => state.workbenchView.sequencing);
-  const { getDocumentViewState } = useWorkbenchView();
-  const documentKey = getDocumentViewState()?.sceneKey;
-  const model = projection?.sequenceId === id && projection?.documentKey === documentKey ? projection?.model ?? null : null;
-  const memoryForResult = (): ReadingMemory => (model && tabReading?.get(model)) || { current: null };
-  const [reading, setReading] = React.useState(() => ({ id, documentKey, model, tabReading, version: 0, memory: memoryForResult() }));
-  React.useLayoutEffect(() => {
-    if (reading.model) reading.tabReading?.set(reading.model, reading.memory);
-  }, [reading]);
-  if (reading.id !== id || reading.documentKey !== documentKey || reading.model !== model || reading.tabReading !== tabReading) {
-    const next = { id, documentKey, model, tabReading, version: reading.version + 1, memory: memoryForResult() };
-    setReading(next);
-    return next;
-  }
-  return reading;
-}
-
-export default function SequencingAlignmentPanel({ reading }: { reading: ReturnType<typeof useSequencingReading> }) {
+export default function SequencingAlignmentPanel({ reading }: { reading?: SequencingReading }) {
   const { t } = useTranslation('ui');
   const frame = useSequenceAnalysis();
-  const reference = React.useMemo(() => frame.phase === 'ready' ? { molecule: frame.analysis.content.molecule, analysis: frame.analysis } : undefined, [frame]);
-  const { id, model: alignment, version, memory } = reading;
-  const [display, onDisplayChange] = useSequencingDisplay(id);
+  const id = useSelector((state: AlignmentState) => state.cloning.mainSequenceId);
   const files = useSelector((state: AlignmentState) => state.cloning.files.filter(file => file.sequence_id === id), shallowEqual);
+  const source = frame.phase === 'ready' && frame.source.sequenceId === id ? frame.source : null;
+  // Only the committed material determines how saved reads wrap. A topology draft changes the mapping alone.
+  const circular = useSelector((state: AlignmentState) => id != null && !!state.cloning.moleculesById[id]?.circular);
+  const { tracks, differences, mapped, status } = useSequencingProjection(files, circular, source);
+  const reference = React.useMemo(() => mapped && frame.phase === 'ready' ? { molecule: frame.analysis.content.molecule, analysis: frame.analysis } : undefined, [frame, mapped]);
+  // Reading coordinates belong to the saved rows, not the current draft's mapping.
+  const memory = React.useMemo(() => {
+    const previous = files.length && reading?.get(files[0]);
+    return previous && shallowEqual(previous.files, files) ? previous.memory : { current: null };
+  }, [reading, files]);
+  React.useLayoutEffect(() => {
+    if (files.length) reading?.set(files[0], { files, memory });
+  }, [reading, files, memory]);
+  const [display, onDisplayChange] = useSequencingDisplay(id);
+  const pending = useDelayedProgress(status.phase === 'pending');
   const { realignVerification } = useWorkbenchView();
   const [realigning, setRealigning] = React.useState(false);
   const [realignError, setRealignError] = React.useState('');
@@ -77,20 +71,23 @@ export default function SequencingAlignmentPanel({ reading }: { reading: ReturnT
   const canvas = React.useRef<HTMLDivElement>(null);
   const canvasSize = useSettledSize(canvas);
   return <Box aria-label={t('sequencing_alignments')} sx={{ height: '100%', display: 'flex', flexDirection: 'column', minHeight: 0 }}>
-    {!alignment && <Box sx={{ flex: 'none', maxHeight: '100%', overflow: 'auto', p: 2, textAlign: 'center' }}>
-      {!files.length && <Typography variant="body2" color="text.secondary">{t('no_sequencing_alignments')}</Typography>}
+    {!files.length && <Box sx={{ flex: 'none', maxHeight: '100%', overflow: 'auto', p: 2, textAlign: 'center' }}>
+      <Typography variant="body2" color="text.secondary">{t('no_sequencing_alignments')}</Typography>
       {id != null && <VerificationFilesPanel id={id} />}
     </Box>}
     {realigning && <LoadingState variant="inline" label={t('aligning')} />}
     {realignError && <Alert severity="error" onClose={() => setRealignError('')}>{realignError}</Alert>}
     <Box ref={canvas} sx={{ flex: 1, minHeight: 0, overflow: 'hidden', position: 'relative' }}>
-      {alignment && canvasSize.width > 0 && canvasSize.height > 0 && <AlignmentView key={version} readingMemory={memory}
+      {tracks && differences && canvasSize.width > 0 && canvasSize.height > 0 && <AlignmentView readingMemory={memory}
         onRealign={realign} realigning={realigning}
-        tracks={alignment.tracks} reference={reference} differences={alignment.differences} display={display} onDisplayChange={onDisplayChange}
+        tracks={tracks} reference={reference} differences={differences} display={display} onDisplayChange={onDisplayChange}
         kind="sequencing" renderFiles={(renderVisibility, onSelectRead) => id != null && <SequencingFiles id={id} count={files.length}
           renderVisibility={renderVisibility} onSelectRead={onSelectRead} />}
         label={t('sequencing_alignments')} height={canvasSize.height} />}
       <LayoutSkeleton shape="rows" visible={canvasSize.pending} />
     </Box>
+    {!realigning && (pending || status.phase === 'error') && <LoadingState variant="inline"
+      error={status.phase === 'error' ? errorDisplayMessage(status.error) : undefined}
+      onRetry={status.phase === 'error' ? status.retry : undefined} />}
   </Box>;
 }

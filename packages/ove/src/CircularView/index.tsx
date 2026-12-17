@@ -240,7 +240,7 @@ export function CircularView(props: CircularDrawScene) {
   // Static geometry is independent of canonical caret/range updates.
   const scene = useMemo(() => {
     let compactLabelIds: readonly string[] | undefined;
-    let radius = initialRadius, mapPrimerTrackRadius = initialRadius + 4, mapPrimerInnerRadius = initialRadius;
+    let radius = initialRadius, backboneOuterRadius = initialRadius + 4, backboneInnerRadius = initialRadius;
     let labels: Label[] = [], annotationsSvgs: React.ReactNode[] = [];
   const primerTrackLanes = { forward: new Map<number, number>(), reverse: new Map<number, number>() };
   const hasInnerPrimers = annotationVisibility.primers && Object.values(sequenceData.primers || {}).some(annotation => !annotation.forward);
@@ -374,7 +374,7 @@ export function CircularView(props: CircularDrawScene) {
         let laneIndex = lanes.get(lane);
         if (laneIndex === undefined) { laneIndex = lanes.size; lanes.set(lane, laneIndex); }
         const offset = (2.25 + laneIndex * 6) / mapScreenScale + .25;
-        return annotation.forward ? mapPrimerTrackRadius + offset : mapPrimerInnerRadius - offset;
+        return annotation.forward ? backboneOuterRadius + offset : backboneInnerRadius - offset;
       },
       annotationHeight: 8,
       spaceBetweenAnnotations: 0,
@@ -450,7 +450,7 @@ export function CircularView(props: CircularDrawScene) {
       radius += spaceBefore;
 
       const sharedProps = {
-        radius: layerName === "primers" ? mapPrimerTrackRadius : radius,
+        radius: layerName === "primers" ? backboneOuterRadius : radius,
         innerRadius: BASE_RADIUS,
         outerRadius: radius,
         noRedux,
@@ -525,8 +525,8 @@ export function CircularView(props: CircularDrawScene) {
         radius += results.height || 0;
         // Keep one primer track just outside the finished DNA ring, independent
         // of overlaps and later view/annotation layers. Features remain inside.
-        if (layerName === "features") { mapPrimerInnerRadius = radius; mapPrimerTrackRadius = radius + 4; }
-        if (layerName === "axis" && 'innerRadius' in results && 'outerRadius' in results) { mapPrimerInnerRadius = results.innerRadius; mapPrimerTrackRadius = results.outerRadius; }
+        if (layerName === "features") { backboneInnerRadius = radius; backboneOuterRadius = radius + 4; }
+        if (layerName === "axis" && 'innerRadius' in results && 'outerRadius' in results) { backboneInnerRadius = results.innerRadius; backboneOuterRadius = results.outerRadius; }
         //tnr: we had been storing labels as a keyed-by-id object but that caused parts and features with the same id to override eachother
         labels = [...map(labels), ...map('labels' in results ? results.labels : {})];
         if ("compactLabelIds" in results) compactLabelIds = results.compactLabelIds;
@@ -544,7 +544,8 @@ export function CircularView(props: CircularDrawScene) {
     return arr.concat(result);
   }, []);
 
-    return { radius, annotationsSvgs, compactLabelIds };
+    const axisRadius = (backboneInnerRadius + backboneOuterRadius) / 2;
+    return { radius, axisRadius, annotationsSvgs, compactLabelIds };
   // Annotation callbacks/options are part of the static scene contract.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sequenceData, mapScreenScale, fitToContent, props.overviewLabels, Boolean(props.compactLabelList), annotationVisibility, annotationLabelVisibility, readOnly, noRedux, width, height, smallZoom, isZoomedIn, rotationRadians, rangeToShow.start, rangeToShow.end, rangeToShowLength, visibleAngleRange?.start, visibleAngleRange?.end, sequenceLength, initialRadius, innerRadius, annotationHeight, spaceBetweenAnnotations, showSeq, showSeqText, showCicularViewInternalLabels, smartCircViewLabelRender, editorName, props.sourceColors, labelLineIntensity, labelSize, fontHeightMultiplier, t,
@@ -700,12 +701,13 @@ export function CircularView(props: CircularDrawScene) {
               )} */}
               <circle
                 ref={circRef}
-                r={radius}
+                r={scene.axisRadius}
                 style={{ opacity: 0, pointerEvents: "none" }}
                 className="veHiddenAxis"
                 data-drawing-axis=""
               ></circle>
               <CircularSelectionContext.Provider value={props}>{annotationsSvgs}</CircularSelectionContext.Provider>
+              {props.renderAxisOverlay?.(scene.axisRadius)}
               {!hideName && !isZoomedIn && (
                 <foreignObject
                   x={-centerNameWidth / 2}

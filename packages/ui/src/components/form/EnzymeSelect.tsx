@@ -21,7 +21,22 @@ export default function EnzymeSelect(props: Props) {
     getOptionDisabled={name => requireCuts && !catalog.byName[name.toLowerCase()].cutKnown}
     filterOptions={(available, { inputValue }) => { const query = inputValue.trim().toUpperCase(); return available.filter(name => (name + ' ' + catalog.byName[name.toLowerCase()].site).toUpperCase().includes(query)); }}
     renderTags={(names, getTagProps) => names.map((name, index) => { const { key, ...tagProps } = getTagProps({ index }); return <EnzymeTooltip key={key} enzyme={catalog.byName[name.toLowerCase()]} summary={name}><Chip {...tagProps} label={name} /></EnzymeTooltip>; })}
-    renderOption={({ key, ...props }, name) => { const enzyme = catalog.byName[name.toLowerCase()]; return <EnzymeTooltip key={key} enzyme={enzyme} placement="bottom-start"><li {...props} aria-label={name} style={{ display: 'flex', gap: 12, minHeight: 36 }}><span>{name}</span><span style={{ fontFamily: 'monospace', fontSize: 12, marginLeft: 'auto' }}>{enzyme.site}</span>{countsByName && <span style={{ minWidth: comparisonLabel ? 65 : 20, textAlign: 'right', whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }} aria-label={comparisonLabel ? t('primer_count_pair', { enzyme: name, primer: countsByName[name.toLowerCase()] || 0, scope: comparisonLabel, count: comparisonCountsByName ? comparisonCountsByName[name.toLowerCase()] || 0 : '—' }) : undefined}>{countsByName[name.toLowerCase()] || 0}{comparisonLabel && ' / ' + (comparisonCountsByName ? comparisonCountsByName[name.toLowerCase()] || 0 : '—')}</span>}{!enzyme.cutKnown && <small>{t('ui:enzyme_cut_unknown')}</small>}</li></EnzymeTooltip>; }}
+    renderOption={({ key, ...props }, name) => {
+      const enzymeKey = name.toLowerCase();
+      const enzyme = catalog.byName[enzymeKey];
+      const primer = countsByName ? countsByName[enzymeKey] ?? 0 : '—';
+      const count = comparisonCountsByName ? comparisonCountsByName[enzymeKey] ?? 0 : '—';
+      return <EnzymeTooltip key={key} enzyme={enzyme} placement="bottom-start">
+        <li {...props} aria-label={name} style={{ display: 'flex', gap: 12, minHeight: 36 }}>
+          <span>{name}</span><span style={{ fontFamily: 'monospace', fontSize: 12, marginLeft: 'auto' }}>{enzyme.site}</span>
+          {(countsByName || comparisonLabel) && <span style={{ minWidth: comparisonLabel ? 65 : 20, textAlign: 'right', whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}
+            aria-label={comparisonLabel ? t('primer_count_pair', { enzyme: name, primer, scope: comparisonLabel, count }) : undefined}>
+            {primer}{comparisonLabel && ' / ' + count}
+          </span>}
+          {!enzyme.cutKnown && <small>{t('ui:enzyme_cut_unknown')}</small>}
+        </li>
+      </EnzymeTooltip>;
+    }}
     onChange={(_, selected) => selection.onChange(selected)}
     renderInput={params => <TextField {...params} label={label || t('ui:enzymes_used')} placeholder={placeholder}
       InputProps={{ ...params.InputProps, endAdornment: <>{phase === 'loading' && <CircularProgress size={16} aria-label={t('ui:retrieving_enzymes')} />}{params.InputProps.endAdornment}</> }} />} />;

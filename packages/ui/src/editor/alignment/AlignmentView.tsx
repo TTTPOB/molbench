@@ -16,9 +16,12 @@ import { errorDisplayMessage, useTranslation } from '@molbench/i18n';
 import { alignmentClipboardText, alignmentSelectionRange, layoutAlignmentRows, projectAlignmentLocation,
   defaultAlignmentDisplay, defaultSequencingDisplay, type SequencingDisplaySettings,
   type AlignmentAnnotationGlyph, type AlignmentColumnSelection, type AlignmentDifference, type AlignmentRow, type AlignmentTrack } from '@molbench/core/editor/alignmentLayout';
-import { projectAlignmentRange, type ColumnRange } from '@molbench/core/editor/alignmentColumns';
-import { searchSequence, visibleSearchResults } from '@molbench/core/editor/search';
-import FindBar, { defaultFindBarState, type AnnotationSearchMatch, type FindBarState } from '../controls/FindBar.tsx';
+import type { ColumnRange } from '@molbench/core/editor/alignmentColumns';
+import { visibleSearchResults } from '@molbench/core/editor/search';
+import { defaultFindState, type FindState } from '@molbench/core/editor/viewTypes';
+import { defineTask, useBackgroundTask } from '../../background/index.ts';
+import FindBar, { type AnnotationSearchMatch } from '../controls/FindBar.tsx';
+import { useFindNavigation } from '../useFindNavigation';
 import useLatestCallback from '../../hooks/useLatestCallback';
 import useFontVersion from '../../hooks/useFontVersion';
 import useDragCursor from '../../hooks/useDragCursor';
@@ -36,6 +39,7 @@ import AlignmentOverview, { type AlignmentReference } from './AlignmentOverview.
 import AlignmentProperties from './AlignmentProperties.tsx';
 import AlignmentChromatogram from './AlignmentChromatogram.tsx';
 import { fittedChromatogramScale, TRACE_HEIGHT } from './paintChromatogram.ts';
+import { createAlignmentSearch, type AlignmentSearchInput, type AlignmentSearchReference } from './alignmentSearch';
 
 export interface AlignmentViewProps {
   tracks: readonly AlignmentTrack[];
@@ -52,6 +56,10 @@ export interface AlignmentViewProps {
   realigning?: boolean;
   readingMemory?: { current: AlignmentReadingState | null };
 }
+const createAlignmentSearchClient = defineTask(
+  () => new Worker(new URL('./alignmentSearch.worker.ts', import.meta.url), { type: 'module' }),
+  createAlignmentSearch,
+);
 const MIN_TRACE_HEIGHT = 56, MAX_TRACE_HEIGHT = 480;
 const MIN_NAME_WIDTH = 96, MAX_NAME_WIDTH = 420;
 const TRACK_NAME_MIN_HEIGHT = 24;
@@ -74,8 +82,7 @@ export interface AlignmentReadingState {
   columnSelection: ViewSelection | null;
   activeTrackId: string;
   filter: DifferenceFilter;
-  searchOpen: boolean;
-  find: FindBarState;
+  find: FindState;
 }
 const differenceKey = (item: AlignmentDifference) => item.type + ':' + item.startColumn + ':' + item.endColumn;
 
@@ -132,8 +139,8 @@ export default function AlignmentView({ tracks, reference: referenceSource, diff
   const [columnSelection, setColumnSelection] = useState<ViewSelection | null>(initialReading?.columnSelection ?? null);
   const [activeTrackId, setActiveTrackId] = useState(initialReading?.activeTrackId ?? tracks[0]?.id ?? '');
   const [filter, setFilter] = useState<DifferenceFilter>(initialReading?.filter ?? 'all');
-  const [searchOpen, setSearchOpen] = useState(initialReading?.searchOpen ?? false);
-  const [find, setFind] = useState<FindBarState>(() => initialReading?.find ?? { ...defaultFindBarState, isInline: true });
+  const [find, setFind] = useState(initialReading?.find ?? defaultFindState);
+  const writeFind = useCallback((patch: Partial<FindState>) => setFind(state => ({ ...state, ...patch })), []);
   const [propertyTrackId, setPropertyTrackId] = useState<string | null>(null);
   const [menu, setMenu] = useState<{ x: number; y: number; trackId: string } | null>(null), [copyError, setCopyError] = useState(''), [copied, setCopied] = useState(false);
   const drag = useRef<{ pointerId: number; anchorColumn: number; offset: number; clientX: number; before: ViewSelection | null } | null>(null);
@@ -177,24 +184,21 @@ export default function AlignmentView({ tracks, reference: referenceSource, diff
     ? filtered.findIndex(item => differenceKey(item) === selectedDifferenceKey)
     : filtered.findIndex(item => selectedColumnIndex != null && selectedColumnIndex >= item.startColumn && selectedColumnIndex < item.endColumn);
   const reference = tracks[0];
-  const matches = useMemo(() => {
-    if (!reference || !find.searchText.trim()) return [];
-    return searchSequence({ sequence: reference.sequence.toUpperCase(), circular: false,
-      searchText: find.searchText.replace(/\s/g, '').toUpperCase(), dnaOrAA: find.dnaOrAA, ambiguousOrLiteral: find.ambiguousOrLiteral,
-      mismatchesAllowed: find.mismatchesAllowed, searchReverseStrand: find.dnaOrAA === 'DNA' }).flatMap(hit => {
-      const range = projectAlignmentRange(reference.map, { startOrdinal: hit.span.start, endOrdinal: hit.span.end });
-      return range ? [{ ...range, mismatchColumns: (hit.mismatchPositions ?? []).flatMap(offset => {
-        const column = reference.map.columnByOrdinal[hit.span.start + offset]; return column === undefined ? [] : [column];
-      }) }] : [];
-    });
-  }, [reference, find.searchText, find.dnaOrAA, find.ambiguousOrLiteral, find.mismatchesAllowed]);
-  const annotationMatches = useMemo(() => {
-    const query = find.searchText.trim().toLowerCase();
-    return query && reference ? [...reference.annotations, ...(reference.translations ?? []).map(item => ({ collection: 'translations', annotation: item.annotation }))]
-      .filter(item => item.annotation.name?.toLowerCase().includes(query)) : [];
-  }, [reference, find.searchText]);
-  const visibleMatches = visibleSearchResults(matches, { isOpen: searchOpen, highlightAll: find.highlightAll, matchNumber: find.matchNumber });
-  const activeMatch = searchOpen ? matches[find.matchNumber] ?? null : null;
+  const { sequence, annotations, translations } = reference ?? {};
+  const aligned = reference?.map.aligned;
+  const searchReference = useMemo<AlignmentSearchReference | undefined>(() => sequence !== undefined && aligned !== undefined && annotations
+    ? { sequence, aligned, annotations, translationAnnotations: translations?.map(item => item.annotation) } : undefined,
+  [sequence, aligned, annotations, translations]);
+  const { isOpen, searchText, dnaOrAA, ambiguousOrLiteral, mismatchesAllowed, highlightAll, matchNumber } = find;
+  const searchInput = useMemo<AlignmentSearchInput | null>(() => isOpen && searchReference && searchText.trim()
+    ? { reference: searchReference, query: { searchText, dnaOrAA, ambiguousOrLiteral, mismatchesAllowed } } : null,
+  [isOpen, searchReference, searchText, dnaOrAA, ambiguousOrLiteral, mismatchesAllowed]);
+  const search = useBackgroundTask(createAlignmentSearchClient, searchInput);
+  const matches = search.phase === 'ready' ? search.value.hits : undefined;
+  const visibleMatches = useMemo(() => visibleSearchResults(matches ?? [], { isOpen, highlightAll, matchNumber }),
+    [matches, isOpen, highlightAll, matchNumber]);
+  const searchMismatchColumns = useMemo(() => visibleMatches.flatMap(match => match.mismatchColumns), [visibleMatches]);
+  const activeMatch = isOpen ? matches?.[matchNumber] ?? null : null;
   const visible: ColumnRange = { startColumn: Math.max(0, Math.floor(size.scrollLeft / charWidth) - 2),
     endColumn: Math.min(count, Math.ceil((size.scrollLeft + usableWidth) / charWidth) + 2) };
   const propertyTrack = tracks.find(track => track.id === propertyTrackId) ?? null;
@@ -264,13 +268,14 @@ export default function AlignmentView({ tracks, reference: referenceSource, diff
   }, [charWidth, usableWidth, settledZoom.value, restoreZoomAnchor]);
   const previousTracks = useRef(tracks);
   useLayoutEffect(() => {
-    // A sequencing result remounts via its host key. Comparison can replace tracks in place.
+    // Reference remapping preserves the saved sequencing columns and their reading position.
     if (previousTracks.current === tracks) return;
     previousTracks.current = tracks;
+    if (sequencing) return;
     setColumnSelection(null);
     setActiveTrackId(current => tracks.some(track => track.id === current) ? current : tracks[0]?.id ?? '');
     scrollToColumn(0);
-  }, [tracks, scrollToColumn]);
+  }, [sequencing, tracks, scrollToColumn]);
   useLayoutEffect(() => {
     const element = viewport.current;
     if (!readingMemory || !element || !size.width || !size.height) return;
@@ -284,20 +289,19 @@ export default function AlignmentView({ tracks, reference: referenceSource, diff
     }
     readingMemory.current = {
       overviewOpen, dots, collapsed, traceHeights, zoom, leftColumn: element.scrollLeft / charWidth,
-      scrollTop: element.scrollTop, columnSelection, activeTrackId, filter, searchOpen, find: { ...find, focusInput: false },
+      scrollTop: element.scrollTop, columnSelection, activeTrackId, filter, find: { ...find, focusInput: false },
     };
   });
   useLayoutEffect(() => {
     if (selectedColumn !== null) navigate({ startColumn: selectedColumn, endColumn: selectedColumn }, reference?.id);
   }, [selectedColumn, navigate, reference?.id]);
-  const searchTarget = searchOpen ? matches[find.matchNumber] : undefined;
-  const previousSearchTarget = useRef(initialReading ? searchTarget : undefined);
-  useLayoutEffect(() => {
-    // Restoring an open search must not replace the user's later selection or camera.
-    const changed = previousSearchTarget.current !== searchTarget;
-    previousSearchTarget.current = searchTarget;
-    if (changed && searchTarget) navigate(searchTarget, reference?.id);
-  }, [searchTarget, navigate, reference?.id]);
+  // Restoring an open search must not replace the user's later selection or camera.
+  const restoredSearchInput = useRef(initialReading ? searchInput : null);
+  const reading = useMemo(() => ({ columnSelection, activeTrackId, left: scroll.scrollLeft, top: scroll.scrollTop }),
+    [columnSelection, activeTrackId, scroll.scrollLeft, scroll.scrollTop]);
+  const selectSearchMatch = useCallback((hit: ColumnRange) => navigate(hit, reference?.id), [navigate, reference?.id]);
+  const { matchesTotal, ...searchNavigation } = useFindNavigation({ find, search, scope: sequencing ? readingMemory : searchReference, write: writeFind,
+    select: selectSearchMatch, selectOnRefresh: !sequencing && searchInput !== restoredSearchInput.current, reading });
   const toggleTrack = (track: AlignmentTrack, checked: boolean) => {
     updatePreferences({ hiddenTrackIds: checked ? hiddenTrackIds.filter(id => id !== track.id) : [...hiddenTrackIds, track.id] });
     if (!checked && activeTrackId === track.id) setActiveTrackId(reference?.id ?? '');
@@ -402,8 +406,8 @@ export default function AlignmentView({ tracks, reference: referenceSource, diff
     } catch (error) { setCopyError(t('ove:selectionNotCopied') + ': ' + errorDisplayMessage(error)); }
     finally { copyText.current = null; }
   };
-  const openSearch = () => { setSearchOpen(true); setFind(state => ({ ...state, focusInput: true })); };
-  const closeSearch = () => { setSearchOpen(false); viewport.current?.focus(); };
+  const openSearch = () => writeFind({ isOpen: true, focusInput: true });
+  const closeSearch = () => { writeFind({ isOpen: false }); viewport.current?.focus(); };
   const onAnnotationSelect = (trackId: string, glyph: AlignmentAnnotationGlyph) => {
     navigate({ startColumn: Math.min(...glyph.parts.map(part => part.startColumn)), endColumn: Math.max(...glyph.parts.map(part => part.endColumn)) }, trackId);
     viewport.current?.focus();
@@ -480,7 +484,7 @@ export default function AlignmentView({ tracks, reference: referenceSource, diff
   const renderScene = (sceneIndex: typeof index, vertical: { top: number; bottom: number }, pinned = false) =>
     <Box sx={{ position: 'absolute', left: nameWidth + visible.startColumn * charWidth, top: 0 }}>
       <AlignmentScene dots={dots} index={sceneIndex} pinned={pinned} differenceSelected={sequencing && Boolean(selectedDifferenceKey)} visible={visible} viewportColumns={{ startColumn: size.scrollLeft / charWidth, endColumn: Math.min(count, (size.scrollLeft + usableWidth) / charWidth) }} selection={selection} activeTrackId={activeTrackId} caretColumn={columnSelection?.focusColumn ?? null}
-        differences={filtered} differenceFilter={filter} matches={visibleMatches} activeMatch={activeMatch} searchMismatchColumns={visibleMatches.flatMap(match => match.mismatchColumns)} onAnnotationSelect={onAnnotationSelect}
+        differences={filtered} differenceFilter={filter} matches={visibleMatches} activeMatch={activeMatch} searchMismatchColumns={searchMismatchColumns} onAnnotationSelect={onAnnotationSelect}
         display={display} vertical={vertical}
         onTranslationSelect={(trackId, _annotation, parts) => { navigate({ startColumn: Math.min(...parts.map(part => part.startColumn)),
           endColumn: Math.max(...parts.map(part => part.endColumn)) }, trackId); viewport.current?.focus(); }} />
@@ -560,10 +564,9 @@ export default function AlignmentView({ tracks, reference: referenceSource, diff
         {renderFiles?.(name => { const track = readsByName.get(name); return track && visibility(track); }, name => { const track = readsByName.get(name); if (track) viewRead(track); })}
       </>}
     </Stack>
-    {searchOpen && <Box sx={{ minHeight: 0, overflow: 'auto', flex: '0 1 auto' }}><FindBar state={{ ...find, matchesTotal: matches.length }} preserveWhitespace onChange={patch => setFind(state => ({ ...state, ...patch,
-        ...(patch.searchText !== undefined || patch.dnaOrAA !== undefined || patch.ambiguousOrLiteral !== undefined || patch.mismatchesAllowed !== undefined ? { matchNumber: 0 } : {}) }))}
-      onMatchNumber={matchNumber => setFind(state => ({ ...state, matchNumber }))} onClose={closeSearch}
-      onFocusConsumed={() => setFind(state => ({ ...state, focusInput: false }))} annotationMatches={annotationMatches}
+    {isOpen && <Box sx={{ minHeight: 0, overflow: 'auto', flex: '0 1 auto' }}><FindBar {...searchNavigation} state={{ ...find, matchesTotal }}
+      preserveWhitespace sequenceSearch={search} onClose={closeSearch} onFocusConsumed={() => writeFind({ focusInput: false })}
+      annotationMatches={search.phase === 'ready' ? search.value.annotationMatches : undefined}
       context={reference ? { length: reference.sequence.length, circular: reference.circular } : undefined} onAnnotationSelect={annotationSearch} /></Box>}
     {kind === 'sequencing' && reference?.sourceStatus && reference.sourceStatus !== 'mapped' && <Alert severity="warning" action={reference.sourceStatus === 'stale' && onRealign
       ? <Button variant="text" color="primary" disabled={realigning} onClick={onRealign}>{t('ui:alignmentView.realign')}</Button> : undefined}>

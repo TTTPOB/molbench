@@ -28,6 +28,7 @@
     "printLegendEntry": "{{name}}: {{members}}"
   },
   "sequenceSearch": "Sequence search",
+  "sequenceSearchFailed": "Sequence search failed.",
   "previousSearchMatch": "Previous sequence match",
   "nextSearchMatch": "Next sequence match",
   "closeSequenceSearch": "Close sequence search",

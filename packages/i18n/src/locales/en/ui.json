@@ -165,6 +165,7 @@
     "failed": "Could not export the file: {{reason}}. Check the save location and write permission, then retry."
   },
   "localFilePicker": {
+    "pageStatus": "Page {{page}} of {{total}}",
     "openFile": "Open",
     "unsupported": "File is not supported for this operation",
     "emptyFolder": "This folder is empty",

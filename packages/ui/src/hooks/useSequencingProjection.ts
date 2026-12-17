@@ -1,46 +1,70 @@
 import { useMemo } from 'react';
-import { useStore } from 'react-redux';
-import type { Dispatch } from 'redux';
-import { createSequencingAlignmentModel } from '@molbench/core/editor/sequencingAlignment';
-import type { createCollabController } from '@molbench/core/document/controller';
-import type { projectSnapshotData } from '@molbench/core/sequenceProjection';
+import { useDispatch } from 'react-redux';
+import { defineTask, useBackgroundTask } from '../background/index.ts';
+import { projectSavedReads, projectSequencingReference } from '@molbench/core/editor/sequencingAlignment';
+import type { ProjectSnapshotData } from '@molbench/core/sequenceProjection';
 import { businessError } from '@molbench/protocol/errors';
 import { parseSequenceBytes } from '@molbench/utils/sequenceFiles';
 import { metadataLossNotices } from '@molbench/utils/metadataLosses';
 import { errorDisplayMessage } from '@molbench/i18n/runtime';
 import { viewActions } from '../state/workbenchView.ts';
+import { useWorkbenchView, type WorkbenchView } from '../components/WorkbenchViewContext';
+import useLatestCallback from './useLatestCallback';
 
-type Controller = ReturnType<typeof createCollabController>;
-type ModelInput = Parameters<typeof createSequencingAlignmentModel>[0];
-type ProjectionAction = ReturnType<typeof viewActions.publishSequencing | typeof viewActions.addAlert>;
-interface Input {
-  documentKey: string;
-  sequenceId: ModelInput['referenceId'] | null;
-  molecule: ModelInput['reference'] | null;
-  files: ReturnType<typeof projectSnapshotData>['files'];
-  readAttachment: Controller['getAttachment'];
-}
+const createSavedClient = defineTask(
+  () => new Worker(new URL('./sequencing/model.worker.ts', import.meta.url), { type: 'module' }),
+  () => projectSavedReads,
+);
+const createReferenceClient = defineTask(
+  () => new Worker(new URL('./sequencing/reference.worker.ts', import.meta.url), { type: 'module' }),
+  () => projectSequencingReference,
+);
 
-/** Decode every saved read before one atomic publication; the native viewport uses this same factory. */
-export function createSequencingProjection(dispatch: Dispatch<ProjectionAction>) {
-  return async ({ documentKey, sequenceId, molecule, files, readAttachment }: Input) => {
-    let model: ReturnType<typeof createSequencingAlignmentModel> | null = null;
-    if (sequenceId !== null && molecule !== null) {
-      const reads = await Promise.all(files.filter(file => file.sequence_id === sequenceId).map(async file => {
-        const attachment = await readAttachment(file.attachmentId);
+type Files = ProjectSnapshotData['files'];
+type Source = ReturnType<WorkbenchView['getCurrentEditorSource']>;
+
+type SavedInput = {
+  files: Files;
+  circular: boolean;
+  read: WorkbenchView['readAttachment'];
+  dispatch: ReturnType<typeof useDispatch>;
+};
+
+function createReader() {
+  const client = createSavedClient();
+  return {
+    dispose: client.dispose,
+    async run({ files, circular, read, dispatch }: SavedInput, signal?: AbortSignal) {
+      const reads = await Promise.all(files.map(async file => {
+        const attachment = read(file.attachmentId);
         if (!attachment) throw businessError('VERIFICATION_ATTACHMENT_MISSING', { v0: file.file_name });
-        const { sequence: read, metadataLosses } = await parseSequenceBytes(attachment.bytes, file.file_name);
+        const { sequence, metadataLosses } = await parseSequenceBytes(attachment.bytes, file.file_name, { signal });
+        signal?.throwIfAborted();
         for (const notice of metadataLossNotices(metadataLosses)) dispatch(viewActions.addAlert({ message: errorDisplayMessage(notice), severity: 'warning' }));
-        return { id: file.attachmentId, name: file.file_name, alignment: file.alignment, molecule: read };
+        return { id: file.attachmentId, name: file.file_name, alignment: file.alignment, molecule: sequence };
       }));
-      if (reads.length) model = createSequencingAlignmentModel({ referenceId: sequenceId, reference: molecule, reads });
-    }
-    const projection = model ? { documentKey, sequenceId: model.referenceId, model } : null;
-    return () => { dispatch(viewActions.publishSequencing(projection)); };
+      return client.run({ reads, circular }, signal);
+    },
   };
 }
 
-export default function useSequencingProjection() {
-  const store = useStore();
-  return useMemo(() => createSequencingProjection(store.dispatch), [store]);
+/** The panel owns both requests. A draft edit invalidates the mapping, not the saved columns or traces. */
+export default function useSequencingProjection(files: Files, circular: boolean, source: Source) {
+  const { getDocumentViewState, readAttachment } = useWorkbenchView();
+  const documentKey = getDocumentViewState()?.sceneKey;
+  const read = useLatestCallback(readAttachment);
+  const dispatch = useDispatch();
+  const molecule = source?.molecule;
+  const savedInput = useMemo(() => documentKey && files.length ? { files, circular, read, dispatch } : null, [documentKey, files, circular, read, dispatch]);
+  const saved = useBackgroundTask(createReader, savedInput);
+  const rows = saved.phase === 'ready' ? saved.value : null;
+  // The saved reference is available before any attachment has been decoded.
+  const pair = files[0]?.alignment;
+  const aligned = Array.isArray(pair) ? pair[0] : undefined;
+  const mappingInput = useMemo(() => molecule && aligned ? { reference: molecule, aligned } : null, [molecule, aligned]);
+  const mapping = useBackgroundTask(createReferenceClient, mappingInput);
+  const mapped = mapping.phase === 'ready' ? mapping.value : null;
+  const name = molecule?.name;
+  const tracks = useMemo(() => rows && [mapped ?? { ...rows.row, name: name ?? '' }, ...rows.tracks], [rows, mapped, name]);
+  return { tracks, differences: rows?.differences, mapped, status: rows ? mapping : saved };
 }

@@ -28,6 +28,7 @@
     "printLegendEntry": "{{name}}：{{members}}"
   },
   "sequenceSearch": "搜索序列",
+  "sequenceSearchFailed": "序列查找失败",
   "previousSearchMatch": "上一处序列匹配",
   "nextSearchMatch": "下一处序列匹配",
   "closeSequenceSearch": "关闭序列搜索",

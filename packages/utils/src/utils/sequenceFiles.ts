@@ -5,16 +5,16 @@ import { readAlgorithmJson, readAlgorithmError } from './error2String.ts';
 import { hasSequence } from './sequenceValidation.ts';
 
 export type AlgorithmRequest = (path: string, options: RequestInit) => Promise<Response>;
-type RequestOptions = { request?: AlgorithmRequest };
+type RequestOptions = { request?: AlgorithmRequest; signal?: AbortSignal };
 export type ParsedSequenceFile = Awaited<ReturnType<typeof parseSequenceBytes>>;
 
 /** Decode user bytes once at the Python file boundary; never reinterpret them in JS. */
-export async function readSequenceFile(blob: Blob, fileName: string, { request = fetch }: RequestOptions = {}) {
+export async function readSequenceFile(blob: Blob, fileName: string, { request = fetch, signal }: RequestOptions = {}) {
   const body = new FormData();
   body.append('file', blob, fileName);
   let response: Response;
-  try { response = await request('/api/read_sequence_file', { method: 'POST', body }); }
-  catch (cause) { throw businessError('SEQUENCE_READ_UNAVAILABLE', { name: fileName }, { cause }); }
+  try { response = await request('/api/read_sequence_file', { method: 'POST', body, signal }); }
+  catch (cause) { signal?.throwIfAborted(); throw businessError('SEQUENCE_READ_UNAVAILABLE', { name: fileName }, { cause }); }
   if (!response.ok) {
     const { detail } = await readAlgorithmError(response, 'read_sequence_file');
     if (response.status === 503) throw businessError('SEQUENCE_READ_UNAVAILABLE', { name: fileName });

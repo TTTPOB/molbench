@@ -8,7 +8,7 @@ import type { LibraryFileResult, LibraryHit, LibraryRecordResult, LibrarySearchR
 import type { Location } from '@molbench/protocol/schema';
 import { MiniSequenceMapView, annotationMapMolecule } from '@molbench/ui/components/cloningSchematic/MiniSequenceMap';
 import { useTheme } from '@mui/material/styles';
-import { SearchHitRow, SearchResultGroup } from './SearchResultRows.tsx';
+import { SearchHitRow, SearchResultGroup, ShowMoreSearchResults, useSearchResultBatch } from './SearchResultRows.tsx';
 
 export type LibraryLocatedHit = { kind: 'library'; handle: FileSystemFileHandle; path: string; recordIndex: number | null; location?: Location };
 export type LibraryProgress = Record<string, { phase: 'walking' | 'uploading' | 'idle' | 'failed'; completed: number; total: number; error?: string }>;
@@ -64,6 +64,9 @@ export default function LibrarySearchResults({ result, wide, openedFiles = [], o
   const fileTitle = (file: LibraryFileIdentity) => rootLabels.size > 1
     ? [rootLabels.get(file.rootId), file.relPath].filter(Boolean).join('/') : file.relPath;
   const hasMultipleCategories = result.files.some(file => file.kind === 'project') && result.files.some(file => file.kind === 'molecule');
+  // The library returns at most 20 rows per record; batch records even within a single file.
+  const projectBatch = useSearchResultBatch(result.files, 4);
+  const moleculeBatch = useSearchResultBatch(result.files, 4);
   return <Stack spacing={0.75}>
     <Typography role="status" variant="subtitle2">{result.files.length ? librarySummary(result.files) : t(incomplete ? 'collab:library.search.noHitsPartial' : 'collab:library.search.noHits')}</Typography>
     {incomplete && <Alert severity="warning">{t('collab:library.search.incomplete')}</Alert>}
@@ -71,16 +74,24 @@ export default function LibrarySearchResults({ result, wide, openedFiles = [], o
     {(['project', 'molecule'] as const).map(kind => {
       const files = result.files.filter(file => file.kind === kind);
       if (!files.length) return null;
+      const batch = kind === 'project' ? projectBatch : moleculeBatch;
+      const totalRecords = files.reduce((sum, file) => sum + file.records.length, 0);
+      let offset = 0;
       return <SearchResultGroup key={kind} groupId={'category:' + kind} level={3} title={t('collab:library.search.category.' + kind)}
         count={hasMultipleCategories ? librarySummary(files) : undefined}>
         <Box component="ul" sx={{ listStyle: 'none', p: 0, m: 0 }}>
-          {files.map(file => <Box component="li" key={file.rootId + ':' + file.relPath}>
-            <SearchResultGroup groupId={'file:' + file.rootId + ':' + file.relPath} title={fileTitle(file)} count={file.records.length > 1 ? t('collab:library.search.hitCount', { count: file.hitCount }) : undefined}
-              badge={openedFiles.some(open => open.rootId === file.rootId && open.relPath === file.relPath) ? <Chip component="span" size="small" label={t('collab:library.search.opened')} /> : undefined}>
-              {rootLabels.size === 1 && <Typography variant="caption" color="text.secondary">{rootLabels.get(file.rootId)}</Typography>}
-              <Box component="ul" sx={{ listStyle: 'none', pl: 1, m: 0 }}>
-                {file.records.map(record => {
-                  const hits = <Stack direction={wide ? 'row' : 'column'} spacing={1.5} alignItems="stretch">
+          {files.map(file => {
+            if (offset >= batch.limit) return null;
+            const start = offset;
+            const records = file.records.slice(0, batch.limit - start);
+            offset += records.length;
+            return <Box component="li" key={file.rootId + ':' + file.relPath}>
+              <SearchResultGroup groupId={'file:' + file.rootId + ':' + file.relPath} title={fileTitle(file)} count={file.records.length > 1 ? t('collab:library.search.hitCount', { count: file.hitCount }) : undefined}
+                badge={openedFiles.some(open => open.rootId === file.rootId && open.relPath === file.relPath) ? <Chip component="span" size="small" label={t('collab:library.search.opened')} /> : undefined}>
+                {rootLabels.size === 1 && <Typography variant="caption" color="text.secondary">{rootLabels.get(file.rootId)}</Typography>}
+                <Box component="ul" sx={{ listStyle: 'none', pl: 1, m: 0 }}>
+                  {records.map((record, index) => {
+                    const hits = <Stack direction={wide ? 'row' : 'column'} spacing={1.5} alignItems="stretch">
                       {wide && <LibraryRecordMap record={record} wide />}
                       <Box component="ul" sx={{ minWidth: 0, flex: 1, listStyle: 'none', p: 0, m: 0 }}>
                         {record.hits.map((hit, i) => <Box component="li" key={i} sx={{ '& + li': { borderTop: 1, borderColor: 'divider' } }}>
@@ -91,16 +102,19 @@ export default function LibrarySearchResults({ result, wide, openedFiles = [], o
                         </Box>)}
                       </Box>
                       {!wide && <LibraryRecordMap record={record} wide={false} />}
-                  </Stack>;
-                  return <Box component="li" key={record.recordIndex ?? 'file'}>
-                    {record.recordIndex === null ? hits : <SearchResultGroup groupId={'record:' + file.rootId + ':' + file.relPath + ':' + record.recordIndex} level={5}
-                      title={record.name || t('collab:library.search.fileDetails')} count={t('collab:library.search.hitCount', { count: record.hitCount })}>{hits}</SearchResultGroup>}
-                  </Box>;
-                })}
-              </Box>
-            </SearchResultGroup>
-          </Box>)}
+                    </Stack>;
+                    return <Box component="li" key={record.recordIndex ?? 'file'}
+                      tabIndex={start + index === batch.firstNew ? -1 : undefined} ref={start + index === batch.firstNew ? batch.firstNewRef : undefined}>
+                      {record.recordIndex === null ? hits : <SearchResultGroup groupId={'record:' + file.rootId + ':' + file.relPath + ':' + record.recordIndex} level={5}
+                        title={record.name || t('collab:library.search.fileDetails')} count={t('collab:library.search.hitCount', { count: record.hitCount })}>{hits}</SearchResultGroup>}
+                    </Box>;
+                  })}
+                </Box>
+              </SearchResultGroup>
+            </Box>;
+          })}
         </Box>
+        {totalRecords > batch.limit && <ShowMoreSearchResults onClick={batch.showMore} />}
       </SearchResultGroup>;
     })}
   </Stack>;

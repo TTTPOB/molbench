@@ -70,6 +70,7 @@ export function createWorkbenchView(bindings: WorkbenchViewBindings): WorkbenchV
     function read(field: string, pane?: string, materialId?: Identifier): unknown { return viewState.read(field, documentKey, pane, materialId); }
     documentPort = {
       documentKey, sceneKey: active.key, subscribe: active.viewState.subscribe, getSnapshot: active.viewState.getSnapshot, read,
+      interactionVersion: () => viewState.interactionVersion(documentKey),
       prepareMaterial: id => active.viewState.prepareMaterial(id),
       beginInteraction: materialId => active.viewState.beginInteraction(documentKey, materialId),
       select: (selection, intent = 'user') => { if (current()) return active.selectRange(selection, intent); },
@@ -206,8 +207,8 @@ export function createWorkbenchView(bindings: WorkbenchViewBindings): WorkbenchV
     // Rendering can outlive the current runtime during viewport teardown or startup.
     canEditorUndo: () => bindings.current()?.c.getState().history.canUndo ?? false, canEditorRedo: () => bindings.current()?.c.getState().history.canRedo ?? false,
 
-    onEditorUndo: () => bindings.current()?.run({ operation: 'jump', cursor: requireRuntime().c.getState().history.cursor - 1 }).catch(bindings.reportError),
-    onEditorRedo: () => bindings.current()?.run({ operation: 'jump', cursor: requireRuntime().c.getState().history.cursor + 1 }).catch(bindings.reportError),
+    onEditorUndo: () => bindings.current()?.stepHistory(-1)?.catch(bindings.reportError),
+    onEditorRedo: () => bindings.current()?.stepHistory(1)?.catch(bindings.reportError),
     onNavigateView: section => bindings.documentAction(async runtime => { await runtime.showDocument(runtime.workspace.projectFor(runtime.activeDocument)?.key || runtime.key); bindings.setProjectSection(section); }),
   } satisfies WorkbenchView;
 }

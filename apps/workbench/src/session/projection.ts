@@ -1,5 +1,4 @@
 import { t } from '@molbench/i18n';
-import { equal } from '@molbench/core/document/shared';
 import { documentQualifiers, projectMaterials } from '../workspace/tabPaths.ts';
 import { unstable_batchedUpdates as batch } from 'react-dom';
 import { projectSnapshotData, projectSequenceData } from '@molbench/core/sequenceProjection';
@@ -9,7 +8,6 @@ import { usesOriginalSource } from '../files/fileBindings.ts';
 import { createDraftBiology } from './draftBiology.ts';
 import type { SessionSnapshot } from '../../../bridge/snapshot.ts';
 import type { createSessionMirror } from './mirror.ts';
-import type { createSequencingProjection } from '@molbench/ui/hooks/useSequencingProjection';
 import type { createWorkbenchStore } from '../store/createStore.ts';
 import type { ComponentProps } from 'react';
 import type ReplaceMaterialsPanel from '../materials/ReplaceMaterialsPanel.tsx';
@@ -22,7 +20,6 @@ type State = ReturnType<Controller['getState']>;
 type Store = ReturnType<typeof createWorkbenchStore>;
 type OpenedDocument = SessionSnapshot['workspace']['openedDocuments'][number];
 type ViewKey = NonNullable<SessionSnapshot['activeDocument']>['viewKey'];
-type PrepareSequencing = ReturnType<typeof createSequencingProjection>;
 const namedSequenceData = (project: State['project'], targetId: Parameters<typeof materialDisplayName>[0]) => {
   const data = projectSequenceData(project, targetId);
   return { ...data, name: materialDisplayName(targetId, data, project) };
@@ -77,8 +74,8 @@ type ProjectionRuntime = Parameters<typeof createDraftBiology>[0] & Pick<Project
 };
 type ViewOptions = { preserveSection?: boolean; viewKey?: ViewKey | null; force?: boolean };
 
-export function installProjection<FileStatus extends { state: string }>({ r, c, store, prepareSequencing, fileStatus, setTool, setContextView, setContextRequest, setProjectSection }: {
-  r: ProjectionRuntime; c: Controller; store: Store; prepareSequencing: PrepareSequencing; fileStatus: FileStatus;
+export function installProjection<FileStatus extends { state: string }>({ r, c, store, fileStatus, setTool, setContextView, setContextRequest, setProjectSection }: {
+  r: ProjectionRuntime; c: Controller; store: Store; fileStatus: FileStatus;
   setTool: (tool: WorkbenchTool) => unknown;
   setContextView: (value: 'tools') => unknown;
   setContextRequest: (update: (value: number) => number) => unknown;
@@ -107,27 +104,15 @@ export function installProjection<FileStatus extends { state: string }>({ r, c, 
       mainSequenceId: id }));
     if (changed) for (const listener of editorSourceListeners) listener();
   };
-  let publishedSequencing: { id: number | null; molecule: ReturnType<typeof selectedData> | null;
-    files: State['project']['strategy']['files']; publish: Awaited<ReturnType<PrepareSequencing>> } | undefined;
-  const prepareProjectView = async ({ preserveSection = false, viewKey = r.activeDocument }: ViewOptions = {}) => {
+  const prepareProjectView = ({ preserveSection = false, viewKey = r.activeDocument }: ViewOptions = {}) => {
     const s = c.getState(), view = r.workspace.documents.find(item => item.key === viewKey);
     const id = r.currentSequenceId(viewKey);
     const data = id === null ? null : selectedData(id, s);
-    const { files } = s.project.strategy;
-    const previous = publishedSequencing;
-    // Same document: saved rows retain identity and attachment IDs cannot acquire different bytes.
-    // A description edit can rebuild selectedData's strategy cache without changing the reference.
-    const commitSequencing = previous && previous.id === id && previous.files === files
-      && (previous.molecule === data || equal(previous.molecule, data)) ? previous.publish
-      : await prepareSequencing({ documentKey: r.key, sequenceId: id, molecule: data, files,
-        readAttachment: (attachmentId: Parameters<Controller['getAttachment']>[0]) => c.getAttachment(attachmentId) });
     return () => {
       draftBiology.update(s);
       publishProjectSnapshot(s, id, data);
       if (view?.kind === 'project' && id === null && r.projectSection === 'sequence') setProjectSection('process');
       else if (id !== null && !preserveSection) setProjectSection('sequence');
-      commitSequencing();
-      publishedSequencing = { id, molecule: data, files, publish: commitSequencing };
       r.paintAgentSelection?.();
       r.projectedState = s;
     };
@@ -136,8 +121,7 @@ export function installProjection<FileStatus extends { state: string }>({ r, c, 
   const projectView = async (options: ViewOptions = {}) => {
     if (r.workspace && r.workspace.documentSession(r.activeDocument) !== r) return;
     if (!options.force && r.projectedState === c.getState()) return;
-    const commit = await prepareProjectView(options);
-    batch(commit);
+    batch(prepareProjectView(options));
   };
   const toolRecords = () => {
     const s = r.snapshot;

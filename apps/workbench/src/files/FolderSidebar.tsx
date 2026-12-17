@@ -16,9 +16,9 @@ import Search from '@mui/icons-material/Search';
 import EntityTypeIcon from '@molbench/ui/components/EntityTypeIcon';
 import CompactName from '@molbench/ui/components/CompactName';
 import FileSidebarContext from './FileSidebarContext.ts';
-import { DirectoryBranch, dropTargetProps, FolderWatchContext, type DirectoryTreeDropTarget } from '@molbench/ui/components/DirectoryFileTree.tsx';
+import { createDirectoryListingReader, DirectoryBranch, dropTargetProps, FolderWatchContext, type DirectoryTreeDropTarget } from '@molbench/ui/components/DirectoryFileTree.tsx';
 import { BrowserFileContext } from '@molbench/ui/components/BrowserFileContext.tsx';
-import { entriesOf, DIRECTORY_MAX_ENTRIES, supportedFile, validEntryName } from '@molbench/utils/browserDirectory';
+import { hasListedDirectoryEntry, DIRECTORY_MAX_ENTRIES, supportedFile, validEntryName } from '@molbench/utils/browserDirectory';
 
 import type { BrowserRootsState, DirectoryChange } from '../library/browserRoots.ts';
 import { useRootProgress, useRootProgressStatus, useRootCoverage, type LibraryProgressSource } from '../library/useLibraryProgress.ts';
@@ -45,9 +45,6 @@ const treeEntrySx = { minWidth: 0, width: '100%', minHeight: 32, px: .5, py: 0.5
 // Hardcoded while the folder sidebar is the only automatic consumer; refine once real folders demand different values.
 export const FOLDER_AUTO_REFRESH = Object.freeze({ debounceMs: 300, pollMs: 5000, maxEntries: DIRECTORY_MAX_ENTRIES });
 
-function listingSignature({ entries, excluded }: Awaited<ReturnType<typeof entriesOf>>) {
-  return [...entries.map(({ name, handle }) => `${handle.kind}:${name}`), ...excluded.map(name => `excluded:${name}`)].join('\n');
-}
 
 // A change record names the changed entry; the tree renders its containing directory.
 function parentDirectory(components: string[] | undefined) {
@@ -91,8 +88,8 @@ function useFolderAutoRefresh(directory: FileSystemDirectoryHandle | null, onCha
     };
   }, []);
 
-  const reportListing = useCallback((path: string, listing: Awaited<ReturnType<typeof entriesOf>>) => {
-    snapshotsRef.current.set(path, listingSignature(listing));
+  const reportListing = useCallback((path: string, signature: string) => {
+    snapshotsRef.current.set(path, signature);
   }, []);
 
   const setAutoRefresh = useCallback((path: string, enabled: boolean) => {
@@ -156,30 +153,37 @@ function useFolderAutoRefresh(directory: FileSystemDirectoryHandle | null, onCha
 
   useEffect(() => {
     if (!directory || source !== 'polling') return undefined;
-    let disposed = false;
+    const reader = createDirectoryListingReader();
+    const controller = new AbortController();
+    let reading = false;
     const poll = async () => {
-      if (disposed || document.hidden) return;
-      const changed: string[] = [];
-      for (const [path, handle] of [...directoriesRef.current]) {
-        if (pausedRef.current.has(path)) continue;
-        let entries;
-        try { entries = await entriesOf(handle, excludedDirectoryNames); } catch {
-          // Re-read through the visible branch so permission/read failures are shown.
-          snapshotsRef.current.delete(path); changed.push(path); continue;
+      if (reading || document.hidden) return;
+      reading = true;
+      try {
+        const changed: string[] = [];
+        for (const [path, handle] of [...directoriesRef.current]) {
+          if (pausedRef.current.has(path)) continue;
+          let signature: string;
+          try { ({ signature } = await reader.read(handle, excludedDirectoryNames, controller.signal)); } catch {
+            if (controller.signal.aborted) return;
+            // Re-read through the visible branch so permission/read failures are shown.
+            snapshotsRef.current.delete(path); changed.push(path); continue;
+          }
+          if (controller.signal.aborted) return;
+          if (snapshotsRef.current.get(path) !== signature) {
+            snapshotsRef.current.set(path, signature);
+            changed.push(path);
+          }
         }
-        const signature = listingSignature(entries);
-        if (snapshotsRef.current.get(path) !== signature) {
-          snapshotsRef.current.set(path, signature);
-          changed.push(path);
-        }
-      }
-      if (!disposed && changed.length > 0) bump(changed);
+        if (changed.length > 0) bump(changed);
+      } finally { reading = false; }
     };
     const interval = setInterval(poll, FOLDER_AUTO_REFRESH.pollMs);
     const onVisibilityChange = () => { if (!document.hidden) poll(); };
     document.addEventListener('visibilitychange', onVisibilityChange);
     return () => {
-      disposed = true;
+      controller.abort();
+      reader.dispose();
       clearInterval(interval);
       document.removeEventListener('visibilitychange', onVisibilityChange);
     };
@@ -192,6 +196,7 @@ type RootGroupProps = {
   root: BrowserRootsState['roots'][number]; access?: BrowserRootsState['access'][string]; progress?: BrowserRootsState['progress'][string]; progressSource?: LibraryProgressSource; coverage?: BrowserRootsState['coverage'][number]; focus?: number; reveal?: { path: string; sequence: number };
   disabled: boolean; stickyLevels: number; onOpenFile: SidebarProps['onOpenFile']; onEntryContextMenu: (position: { left: number; top: number }, entry: MenuEntry) => void;
   onDragStartEntry: (rootId: string, entry: MenuEntry, event: React.DragEvent) => void;
+  isDraggingEntry: (rootId: string) => boolean;
   dropState: (rootId: string, path: string) => 'allowed' | 'forbidden' | undefined;
   hoverDrag: (rootId: string, path: string | null) => void;
   isDropHovered: (path: string) => boolean;
@@ -216,7 +221,7 @@ function RootScanProgress({ rootId, source, fallback }: { rootId: string; source
   return <LoadingState variant="inline" layout="inline" align="start" label={t(progress?.phase === 'walking' ? 'collab:library.roots.scanning' : progress?.total ? 'collab:library.roots.indexing' : 'collab:library.roots.updating', { completed: progress?.completed, total: progress?.total })} slowLabel={progress?.phase === 'walking' || progress?.total ? undefined : t('collab:library.roots.updatingSlow')} />;
 }
 
-function RootGroup({ root, access, progress: fallbackProgress, progressSource, coverage: fallbackCoverage, focus, reveal, disabled, stickyLevels, onOpenFile, onEntryContextMenu, onDragStartEntry, dropState, hoverDrag, isDropHovered, onDragEnd, onDropFolder, isFileSupported, onAttachOriginal, onReauthorize, onWriteMarker, onRemove, onReindex, onChanges, onSearch, onRename, onActivate, onReadError, reportError }: RootGroupProps) {
+function RootGroup({ root, access, progress: fallbackProgress, progressSource, coverage: fallbackCoverage, focus, reveal, disabled, stickyLevels, onOpenFile, onEntryContextMenu, onDragStartEntry, isDraggingEntry, dropState, hoverDrag, isDropHovered, onDragEnd, onDropFolder, isFileSupported, onAttachOriginal, onReauthorize, onWriteMarker, onRemove, onReindex, onChanges, onSearch, onRename, onActivate, onReadError, reportError }: RootGroupProps) {
   const { excludedDirectoryNames } = useContext(BrowserFileContext);
   const coverage = useRootCoverage(root.rootId, progressSource, fallbackCoverage);
   const previouslyIndexed = !!(coverage?.lastCompleteWalkAt || coverage?.indexed);
@@ -246,6 +251,7 @@ function RootGroup({ root, access, progress: fallbackProgress, progressSource, c
   };
   const dragMeta: NonNullable<React.ComponentProps<typeof DirectoryBranch>['drag']> = {
     ...dropTarget,
+    isDragging: () => isDraggingEntry(root.rootId),
     onDragStart: (entry, event) => onDragStartEntry(root.rootId, { ...entry, rootId: root.rootId }, event),
     onDragEnd: () => onDragEnd(),
     onDrop: entry => onDropFolder(root.rootId, { ...entry, handle: entry.handle as FileSystemDirectoryHandle, rootId: root.rootId }),
@@ -413,7 +419,7 @@ export default function FolderSidebar({ beforeModifyEntry, onOpenFile, onOpenFil
     const handle: MovableHandle = entry.handle;
     if (!handle.move) throw new Error(t('ui:directoryMenu.moveUnsupported'));
     const oldPath = entry.path.replace(/\/$/, '');
-    if ((await entriesOf(parent, [])).entries.some(child => child.name === nextName)) throw new Error(t('ui:directoryMenu.nameExists'));
+    if (await hasListedDirectoryEntry(parent, nextName)) throw new Error(t('ui:directoryMenu.nameExists'));
     await handle.move(parent, nextName);
     entry.refreshParent();
     destination?.refresh();
@@ -470,7 +476,7 @@ export default function FolderSidebar({ beforeModifyEntry, onOpenFile, onOpenFil
       const parent = create && entry.handle.kind === 'directory' ? entry.handle : entry.parent;
       if (!parent) return;
       if (create) {
-        if ((await entriesOf(parent, [])).entries.some(child => child.name === nextName)) throw new Error(t('ui:directoryMenu.nameExists'));
+        if (await hasListedDirectoryEntry(parent, nextName)) throw new Error(t('ui:directoryMenu.nameExists'));
         await parent.getDirectoryHandle(nextName, { create: true });
         entry.refresh();
       } else {
@@ -525,7 +531,7 @@ export default function FolderSidebar({ beforeModifyEntry, onOpenFile, onOpenFil
           onFiles={fileAccess.pending?.onFiles || onOpenFiles} onOpenHandles={fileAccess.pending ? undefined : onOpenHandles} beforePick={fileAccess.pending ? undefined : beforePickOpen} pickerOptions={openPickerOptions} inputProps={pickerInputProps} />
       </>}
       {rootState?.roots.map(root => <RootGroup key={root.rootId} root={root} access={rootState.access[root.rootId]} progress={rootState.progress[root.rootId]} progressSource={progressSource} coverage={rootState.coverage.find(coverage => coverage.rootId === root.rootId)} disabled={disabled || operating} stickyLevels={stickyLevels}
-        onOpenFile={(handle, path, parent) => openFile(handle, path, parent, root.rootId)} onEntryContextMenu={(position, entry) => openEntryMenu(position, { ...entry, rootId: root.rootId })} onDragStartEntry={startDrag} dropState={dropStateFor} hoverDrag={hoverDrag} isDropHovered={path => dragOver?.rootId === root.rootId && dragOver.path === path} onDragEnd={clearDrag} onDropFolder={dropIntoFolder} isFileSupported={isFileSupported}
+        onOpenFile={(handle, path, parent) => openFile(handle, path, parent, root.rootId)} onEntryContextMenu={(position, entry) => openEntryMenu(position, { ...entry, rootId: root.rootId })} onDragStartEntry={startDrag} isDraggingEntry={rootId => dragSourceRef.current?.rootId === rootId} dropState={dropStateFor} hoverDrag={hoverDrag} isDropHovered={path => dragOver?.rootId === root.rootId && dragOver.path === path} onDragEnd={clearDrag} onDropFolder={dropIntoFolder} isFileSupported={isFileSupported}
         reveal={rootState.focusRoot?.rootId === root.rootId && rootState.focusRoot.relPath ? { path: rootState.focusRoot.relPath, sequence: rootState.focusRoot.sequence } : undefined} focus={rootState.focusRoot?.rootId === root.rootId ? rootState.focusRoot.sequence : undefined} onRename={onRenameRoot} onActivate={onActivateRoot} onReadError={onRootReadError} onAttachOriginal={attachFolder} onReauthorize={onReauthorize} onWriteMarker={onWriteRootMarker} onRemove={onRemoveRoot} onReindex={onReindex} onChanges={onRootChanges} onSearch={onSearchRoot} reportError={cause => setError(errorDisplayMessage(cause))} />)}
       <Snackbar open={!!notice} autoHideDuration={6000} onClose={() => setNotice(null)}><Alert severity="info" onClose={() => setNotice(null)}>{notice}</Alert></Snackbar>
       {pendingRecords.length > 0 && <Alert data-testid="folder-move-record-pending" severity="warning" action={<Button data-testid="folder-move-record-retry" color="inherit" size="small" disabled={operating} onClick={() => void retryPendingRecords()}>{t('collab:projectReferences.retryRecord')}</Button>}>{t('collab:projectReferences.moveRecordPending', { count: pendingRecords.length, name: pendingRecords[0].name })}</Alert>}

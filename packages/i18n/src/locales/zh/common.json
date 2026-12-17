@@ -1,5 +1,6 @@
 {
   "loadingState": {
+    "calculationFailed": "计算失败。",
     "layout": "正在调整视图布局",
     "product": "MolBench",
     "loading": "正在加载…",

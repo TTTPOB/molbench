@@ -1,74 +1,104 @@
-import { analyzeEditBiology } from '@molbench/core/biologicalChecks';
+import { getLanguage } from '@molbench/i18n/runtime';
+import { defineTask } from '@molbench/ui/background';
 import { analysisInputKey } from '@molbench/utils/annotatedSequence';
+import { createDraftCheckExecutor, type DraftCheckFacts } from './draftBiology/executor.ts';
 
+const createClient = defineTask(
+  () => new Worker(new URL('./draftBiology/draftChecks.worker.ts', import.meta.url), { type: 'module' }),
+  createDraftCheckExecutor,
+);
 const pending: { status: 'pending'; checks: null } = { status: 'pending', checks: null };
 type BiologyState = ReturnType<ReturnType<typeof import('@molbench/core/document/controller').createCollabController>['getState']>;
 type BiologyInput = Pick<BiologyState, 'draft' | 'project'>;
-type BiologyResult = typeof pending | { status: 'ready'; checks: ReturnType<typeof analyzeEditBiology> } | { status: 'error'; checks: null; error: string };
-const dependencies = ({ draft, project }: BiologyInput): readonly unknown[] | null | undefined => draft && [draft.baseSequenceData, draft.sequenceData, draft.targetId,
-  project.strategy.primers, project.strategy.sources, project.strategy.sequences, project.primerDesigns];
+type BiologyResult = typeof pending | { status: 'ready'; checks: Awaited<ReturnType<ReturnType<typeof createDraftCheckExecutor>>> } | { status: 'error'; checks: null; error: unknown; retry: () => void };
+type Entry = { facts: DraftCheckFacts; result: BiologyResult };
+type ProjectFacts = NonNullable<DraftCheckFacts[2]['project']>;
+const projectCache = new WeakMap<BiologyInput['project'], ProjectFacts>();
+const inputCache = new WeakMap<NonNullable<BiologyInput['draft']>, { project: BiologyInput['project']; facts: DraftCheckFacts }>();
+
+function projectFacts(project: BiologyInput['project']): ProjectFacts {
+  const cached = projectCache.get(project);
+  if (cached) return cached;
+  const { primers, sources, sequences } = project.strategy;
+  const { primerDesigns, replayRecipes, pendingRecompute } = project;
+  // Project only the check context, not document/history/file/attachment objects or unrelated molecule content.
+  const facts: ProjectFacts = {
+    primerDesigns: primerDesigns.map(({ id, bindings }) => ({ id, bindings })), pendingRecompute,
+    replayRecipes: Object.fromEntries(Object.entries(replayRecipes ?? {}).map(([id, { inputIds, sequenceIds, basisSequenceIds, primers }]) =>
+      [id, { inputIds, sequenceIds, basisSequenceIds, primers }])),
+    strategy: {
+      primers: primers.map(({ id, name, sequence }) => ({ id, name, sequence, bindings: [] })),
+      sources: sources.map(({ id, type, input, forward_primer, reverse_primer, overlap_pcr }) => ({ id, type, input, forward_primer, reverse_primer, overlap_pcr })),
+      sequences: sequences.map(({ id, type, primerBindings }) => ({ id, type, primerBindings })),
+    },
+  };
+  projectCache.set(project, facts);
+  return facts;
+}
+
+function checkFacts({ draft, project }: BiologyInput): DraftCheckFacts | null {
+  if (!draft) return null;
+  const cached = inputCache.get(draft);
+  if (cached?.project === project) return cached.facts;
+  const molecule = ({ sequence, circular, features }: DraftCheckFacts[0]) => ({ sequence, circular, features, extraLines: [] });
+  const facts: DraftCheckFacts = [molecule(draft.baseSequenceData), molecule(draft.sequenceData), { targetId: draft.targetId, project: projectFacts(project) }];
+  inputCache.set(draft, { project, facts });
+  return facts;
+}
+
 const keys = new WeakMap<object, ReturnType<typeof analysisInputKey>>();
 const keyOf = (value: unknown) => {
   if (!value || typeof value !== 'object') return value;
   if (!keys.has(value)) keys.set(value, analysisInputKey(value));
   return keys.get(value);
 };
-// Selection-only updates keep the identity fast path and never serialize analysis inputs.
-const same = (left: ReturnType<typeof dependencies> | undefined, right: ReturnType<typeof dependencies> | undefined) => left === right || !!left && !!right && left.every((value, index) =>
-  value === right[index] || keyOf(value) === keyOf(right[index]));
+// Compare exactly what goes to the worker. Stable snapshots skip comparison entirely, and strings need no serialization.
+const same = (left: DraftCheckFacts, right: DraftCheckFacts | null) => left === right || !!right && left.every((fields, index) =>
+  Object.entries(fields).every(([key, value]) => {
+    const other = Reflect.get(right[index], key);
+    return value === other || keyOf(value) === keyOf(other);
+  }));
 
 /** Current-version display facts only; confirmation still computes its authoritative project in core. */
-export function createDraftBiology(runtime: { disposed?: boolean; snapshot: BiologyInput; error: (cause: unknown) => unknown; dirty?: boolean; publish?: () => unknown }) {
-  let entry: { dependencies: ReturnType<typeof dependencies>; result: BiologyResult } | null = null;
-  let frame: number | null = null, idle: number | null = null;
-  let timer: ReturnType<typeof setTimeout> | null = null;
+export function createDraftBiology(runtime: { disposed?: boolean; snapshot: BiologyInput; dirty?: boolean; publish?: () => unknown }) {
+  let entry: Entry | null = null;
+  let client: ReturnType<typeof createClient> | undefined;
   const listeners = new Set<() => void>();
+  const read = (state: BiologyInput) => !state.draft ? null : entry && same(entry.facts, checkFacts(state)) ? entry.result : pending;
   const cancel = () => {
-    if (frame !== null) cancelAnimationFrame(frame);
-    if (idle !== null) cancelIdleCallback(idle);
-    if (timer !== null) clearTimeout(timer);
-    frame = idle = timer = null;
+    entry = null;
+    client?.dispose();
+    client = undefined;
   };
-  const read = (state: BiologyInput) => same(entry?.dependencies, dependencies(state)) ? entry?.result ?? null : pending;
   const update = (state: BiologyInput) => {
-    const next = dependencies(state);
-    if (same(entry?.dependencies ?? null, next ?? null)) {
-      if (entry) entry.dependencies = next;
-      return;
-    }
-    cancel();
-    entry = next ? { dependencies: next, result: pending } : null;
-    if (!entry) return;
-    const job = entry;
-    const run = () => {
-      const { draft, project } = runtime.snapshot;
-      if (runtime.disposed || entry !== job || !draft || !same(job.dependencies, dependencies(runtime.snapshot))) return;
-      idle = timer = null;
-      try {
-        job.result = { status: 'ready', checks: analyzeEditBiology(draft.baseSequenceData, draft.sequenceData, { project, targetId: draft.targetId }) };
-      } catch (error) {
-        // A deferred failure must be visible, not leave the warning area pending forever.
-        const message = error !== null && typeof error === 'object' && 'message' in error && typeof error.message === 'string' && error.message;
-        job.result = { status: 'error', checks: null, error: message || String(error) };
-        runtime.error(error);
-      }
+    const facts = checkFacts(state);
+    if (!facts) { cancel(); return; }
+    if (runtime.disposed) return;
+    if (entry && same(entry.facts, facts)) { entry.facts = facts; return; }
+    const job: Entry = entry = { facts, result: pending };
+    const settle = (result: BiologyResult) => {
+      if (runtime.disposed || entry !== job) return;
+      job.result = result;
+      if (!same(job.facts, checkFacts(runtime.snapshot))) return;
       listeners.forEach(listener => listener());
       runtime.dirty = true;
       runtime.publish?.();
     };
-    const afterPaint = () => {
-      if (runtime.disposed || entry !== job) return;
-      frame = timer = null;
-      if (typeof globalThis.requestIdleCallback === 'function') idle = requestIdleCallback(run, { timeout: 250 });
-      else timer = setTimeout(run, 0);
+    const retry = () => {
+      if (entry !== job || !same(job.facts, checkFacts(runtime.snapshot))) return;
+      entry = null;
+      update(runtime.snapshot);
+      listeners.forEach(listener => listener());
     };
-    // An idle callback scheduled from rAF runs after this frame's rendering work.
-    if (typeof globalThis.requestAnimationFrame === 'function') frame = requestAnimationFrame(afterPaint);
-    else timer = setTimeout(afterPaint, 0);
+    client ??= createClient();
+    void client.run({ facts, language: getLanguage() ?? 'en' }).then(
+      checks => settle({ status: 'ready', checks }),
+      (error: unknown) => settle({ status: 'error', checks: null, error, retry }),
+    );
   };
   return {
     read, update,
     subscribe: (listener: () => void) => { listeners.add(listener); return () => listeners.delete(listener); },
-    dispose: () => { cancel(); entry = null; listeners.clear(); },
+    dispose: () => { cancel(); listeners.clear(); },
   };
 }

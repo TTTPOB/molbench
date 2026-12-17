@@ -53,6 +53,7 @@ export interface CircularDrawScene extends CircularCallbacks {
   readonly zoomLevel: number;
   readonly rotationRadians: number;
   readonly overlay: DrawingOverlay;
+  readonly renderAxisOverlay?: (radius: number) => ReactNode;
   readonly selectionLayer?: DrawingRange;
   readonly caretPosition?: number;
   readonly additionalSelectionLayers?: readonly DrawingRange[];

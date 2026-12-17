@@ -41,11 +41,14 @@ interface ParameterInputs {
 type SearchState = { key: string | null; result: BindingEvidence | null; phase: string };
 
 import { referencedPrimer } from '@molbench/utils/manualPrimer';
-import { getPrimerRestrictionSites, primerRestrictionSiteTitle } from '@molbench/utils/primerRestrictionSites';
+import { primerRestrictionSiteTitle } from '@molbench/utils/primerRestrictionSites';
 import ManualPrimerExtensions from './ManualPrimerExtensions';
 import PrimerSequenceTools, { replacePrimerInputText } from './PrimerSequenceTools';
 import PrimerEnzymeSelector from './PrimerEnzymeSelector.tsx';
 import usePrimerComparisonCounts from './usePrimerComparisonCounts';
+import usePrimerOligoSites from './usePrimerOligoSites';
+import type { PrimerRestrictionSite } from './primerRestrictionTasks.ts';
+import LoadingState from '../LoadingState';
 import EnzymeTooltip from '../form/EnzymeTooltip';
 import PrimerBindingPreview from './PrimerBindingPreview';
 import { primerRestrictionColor } from './PrimerRestrictionOverlay';
@@ -57,6 +60,8 @@ const notesFromRows = (rows: ReturnType<typeof noteRows>) => rows.reduce<Record<
   return notes;
 }, {});
 const validBases = (bases: string) => !!bases && dnaNonEmpty.test(bases);
+const emptyCounts: Record<string, number> = {};
+const noRestrictionSites: readonly PrimerRestrictionSite[] = [];
 const getPreviewMessages = (): Partial<Record<string, readonly [string, string]>> => ({
   pending: [t('ui:calculating_binding'), t('ui:checking_the_current_template_results_update_automatically_on_completion')],
   nohit: [t('ui:no_binding_detected'), t('ui:adjust_the_primer_or_detection_parameters_or_choose_save_primer_only_below')],
@@ -118,23 +123,25 @@ export function ManualPrimerDialogContent({ initialValues = {}, sequenceData, re
     editedPrimerId: initialValues.originalPrimerId ?? reference?.id, sources, primers: bank, pcrContext,
     currentSourceId: callbacks.getPrimerEnzymeSourceId(), currentPair: callbacks.getPrimerEnzymePair(),
     calculateProduct: onCalculateProduct || callbacks.calculatePrimerEnzymeProduct, catalog });
-  const allRestrictionSites = React.useMemo(() => analyzeCatalog && catalogPhase === 'ready' && validBases(bases) ? getPrimerRestrictionSites(bases, catalog.entries.map(enzyme => enzyme.name), catalog.byName) : [], [analyzeCatalog, bases, catalog, catalogPhase]);
-  const countsByName = React.useMemo(() => allRestrictionSites.reduce<Record<string, number>>((counts, site) => { const key = site.name.toLowerCase(); counts[key] = (counts[key] || 0) + 1; return counts; }, {}), [allRestrictionSites]);
-  const shownEnzymes = React.useMemo(() => directEnzymes ? enzymeFilter.names : selectEnzymeNames(catalog.byName, countsByName, enzymeFilter, groups).map(name => catalog.byName[name].name), [directEnzymes, enzymeFilter, catalog, countsByName, groups]);
+  const oligoNames = analyzeCatalog ? undefined : enzymeFilter.names;
+  const oligo = usePrimerOligoSites(catalogPhase === 'ready' && validBases(bases) ? bases : null, catalog, oligoNames);
+  const oligoFacts = oligo.phase === 'ready' ? oligo.value : null;
+  const countsByName = oligoFacts?.counts ?? (oligo.phase === 'unrequested' ? emptyCounts : undefined);
+  const shownEnzymes = React.useMemo(() => directEnzymes ? enzymeFilter.names : countsByName
+    ? selectEnzymeNames(catalog.byName, countsByName, enzymeFilter, groups).map(name => catalog.byName[name].name) : [],
+  [directEnzymes, enzymeFilter, catalog, countsByName, groups]);
   const setShownEnzymes = (update: React.SetStateAction<string[]>) => setEnzymeFilter({ ...enzymeDisplayPresets.all, source: 'specified', names: typeof update === 'function' ? update(shownEnzymes) : update });
   const restrictionSites = React.useMemo(() => {
-    if (analyzeCatalog) { const names = new Set(shownEnzymes.map(name => name.toLowerCase())); return allRestrictionSites.filter(site => names.has(site.name.toLowerCase())); }
-    return catalogPhase === 'ready' && validBases(bases) ? getPrimerRestrictionSites(bases, shownEnzymes, catalog.byName) : [];
-  }, [analyzeCatalog, allRestrictionSites, bases, shownEnzymes, catalog, catalogPhase]);
+    if (!oligoFacts) return noRestrictionSites;
+    const names = new Set(shownEnzymes.map(name => name.toLowerCase()));
+    return oligoFacts.sites.filter(site => names.has(site.name.toLowerCase()));
+  }, [oligoFacts, shownEnzymes]);
   const enzymeSummary = (enzyme: string) => {
     if (catalogPhase !== 'ready') return t(catalogPhase === 'loading' ? 'ui:retrieving_enzymes' : 'ui:could_not_retrieve_enzymes_from_server');
-    if (!validBases(bases)) return t('ui:enzyme_waiting_for_primer', { enzyme: enzyme });
-    const sites = restrictionSites.filter(site => site.name === enzyme);
+    if (!validBases(bases)) return t('ui:enzyme_waiting_for_primer', { enzyme });
+    if (!oligoFacts) return t(oligo.phase === 'error' ? 'common:loadingState.calculationFailed' : 'common:loadingState.loading');
+    const sites = restrictionSites.filter(site => site.name.toLowerCase() === enzyme.toLowerCase());
     return sites.length ? sites.map(primerRestrictionSiteTitle).join('\n') : t('ui:enzyme_no_recognition_site', { enzyme: enzyme });
-  };
-  const chooseInsertionEnzyme = (enzyme: string | null) => {
-    setSelectedEnzyme(enzyme);
-    if (enzyme) setShownEnzymes(previous => previous.includes(enzyme) ? previous : [...previous, enzyme]);
   };
   const insertedCaret = React.useRef<number | null>(null);
   // This input deliberately rejects whitespace instead of normalizing it. For
@@ -256,7 +263,6 @@ export function ManualPrimerDialogContent({ initialValues = {}, sequenceData, re
   });
   const insertAtCaret = ({ sequence, features }: { sequence: string; features: Annotation[] }) => {
     const insertedEnzymes = features.flatMap(feature => feature.type === 'restriction_site' && typeof feature.name === 'string' ? [feature.name] : []);
-    if (insertedEnzymes.length) setShownEnzymes(previous => [...new Set([...previous, ...insertedEnzymes])]);
     const start = Math.min(inputSelection.start, bases.length), end = Math.min(inputSelection.end, bases.length);
     const edit = applyCanonicalSequenceEdit(normalizeSequenceData({ sequence: bases, circular: false, features: visibleFeatures }), normalizeEditEvent({
       kind: 'splice', ...(start === end ? { boundary: { position: start } } : { span: { start, end } }),
@@ -267,6 +273,8 @@ export function ManualPrimerDialogContent({ initialValues = {}, sequenceData, re
       setError(t('ui:primerSelection.editFailed'));
       return;
     }
+    // Only an explicit list can be extended. A preset must still derive its names from the updated input.
+    if (directEnzymes && insertedEnzymes.length) setShownEnzymes(previous => [...new Set([...previous, ...insertedEnzymes])]);
     setOligoFeatures(annotationList(edit.sequenceData.features));
     insertedCaret.current = start + sequence.length;
     setInsertAnchor(null);
@@ -327,7 +335,7 @@ export function ManualPrimerDialogContent({ initialValues = {}, sequenceData, re
         </Box>
         <PrimerSequenceTools inputRef={sequenceInput} value={bases} disabled={queryLocked} />
         <Popover open={!!insertAnchor} anchorEl={insertAnchor} onClose={() => setInsertAnchor(null)} disableRestoreFocus transitionDuration={0} TransitionProps={{ onExited: finishInsertion }} anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }} transformOrigin={{ vertical: 'top', horizontal: 'right' }}>
-          <ManualPrimerExtensions readOnly={queryLocked} onInsert={insertAtCaret} enzyme={selectedEnzyme} onEnzymeChange={chooseInsertionEnzyme} selection={inputSelection} coordinateContext={{ length: bases.length, circular: false }} />
+          <ManualPrimerExtensions readOnly={queryLocked} onInsert={insertAtCaret} enzyme={selectedEnzyme} onEnzymeChange={setSelectedEnzyme} selection={inputSelection} coordinateContext={{ length: bases.length, circular: false }} />
         </Popover>
         <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
           <Typography variant="body2" sx={{ color: 'text.secondary' }}>{bases.length} nt　{gc}% GC{primerCaret !== null ? t('ui:caret') + primerCaret + ' / ' + bases.length : ''}</Typography>
@@ -339,16 +347,18 @@ export function ManualPrimerDialogContent({ initialValues = {}, sequenceData, re
           </Stack>
         </Stack>
         {shownEnzymes.length > 0 && <Stack direction="row" spacing={.5} flexWrap="wrap" useFlexGap sx={{ maxHeight: 80, overflowY: 'auto' }} aria-label={t('ui:enzymes_displayed_in_the_diagram')}>{shownEnzymes.map((enzyme, index) => <EnzymeTooltip placement={undefined} key={enzyme} enzyme={catalog.byName[enzyme.toLowerCase()]} summary={enzymeSummary(enzyme)}><Chip label={enzyme} size="small" sx={{ borderLeft: `3px solid ${primerRestrictionColor(index)}` }} onDelete={queryLocked ? undefined : () => setShownEnzymes(previous => previous.filter(name => name !== enzyme))} /></EnzymeTooltip>)}</Stack>}
+        {!enzymeDisplayAnchor && (oligo.phase === 'pending' || oligo.phase === 'error') && <LoadingState variant="inline" layout="inline"
+          error={oligo.phase === 'error' ? t('common:loadingState.calculationFailed') : undefined} onRetry={oligo.phase === 'error' ? oligo.retry : undefined} />}
         <Popover open={!!enzymeDisplayAnchor} anchorEl={enzymeDisplayAnchor} onClose={() => setEnzymeDisplayAnchor(null)} anchorOrigin={{ vertical: 'bottom', horizontal: 'left' }}>
           <Box sx={{ p: 2, width: 420, maxWidth: 'calc(100vw - 48px)', boxSizing: 'border-box' }}>
-            <PrimerEnzymeSelector value={shownEnzymes} disabled={queryLocked} onChange={setShownEnzymes} filter={enzymeFilter} onFilterChange={setEnzymeFilter} countsByName={countsByName} comparison={comparison} />
+            <PrimerEnzymeSelector value={shownEnzymes} disabled={queryLocked} onChange={setShownEnzymes} filter={enzymeFilter} onFilterChange={setEnzymeFilter} countsByName={oligoFacts?.counts} comparison={comparison} oligo={oligo} namesUnavailable={!directEnzymes && countsByName === undefined} />
             <Typography variant="caption" sx={{ display: 'block', mt: 1, color: 'text.secondary' }}>{t('ui:shows_recognition_sites_on_the_complete_primer_including_unpaired_sequence_does_not_m')}</Typography>
           </Box>
         </Popover>
         {!!bases && phase !== 'hits' && <Typography variant="body2" role="status" sx={{ color: 'text.secondary' }}>{phase === 'pending' ? t('ui:updating_template_binding') : phase === 'stale' || phase === 'uncomputed' ? t('ui:binding_diagram_updates_automatically_after_edits') : phase === 'nohit' ? t('ui:no_binding_detected_under_current_conditions') : phase === 'error' ? (readOnly ? t('ui:binding_calculation_failed_adjust_conditions_or_retry') : t('ui:binding_calculation_failed_retry_or_save_the_primer_only')) : phase === 'unknown' ? t('ui:current_binding_status_unknown') : t('ui:current_input_or_parameters_do_not_support_binding_calculation')}</Typography>}
       </Stack>
       <Box data-testid="primer-preview-slot" sx={{ flex: hasBindingPreview ? '1 0 260px' : '1 0 112px', minHeight: 0, mx: 2, mb: 1 }}>
-          {result?.status === 'hits' ? <PrimerBindingPreview result={result} sequenceData={sequenceData} primer={bases} name={name || t('ui:primer')} primerKey={editKey} restrictionEnzymes={shownEnzymes} showRestrictionSites={showRestrictionSites} primerCaret={validOligo ? primerCaret : null} onPrimerCaretChange={locatePrimerCaret} onInspect={onInspect || ((candidate, query) => callbacks.getInspectPrimerBinding()?.({ sequenceId: sequenceData.id, templateLocation: candidate.templateLocation, query }))} />
+          {result?.status === 'hits' ? <PrimerBindingPreview result={result} sequenceData={sequenceData} primer={bases} name={name || t('ui:primer')} primerKey={editKey} restrictionEnzymes={shownEnzymes} restrictionSites={restrictionSites} showRestrictionSites={showRestrictionSites} primerCaret={validOligo ? primerCaret : null} onPrimerCaretChange={locatePrimerCaret} onInspect={onInspect || ((candidate, query) => callbacks.getInspectPrimerBinding()?.({ sequenceId: sequenceData.id, templateLocation: candidate.templateLocation, query }))} />
             : <Box aria-label={t('ui:binding_preview_status')} sx={{ height: '100%', boxSizing: 'border-box', bgcolor: 'background.default', border: 1, borderColor: 'divider', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', p: 1.5, gap: .5, textAlign: 'center' }}>
               <Typography component="h3" variant="subtitle1" sx={{ fontWeight: 600 }}>{emptyPreview[0]}</Typography>
               <Typography variant="body2" sx={{ maxWidth: 460, color: 'text.secondary' }}>{emptyPreview[1]}</Typography>

@@ -11,11 +11,11 @@ type WindowProps = React.ComponentProps<typeof PrimerBindingWindow>;
 type Props = {
   result: Parameters<typeof primerBindingProjection>[1]; sequenceData: Parameters<typeof primerBindingProjection>[0]; primer: string; name?: string; primerKey?: string;
   onInspect?: (candidate: BindingCandidate, context: { result: BindingEvidence; primer: { key: string; name: string; sequence: string } }) => unknown;
-} & Pick<WindowProps, 'primerCaret' | 'onPrimerCaretChange' | 'restrictionEnzymes'> & { showRestrictionSites?: boolean };
+} & Pick<WindowProps, 'primerCaret' | 'onPrimerCaretChange' | 'restrictionEnzymes' | 'restrictionSites'> & { showRestrictionSites?: boolean };
 
 // Candidate browsing is a view action. The original search/DP stays untouched,
 // and saving still consumes every renderable hit, not the displayed index.
-export default function PrimerBindingPreview({ result, sequenceData, primer, name, primerKey, onInspect, primerCaret = null, onPrimerCaretChange, restrictionEnzymes = [], showRestrictionSites = true }: Props) {
+export default function PrimerBindingPreview({ result, sequenceData, primer, name, primerKey, onInspect, primerCaret = null, onPrimerCaretChange, restrictionEnzymes = [], restrictionSites, showRestrictionSites = true }: Props) {
   const { t } = useTranslation('ui');
   const [index, setIndex] = React.useState(0);
   React.useEffect(() => setIndex(0), [result]);
@@ -76,7 +76,7 @@ export default function PrimerBindingPreview({ result, sequenceData, primer, nam
       </Stack>
       <Box ref={viewport} data-testid="primer-binding-viewport" sx={{ overflow: 'auto', flex: 1, minHeight: 0 }}>
         <PrimerBindingWindow sequenceData={projection.sequenceData} windowRanges={projection.windowRanges}
-          primer={primer} restrictionEnzymes={showRestrictionSites && result.primer === primer ? restrictionEnzymes : []}
+          primer={primer} restrictionEnzymes={showRestrictionSites && result.primer === primer ? restrictionEnzymes : []} restrictionSites={restrictionSites}
           primerCaret={result.primer === primer ? primerCaret : null} primerLength={primer.length} primerStrand={candidate.strand}
           onPrimerCaretChange={result.primer === primer ? onPrimerCaretChange : undefined} />
       </Box>

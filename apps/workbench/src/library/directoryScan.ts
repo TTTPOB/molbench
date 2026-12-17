@@ -1,3 +1,4 @@
+import { watchWorker } from '@molbench/ui/background';
 import type { DirectoryManifest, DirectoryScanRequest } from './directoryManifest.ts';
 import type { DirectoryScanReply, DirectoryWorkerRequest } from './directoryScan.worker.ts';
 
@@ -31,8 +32,7 @@ export function createDirectoryScanner() {
         else task.reject(Object.assign(new Error(data.error.message), data.error));
       }
     };
-    worker.onerror = event => { event.preventDefault(); fail(new Error(event.message)); };
-    worker.onmessageerror = () => fail(new Error('DIRECTORY_SCAN_MESSAGE_FAILED'));
+    watchWorker(worker, fail);
     return worker;
   };
   const scan: Scan = (request, signal, progress) => {

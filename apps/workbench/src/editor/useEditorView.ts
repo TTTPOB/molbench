@@ -10,7 +10,8 @@ export function useCanonicalEditorView(editorName: string) {
   const snapshot = useSyncExternalStore(views.state.subscribe, read, read), key = views.key(editorName);
   const select = useCallback((value: ViewSelection | null, intent: ViewIntent = 'user') => views.select(editorName, value, intent), [views, editorName]);
   const camera = useCallback((pane: string, value: Camera, intent: ViewIntent = 'user') => views.state.camera(views.key(editorName), pane, value, intent), [views, editorName]);
-  return useMemo(() => ({ snapshot, select, camera, key }), [snapshot, select, camera, key]);
+  const interactionVersion = views.state.interactionVersion(key);
+  return useMemo(() => ({ snapshot, select, camera, key, interactionVersion }), [snapshot, select, camera, key, interactionVersion]);
 }
 
 type RowDensity = typeof import('../preferences/browserPreferences.ts').preferenceDefaults['minBasesPerRow'] | undefined;

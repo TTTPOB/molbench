@@ -19,19 +19,23 @@ export function createEditorViewState({ defaults = {}, preferences }: {
 }) {
   let globalDefaults: DisplaySettings = immutable({ ...sharedDisplayDefaults, ...defaults });
   let version = 0, generation = 0, navigationRequest = 0;
-  const entries = new Map<ViewKey, { value: ViewSnapshot; generation: number; appliedRequestIdByPane: Record<string, number> }>();
+  const entries = new Map<ViewKey, { value: ViewSnapshot; generation: number; reading: number; appliedRequestIdByPane: Record<string, number> }>();
   const listeners = new Set<() => void>();
   const consumed = new WeakSet<RestoreTicket>();
   const displays = new Map<ViewKey, { local: DisplaySettings; defaults: DisplaySettings; value: DisplaySettings }>();
   const entry = (key: ViewKey) => {
     let current = entries.get(key);
-    if (!current) { current = { value: empty, generation: ++generation, appliedRequestIdByPane: {} }; entries.set(key, current); }
+    if (!current) { current = { value: empty, generation: ++generation, reading: 0, appliedRequestIdByPane: {} }; entries.set(key, current); }
     return current;
   };
   const publish = () => { version += 1; for (const listener of listeners) listener(); };
   const change = (key: ViewKey, next: ViewSnapshot, intent: ViewIntent, preferencePatch: Partial<ViewSnapshot> = {}) => {
     const current = entry(key);
-    if (intent === 'user' || intent === 'correction') current.generation = ++generation;
+    if (intent === 'user' || intent === 'correction') {
+      current.generation = ++generation;
+      // Presentation preferences invalidate restoration, but do not supersede a pending Find step.
+      if ('selection' in preferencePatch || 'panes' in preferencePatch) current.reading = generation;
+    }
     if (equal(current.value, next)) {
       if (intent === 'user') preferences.writeView(key, preferencePatch);
       return;
@@ -52,7 +56,7 @@ export function createEditorViewState({ defaults = {}, preferences }: {
     getSnapshot: () => version,
     invalidate: publish,
     beginInteraction(key: ViewKey) {
-      const current = entry(key); current.generation = ++generation;
+      const current = entry(key); current.reading = current.generation = ++generation;
       if (current.value.fields.navigation) change(key, { ...current.value, fields: { ...current.value.fields, navigation: null } }, 'projection');
     },
     navigate(key: ViewKey, selection: ViewSelection | null, options: Pick<ViewNavigation, 'edge' | 'sourcePaneId' | 'heldSourceViewKind'> = { edge: 'active' }) {
@@ -133,6 +137,7 @@ export function createEditorViewState({ defaults = {}, preferences }: {
       change(key, { ...current, display }, intent, { display: localPatch });
       if (defaultsChanged && before === version) publish();
     },
+    interactionVersion: (key: ViewKey) => entry(key).reading,
     beginRestore(key: ViewKey): RestoreTicket { return Object.freeze({ key, generation: entry(key).generation }); },
     restore(ticket: RestoreTicket, value: Partial<ViewSnapshot>) {
       if (consumed.has(ticket)) return false;

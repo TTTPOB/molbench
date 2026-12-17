@@ -1,9 +1,10 @@
 import React from 'react';
 import { createEffectiveContent } from '@molbench/core/editor/effectiveContent';
-import { createRowAnalysis } from '@molbench/core/editor/analysis';
-import { createSearchAnalysis } from '@molbench/core/editor/search';
+import { useBackgroundRowAnalysis } from '@molbench/ui/editor/backgroundRows';
+import { useEditorSearch } from './useEditorSearch.ts';
 import { defaultFindState, type DocumentViewState, type DisplaySettings, type FindState } from '@molbench/core/editor/viewTypes';
-import SequenceAnalysisContext, { type AnalysisDemand, type RequestedFacts, type SequenceAnalysis } from '@molbench/ui/editor/SequenceAnalysisContext';
+import SequenceAnalysisContext, { type AnalysisDemand, type SequenceAnalysis } from '@molbench/ui/editor/SequenceAnalysisContext';
+import type { RequestedFacts } from '@molbench/ui/background';
 import type { Analysis } from '@molbench/core/editor/types';
 import { useSourceColoring } from '@molbench/ui/editor/sourceColoring';
 import { useWorkbenchView } from '@molbench/ui/components/WorkbenchViewContext';
@@ -46,7 +47,6 @@ function OwnedSequenceAnalysis({ owner, getSource, subscribeSource, children }: 
   const sequenceId = current?.sequenceId, molecule = current?.molecule;
   const source = React.useMemo<DocumentSource|null>(() => sequenceId === undefined || molecule === undefined ? null : { sequenceId, molecule }, [sequenceId, molecule]);
   const sourceColoring = useSourceColoring(source);
-  const search=React.useMemo(()=>({searchText:find.searchText,dnaOrAA:find.dnaOrAA,ambiguousOrLiteral:find.ambiguousOrLiteral,mismatchesAllowed:find.mismatchesAllowed}),[find.searchText,find.dnaOrAA,find.ambiguousOrLiteral,find.mismatchesAllowed]);
   const paint = React.useContext(PrimerDisplayContext);
   const catalogState: ReturnType<typeof useEnzymeCatalog> & { error?: unknown } = useEnzymeCatalog();
   const [requested, setRequested] = React.useState({ cutsites: false, orfs: false });
@@ -74,22 +74,22 @@ function OwnedSequenceAnalysis({ owner, getSource, subscribeSource, children }: 
   const settings = React.useMemo(() => ({ frames, orfs: orfsRequested ? orfSettings : undefined,
     catalog: cutsRequested && catalogState.phase === 'ready' ? catalogState.catalog.byName : undefined }),
   [frames, orfsRequested, orfSettings, cutsRequested, catalogState.phase, catalogState.catalog.byName]);
-  const derive = React.useMemo(() => createEffectiveContent(), []), analyze = React.useMemo(() => createRowAnalysis(), []);
+  const derive = React.useMemo(() => createEffectiveContent(), []);
   const content = React.useMemo(() => molecule ? derive(molecule) : null, [derive, molecule]);
   // External-store DNA can advance before its parent publishes matching primer paint.
   const projections = primerPaintMatchesTemplate(paint, sequenceId, molecule) ? paint?.projections : undefined;
-  const analysis = React.useMemo(() => content ? analyze(content, undefined, projections, settings) : null, [analyze, content, projections, settings]);
-  const deriveSearch=React.useMemo(()=>createSearchAnalysis(),[]);
-  const sequence=content?.sequence,circular=content?.circular,isProtein=content?.molecule.isProtein,proteinSequence=content?.molecule.proteinSequence;
-  const searchInput=React.useMemo(()=>sequence===undefined||circular===undefined?null:{sequence,circular,isProtein,proteinSequence},[sequence,circular,isProtein,proteinSequence]);
-  const searchFacts=React.useMemo(()=>searchInput?deriveSearch(searchInput,search):null,[deriveSearch,searchInput,search]);
+  const facts = useBackgroundRowAnalysis(content, undefined, projections, settings);
+  const sequence = content?.sequence, circular = content?.circular, isProtein = molecule?.isProtein, proteinSequence = molecule?.proteinSequence;
+  const searchInput = React.useMemo(() => sequence === undefined || circular === undefined ? null : { sequence, circular, isProtein, proteinSequence },
+    [sequence, circular, isProtein, proteinSequence]);
+  const search = useEditorSearch(searchInput, find);
   let value: SequenceAnalysis = unavailable;
-  if (source && analysis && searchFacts) {
+  if (source && facts.analysis) {
     const cutsites: RequestedFacts<Analysis['cutsites']> = !cutsRequested ? { phase: 'unrequested' }
-      : catalogState.phase === 'ready' ? { phase: 'ready', value: analysis.cutsites }
+      : catalogState.phase === 'ready' ? facts.cutsites
       : catalogState.phase === 'error' ? { phase: 'error', error: catalogState.error, retry: catalogState.retry } : { phase: 'pending' };
-    value = { phase: 'ready', source, analysis, display, rowDisplay, frames, orfSettings, find, search:searchFacts, catalog: catalogState.catalog, cutsites, sourceColoring,
-      orfs: orfsRequested ? { phase: 'ready', value: analysis.orfs } : { phase: 'unrequested' }, requestAnalysis };
+    value = { phase: 'ready', source, analysis: facts.analysis, display, rowDisplay, frames, orfSettings, find, search, catalog: catalogState.catalog,
+      cutsites, translations: facts.translations, orfs: facts.orfs, sourceColoring, requestAnalysis };
   }
   return <SequenceAnalysisContext.Provider value={value}>{children}</SequenceAnalysisContext.Provider>;
 }

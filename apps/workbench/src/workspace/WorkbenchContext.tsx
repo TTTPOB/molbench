@@ -3,7 +3,6 @@ import { useEditorPreference } from '../editor/useEditorView.ts';
 import React, { useEffect, useRef, useState } from 'react';
 import { useStore } from 'react-redux';
 import { useConfig } from '@molbench/ui/hooks/useConfig';
-import useSequencingProjection from '@molbench/ui/hooks/useSequencingProjection';
 import { createWorkbenchRuntime } from '../session/createRuntime.ts';
 import { businessErrorData } from '@molbench/protocol/errors';
 import { emptyRootsState } from '../library/browserRoots.ts';
@@ -64,7 +63,6 @@ function useWorkbenchValues() {
   const store = useStore<ReturnType<ReturnType<typeof import('../store/createStore.ts').createWorkbenchStore>['getState']>, Parameters<ReturnType<typeof import('../store/createStore.ts').createWorkbenchStore>['dispatch']>[0]>();
   const { externalRequestsEnabled, excludedDirectoryNames } = useConfig();
   const runtime: RuntimeOptions['runtime'] = useRef(null);
-  const prepareSequencing = useSequencingProjection();
 
   const initialView: WorkbenchConnectionState = { connected: false, connecting: true, takenOver: false, busy: false, error: '', syncing: false, pendingEditCount: 0, editSyncPaused: false, editResetPending: false, permissions: [] };
   const [view, setView] = useState<ConnectionView>(initialView);
@@ -145,18 +143,17 @@ function useWorkbenchValues() {
     finally { workspace.busy = false; setView(v => ({ ...v, busy: false })); workspace.publish?.(); }
   }, [unavailable]);
 
-  const prepareActiveEditor = useLatestCallback(prepareSequencing);
   const restoreRoots = useLatestCallback((value: BrowserRootsState) => setRootState({ ...value }));
   useEffect(() => {
     // Dispose the previous viewport subscription on a dev HMR re-mount.
     window.__molbenchRuntimeCleanup?.();
-    const cleanup = createWorkbenchRuntime({ store, prepareSequencing: prepareActiveEditor, runtime, setView, setState, setCandidateId, setReplayResult, setDocuments, setActiveDocument, setTool, setContextView, setContextRequest, setProjectSection: setProjectSectionValue, setFileStatus, setAnalysis, setReplacements, setActiveSourceId, setTaskPrimerPair, setVerificationId, setPrimerDialogEdit, setPrimerCandidateEdit, requestDecision, restoreRoots, excludedDirectoryNames });
+    const cleanup = createWorkbenchRuntime({ store, runtime, setView, setState, setCandidateId, setReplayResult, setDocuments, setActiveDocument, setTool, setContextView, setContextRequest, setProjectSection: setProjectSectionValue, setFileStatus, setAnalysis, setReplacements, setActiveSourceId, setTaskPrimerPair, setVerificationId, setPrimerDialogEdit, setPrimerCandidateEdit, requestDecision, restoreRoots, excludedDirectoryNames });
     window.__molbenchRuntimeCleanup = cleanup;
     return () => {
       if (window.__molbenchRuntimeCleanup === cleanup) window.__molbenchRuntimeCleanup = null;
       cleanup();
     };
-  }, [store, prepareActiveEditor, requestDecision, restoreRoots, setActiveDocument, excludedDirectoryNames]);
+  }, [store, requestDecision, restoreRoots, setActiveDocument, excludedDirectoryNames]);
   const interactionView = React.useMemo(() => projectInteractionView({
     connected: view.connected, busy: view.busy, takenOver: view.takenOver, editResetPending: view.editResetPending, error: view.error, documentNotice: view.documentNotice, referenceObservations: view.referenceObservations, recoveryFailures: view.recoveryFailures, sessionNotice: view.sessionNotice, pendingDocument: view.pendingDocument,
   }),

@@ -152,10 +152,11 @@ function MainRow({shared,owner,context,paneId,readOnly,displayToolbar,columns,ba
   const filter=shared.display.restrictionEnzymes?.enzymeDisplayFilter??defaultEnzymeDisplayFilter;
   const sites=shared.analysis.cutsites;
   const shownSites=React.useMemo(()=>{const counts=cutsiteCounts(sites),names=new Set(selectEnzymeNames(shared.catalog.byName,counts,filter,groups));return sites.filter(site=>names.has(site.enzyme.name.toLowerCase()));},[sites,shared.catalog.byName,filter,groups]);
-  const searchHits=React.useMemo(()=>visibleSearchResults(shared.search.hits,shared.find),[shared.search.hits,shared.find]);
-  const searchTranslations=React.useMemo(()=>visibleSearchResults(shared.search.translations,shared.find),[shared.search.translations,shared.find]);
+  const search = shared.search.phase === 'ready' ? shared.search.value : undefined;
+  const searchHits=React.useMemo(()=>search&&visibleSearchResults(search.hits,shared.find),[search,shared.find]);
+  const searchTranslations=React.useMemo(()=>search&&visibleSearchResults(search.translations,shared.find),[search,shared.find]);
   const displayAnalysis=React.useMemo(()=>({...shared.analysis,cutsites:shownSites}),[shared.analysis,shownSites]);
-  const analysis=React.useMemo(()=>searchTranslations.length?{...displayAnalysis,translations:[...displayAnalysis.translations,...searchTranslations]}:displayAnalysis,[displayAnalysis,searchTranslations]);
+  const analysis=React.useMemo(()=>searchTranslations?.length?{...displayAnalysis,translations:[...displayAnalysis.translations,...searchTranslations]}:displayAnalysis,[displayAnalysis,searchTranslations]);
   const reveal=React.useMemo(()=>navigation&&navigation.selection.sequenceId===source.sequenceId&&navigation.sourcePaneId!==paneId&&navigation.heldSourceViewKind!==viewKind
     ?resolveNavigationBoundary(navigation,{length:shared.analysis.content.length,circular:shared.analysis.content.circular}):null,
   [navigation,paneId,source.sequenceId,shared.analysis.content.length,shared.analysis.content.circular,viewKind]);
@@ -165,10 +166,12 @@ function MainRow({shared,owner,context,paneId,readOnly,displayToolbar,columns,ba
     return current===navigation?reveal:null;
   },[owner,paneId,navigation,reveal,viewKind]);
   const revealApplied=React.useCallback(()=>{if(navigation)owner.consumeNavigation(paneId,navigation.request);},[owner,paneId,navigation]);
+  const layers = [rowDisplay.translations ? shared.translations : undefined,
+    rowDisplay.cutsites ? shared.cutsites : undefined, rowDisplay.orfs ? shared.orfs : undefined];
   return <div data-testid={viewKind==='linear'?'linear-display-panel':'sequence-display-panel'} data-pane-id={paneId} style={{display:'flex',height:'100%',minHeight:0,minWidth:0,overflow:'hidden'}}>
     {displayToolbar}
     <div data-testid={viewKind==='linear'?'linear-row-content':'display-view-content'} style={{flex:'1 1 0',height:'100%',minHeight:0,minWidth:0,overflow:'hidden'}}>
-      <RowView molecule={source.molecule} analysis={analysis} viewKind={viewKind} display={rowDisplay} columns={columns} fontSize={MAIN_ROW_FONT_SIZE} baseSpacing={baseSpacing} height="fill"
+      <RowView molecule={source.molecule} analysis={analysis} analysisLayers={layers} viewKind={viewKind} display={rowDisplay} columns={columns} fontSize={MAIN_ROW_FONT_SIZE} baseSpacing={baseSpacing} height="fill"
         minimumColumns={shared.display.minBasesPerRow&&shared.display.minBasesPerRow>0?shared.display.minBasesPerRow:undefined}
         maximumColumns={shared.display.maxBasesPerRow&&shared.display.maxBasesPerRow>0?shared.display.maxBasesPerRow:undefined}
         fragment={selection?.sequenceId===source.sequenceId?selection.fragment:undefined} agentFragment={agentSelection?.sequenceId===source.sequenceId?agentSelection.fragment:undefined} selection={selectedLocation(selection,source)} cleavage={selection?.sequenceId===source.sequenceId?selection.cleavage:undefined} agentSelection={selectedLocation(agentSelection,source)} activeEnd={selection?.activeEnd} onSelectionChange={select}

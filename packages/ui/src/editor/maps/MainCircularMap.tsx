@@ -67,7 +67,7 @@ function BoundMap({ state, callbacks, width, height, paneId = 'circular', readOn
   return <>
     <CircularMapCanvas molecule={source.molecule} sequenceId={source.sequenceId} width={width} height={height}
       paneId={paneId} getNavigation={getNavigation} onNavigationApplied={navigationApplied} display={display} camera={camera} selection={selection} selectionOverlays={selectionOverlays} selectedIds={selectedIds}
-      analysis={mapAnalysis} analyze={false} showControls
+      analysis={mapAnalysis} analyze={false} analysisLayers={[state.rowDisplay.cutsites ? state.cutsites : undefined, state.rowDisplay.orfs ? state.orfs : undefined]} showControls
       sourceColors={display.showSourceColors && state.sourceColoring.status === 'ready' ? state.sourceColoring.runs : undefined}
       onInteractionStart={() => view?.beginInteraction()}
       onFragmentUnavailable={() => setNotice(t('ove:fragmentSelectionUnavailable'))}

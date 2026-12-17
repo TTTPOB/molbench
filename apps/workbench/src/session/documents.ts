@@ -7,7 +7,6 @@ import { normalizeEditEvent } from '@molbench/core/document/editAdapter';
 import { annotationList } from '@molbench/core/document/sequenceDataAnnotations';
 import { contiguousSpan } from '@molbench/protocol/coordinates';
 import { flushSync } from 'react-dom';
-import { viewActions } from '@molbench/ui/state/workbenchView';
 import { t } from '@molbench/i18n';
 import { assertEditorCompositionAllowsCommand, hasUncommittedSequenceInput } from '../editor/editorComposition.ts';
 import { isNativeArchiveName } from '@molbench/core/document/projectArchive';
@@ -63,9 +62,9 @@ type DocumentContext = Pick<DocumentData, 'kind' | 'key' | 'binding' | 'pendingS
   selectRange: (selection: RuntimeSelection | null, intent?: ViewIntent) => unknown;
 };
 type WorkspaceDocumentInput = WorkspaceData & { run: import('./workspaceCommands.ts').WorkspaceRun; refreshDocuments: () => void; bindEditor: (target: WorkbenchDocumentRuntime) => void; resetTransientTools: () => void };
-type WorkspaceOptions = Pick<RuntimeOptions, 'runtime' | 'store' | 'setDocuments' | 'setActiveDocument' | 'setState' | 'setFileStatus' | 'setCandidateId' | 'setReplayResult' | 'setAnalysis' | 'setReplacements' | 'setView'> & { getWorkspace: () => WorkspaceDocumentInput };
+type WorkspaceOptions = Pick<RuntimeOptions, 'runtime' | 'setDocuments' | 'setActiveDocument' | 'setState' | 'setFileStatus' | 'setCandidateId' | 'setReplayResult' | 'setAnalysis' | 'setReplacements' | 'setView'> & { getWorkspace: () => WorkspaceDocumentInput };
 
-export function installDocumentWorkspace({ getWorkspace, runtime, store, setDocuments, setActiveDocument, setState, setFileStatus,
+export function installDocumentWorkspace({ getWorkspace, runtime, setDocuments, setActiveDocument, setState, setFileStatus,
   setCandidateId, setReplayResult, setAnalysis, setReplacements, setView }: WorkspaceOptions) {
   function actionDocumentSession(key: string | null | undefined): WorkbenchDocumentRuntime | undefined {
     if (key == null) return;
@@ -96,7 +95,6 @@ export function installDocumentWorkspace({ getWorkspace, runtime, store, setDocu
     const previous = runtime.current;
     if (!target) {
       flushSync(() => {
-        store.dispatch(viewActions.publishSequencing(null));
         markReady();
         previous?.endInputPromotion();
         getWorkspace().activeDocument = key; runtime.current = null;
@@ -110,7 +108,7 @@ export function installDocumentWorkspace({ getWorkspace, runtime, store, setDocu
     getWorkspace().activating = true;
     try {
       if (changed && key) commit = await target.prepareView(key);
-      else commit = await target.prepareProjectView({ preserveSection: true });
+      else commit = target.prepareProjectView({ preserveSection: true });
     } finally { getWorkspace().activating = false; }
     signal?.throwIfAborted();
     // Publish one complete viewport. No render may pair a new owner with the old tab.
@@ -441,6 +439,7 @@ export function installDocuments({ getRuntime, c, w, runtime, store }: Pick<Runt
   const actionViewState = {
     get key(): string | undefined { return displayKey; },
     subscribe: owner.subscribe, getSnapshot: owner.getSnapshot,
+    interactionVersion: (key: string) => owner.interactionVersion(sceneKey(key)),
     register: ({ key, kind, sequenceId }: Pick<SessionSnapshot['views'][number], 'kind' | 'sequenceId'> & { key: string }): void => {
       if (kind === 'project-node') owner.fields(rootKey(key), { materialId: sequenceId }, 'projection');
     },
@@ -600,7 +599,7 @@ export function installDocuments({ getRuntime, c, w, runtime, store }: Pick<Runt
       ? selection : null;
     // Draft promotion keeps the live canvas; it is not a newly opened view to reset from preferences.
     if (!promotingCurrentView) owner.displayChange(sceneKey(key), { ...defaultAnnotationView(), ...remembered?.annotationView }, 'projection');
-    const commit = await getRuntime().prepareProjectView({ preserveSection: true, viewKey: key });
+    const commit = getRuntime().prepareProjectView({ preserveSection: true, viewKey: key });
     const defaultSection = document?.kind === 'project' && !selection ? 'process' : 'sequence';
     const section = typeof remembered.projectSection === 'string' && ['sequence', 'process', 'primers', 'description', 'settings'].includes(remembered.projectSection) ? remembered.projectSection : defaultSection;
     return () => {

@@ -5,6 +5,8 @@
   "type": "module",
   "main": "./src/index.ts",
   "exports": {
+    "./background": "./src/background/index.ts",
+    "./editor/backgroundRows": "./src/editor/backgroundRows/index.ts",
     "./providers/EnzymeCatalogContext": "./src/providers/EnzymeCatalogContext.ts",
     "./components/form/EnzymeViewer": "./src/components/form/EnzymeViewer.tsx",
     "./editor/annotations/floatingPlacement": "./src/editor/annotations/floatingPlacement.ts",
@@ -32,6 +34,7 @@
     "./editor/row/mainRowMetrics": "./src/editor/row/mainRowMetrics.ts",
     "./editor/useCanonicalSequenceInput": "./src/editor/useCanonicalSequenceInput.ts",
     "./editor/useEditorSelection": "./src/editor/useEditorSelection.ts",
+    "./editor/useFindNavigation": "./src/editor/useFindNavigation.ts",
     "./state/cloning": "./src/state/cloning.ts",
     "./state/workbenchView": "./src/state/workbenchView.ts",
     "./components/OperationTypeIcon": "./src/components/OperationTypeIcon.tsx",

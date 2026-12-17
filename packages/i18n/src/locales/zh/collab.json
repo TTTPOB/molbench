@@ -1105,6 +1105,7 @@
     "localRecord": "记录 {{index}} {{name}}",
     "annotationSource": " · 注释 {{index}} {{name}}",
     "locateMatch": "定位序列",
+    "showMoreResults": "显示更多结果",
     "openMaterial": "打开材料",
     "noteSyntax": "仅匹配备注格式中的“{{query}}”",
     "textOpened": "已打开材料，文字命中不跳转到具体位置。",
@@ -1328,7 +1329,7 @@
     "checkedRecords": "{{v1}}：已检查 {{v2}} 条记录{{v3}}",
     "fileCount": " / {{v1}} 个文件",
     "summary": "{{v1}}，{{v2}}{{v3}}{{v4}}{{v5}}。",
-    "hits": "显示 {{v1}} 项命中",
+    "hits": "返回 {{v1}} 项命中",
     "noHits": "本次已检查范围内无命中",
     "truncated": "（结果已截断）",
     "failures": "；{{v1}} 项读取/解析失败",
@@ -1497,6 +1498,7 @@
     "readFailed": "无法读取 {{fileName}}：{{v1}}。请重试或换一个文件。"
   },
   "business": {
+    "MATERIAL_SEARCH_FAILED": "材料搜索失败，请重新搜索。",
     "REQUEST_URL_BLOCKED": "无法请求 {{url}}，请检查服务地址。",
     "SEQUENCE_CONTEXT_SELECT_BEFORE_PIN": "请先选择一段 DNA，再固定为参考。",
     "WORKSPACE_TOOL_SOURCES_CLOSED_DOCUMENT": "此材料已关闭或不可用，请先打开目标 DNA。",

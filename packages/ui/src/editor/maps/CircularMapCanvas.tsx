@@ -1,6 +1,5 @@
 import type { ViewNavigation, ViewSelection } from '@molbench/core/editor/viewTypes';
 import { cleavageEndpoint, endpointAtBoundary, fragmentAnchor, fragmentSelection } from '@molbench/core/editor/fragmentSelection';
-import CircularFragmentOverlay from './CircularFragmentOverlay';
 import { selectionForKey, resolveNavigationBoundary, selectionAnchor, selectionFromAnchor, selectionIncludingLocation, selectionIncludingCleavage } from '@molbench/core/editor/interactions';
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent, MouseEvent, PointerEvent, ReactNode } from 'react';
@@ -20,7 +19,12 @@ import EnzymeViewer from "../../components/form/EnzymeViewer";
 import FloatingTooltip from '../annotations/FloatingTooltip';
 import { AnnotationLabelMenu } from '../annotations/AnnotationLabelGroup';
 import { prepareDragCursor, lockDragCursor, updateCircularCursor, releaseDragCursor } from '@molbench/utils/dragCursor';
-import { createCircularDrawingAdapter, createCircularMapAnalysis } from './oveDrawingAdapter.ts';
+import { createCircularDrawingAdapter, projectMapAnalysis } from './oveDrawingAdapter.ts';
+import { createEffectiveContent } from '@molbench/core/editor/effectiveContent';
+import { projectRowDisplay } from '@molbench/core/editor/display';
+import { useBackgroundRowAnalysis } from '../backgroundRows/index.ts';
+import AnalysisLayerStatus from '../backgroundRows/AnalysisLayerStatus.tsx';
+import type { RequestedFacts } from '../../background/index.ts';
 import type { CircularMapAnalysis, DrawScene, MapCamera, MapDisplay, MapHit, MapSelectionOverlay, PrimerMapProjections } from './oveDrawingAdapter.ts';
 
 export type MapViewIntent = 'user' | 'projection' | 'correction';
@@ -36,6 +40,7 @@ export interface CircularMapCanvasProps {
   readonly display?: MapDisplay;
   readonly analyze?: boolean;
   readonly analysis?: CircularMapAnalysis;
+  readonly analysisLayers?: readonly (RequestedFacts<unknown> | undefined)[];
   readonly highlights?: readonly MapHighlight[];
   readonly sourceColors?: readonly SourceColorRun[];
   readonly recordedCutsites?: readonly RecordedMapCut[];
@@ -129,7 +134,7 @@ export function circularGroupLabel(hit: MapHit, molecule: SequencedMolecule) {
 export default function CircularMapCanvas(props: CircularMapCanvasProps) {
   const { t } = useTranslation('ove');
   const length = moleculeLength(props.molecule);
-  const [prepare] = useState(createCircularDrawingAdapter), [analyze] = useState(createCircularMapAnalysis);
+  const [prepare] = useState(createCircularDrawingAdapter), [derive] = useState(createEffectiveContent);
   const [hover, setHover] = useState<{ id: string; hit: MapHit; target: Element | { getBoundingClientRect: () => DOMRect; contextElement: Element } } | null>(null);
   const tooltipAnchor = useRef<{ point: NonNullable<typeof hover>['target']; getBoundingClientRect(): DOMRect; contextElement: Element } | null>(null);
   const [group, setGroup] = useState<{ entries: { hit: MapHit; name: string }[]; trigger: Element; pinned: boolean } | null>(null);
@@ -182,16 +187,23 @@ export default function CircularMapCanvas(props: CircularMapCanvasProps) {
     releaseDragCursor(root.current ?? undefined);
   }, [props.sequenceId, props.molecule.sequence, length, props.molecule.circular]);
   const display: MapDisplay = props.display ?? empty;
-  const analysisSettings = useMemo(() => ({ annotationVisibility: display.annotationVisibility,
-    restrictionEnzymes: display.restrictionEnzymes, frameTranslations: display.frameTranslations,
-    minimumOrfSize: display.minimumOrfSize, useAdditionalOrfStartCodons: display.useAdditionalOrfStartCodons,
-    featureLengthsToHide: display.featureLengthsToHide, primerLengthsToHide: display.primerLengthsToHide,
-    partLengthsToHide: display.partLengthsToHide }), [display.annotationVisibility, display.restrictionEnzymes,
-    display.frameTranslations, display.minimumOrfSize, display.useAdditionalOrfStartCodons,
-    display.featureLengthsToHide, display.primerLengthsToHide, display.partLengthsToHide]);
+  const { annotationVisibility, featureLengthsToHide, primerLengthsToHide, partLengthsToHide, minimumOrfSize, useAdditionalOrfStartCodons } = display;
+  const rowDisplay = useMemo(() => projectRowDisplay({ annotationVisibility, featureLengthsToHide, primerLengthsToHide, partLengthsToHide }),
+    [annotationVisibility, featureLengthsToHide, primerLengthsToHide, partLengthsToHide]);
   const catalog = props.catalog ?? empty, groups = props.enzymeGroups ?? empty;
-  const analysis = useMemo(() => props.analysis ?? (props.analyze === false ? undefined : analyze(props.molecule, analysisSettings, catalog, groups, props.primerProjections)),
-    [analyze, props.analysis, props.analyze, props.molecule, analysisSettings, catalog, groups, props.primerProjections]);
+  const enzymeFilter = display.restrictionEnzymes?.enzymeDisplayFilter;
+  const standalone = !props.analysis && props.analyze !== false;
+  const content = useMemo(() => standalone ? derive(props.molecule) : null, [derive, props.molecule, standalone]);
+  const orfSettings = useMemo(() => ({ minimumSize: minimumOrfSize ?? 300, additionalStartCodons: !!useAdditionalOrfStartCodons }),
+    [minimumOrfSize, useAdditionalOrfStartCodons]);
+  const siteCatalog = useMemo(() => Object.keys(catalog).length ? catalog : undefined, [catalog]);
+  const localFacts = useBackgroundRowAnalysis(content, undefined, props.primerProjections, {
+    orfs: standalone ? orfSettings : undefined,
+    catalog: props.molecule.isOligo || props.recordedCutsites !== undefined ? undefined : siteCatalog,
+  }, false);
+  const analysis = useMemo(() => props.analysis ?? (localFacts.analysis ? projectMapAnalysis(localFacts.analysis, enzymeFilter, rowDisplay, catalog, groups) : undefined),
+    [props.analysis, localFacts.analysis, enzymeFilter, rowDisplay, catalog, groups]);
+  const analysisLayers = props.analysisLayers ?? (standalone ? [localFacts.cutsites, localFacts.orfs] : []);
   const maxZoom = Math.max(5, Math.floor(length / 100));
   const labelListHeight = 36;
   const compactLabelList = props.showControls && props.onCameraChange && !props.fitToContent &&
@@ -441,7 +453,9 @@ export default function CircularMapCanvas(props: CircularMapCanvasProps) {
     sx={{ position: 'relative', width: props.width, height: props.height, touchAction: 'none',
       '&:focus-visible': { outline: '2px solid', outlineColor: 'primary.main', outlineOffset: -2 } }}>
     {scene.paint}
-    <CircularFragmentOverlay root={root} selection={props.selection} peers={props.selectionOverlays} length={length} circular={!!props.molecule.circular} paint={scene.paint} />
+    <div onPointerDown={event => event.stopPropagation()} onContextMenu={event => event.stopPropagation()}>
+      <AnalysisLayerStatus layers={analysisLayers} bottom />
+    </div>
     {props.showControls && props.onCameraChange && <MapCameraControls camera={camera} rotation={props.camera?.rotation ?? 0} zoom={props.camera?.zoom ?? 1}
       length={length} maxZoom={maxZoom} changeCamera={changeCamera} />}
     {hover && hover.id !== inlineCut && !gesture.current && <FloatingTooltip open targetRef={tooltipAnchor} style={{ pointerEvents: 'none' }}>

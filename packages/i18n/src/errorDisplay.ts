@@ -4,6 +4,7 @@ const record = (value: unknown): Record<string, unknown> =>
   value !== null && typeof value === 'object' ? value as Record<string, unknown> : {};
 
 const DISPLAY_KEYS: Record<string, string> = {
+  BACKGROUND_TASK_FAILED: 'common:loadingState.calculationFailed',
   ROOT_MARKER_INVALID: 'collab:libraryApi.ROOT_MARKER_INVALID',
   ROOT_IDENTITY_EXPIRED: 'collab:libraryApi.ROOT_IDENTITY_EXPIRED',
   ROOT_EPHEMERAL: 'collab:libraryApi.ROOT_EPHEMERAL',

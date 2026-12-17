@@ -30,8 +30,8 @@ type PanelProps = Omit<DraftControlProps, 'draft' | 'onEditPrimer'> & {
   entries?: HistoryRow[]; cursor?: Entry['id'] | number | null; onJump?: Jump; requiresDraftResolution?: boolean; onClose?: () => void; compact?: boolean; trimmedCount?: number;
 } & ({ showDraftControls: false; draft?: DraftView | boolean | null } | { showDraftControls?: true; draft?: DraftView | null });
 type NavigationProps = {
-  history: Required<Pick<History, 'cursor'>> & { canUndo: boolean; canRedo: boolean; requiresDraftResolution?: boolean };
-  disabled?: boolean; onJump: (cursor: number) => void;
+  history: { canUndo: boolean; canRedo: boolean; requiresDraftResolution?: boolean };
+  disabled?: boolean; onStep: (delta: -1 | 1) => void;
 };
 
 const formatTime = (at: Entry['timestamp']) => {
@@ -45,18 +45,18 @@ const errorText = errorDisplayMessage;
 // Descriptors are projected by historyDisplayRows; supplied string titles stay saved user data.
 const entryLabel = (entry: HistoryRow, position: number) => entry.label ?? historyEntryTitle(entry) ?? t('collab:history.step', { v1: position + 1 });
 
-export function HistoryNavigation({ history, disabled = false, onJump }: NavigationProps) {
+export function HistoryNavigation({ history, disabled = false, onStep }: NavigationProps) {
   useTranslation('collab');
   const reasonId = useId();
   const enabled = (id: string) => !disabled && (id === 'undo' ? history.canUndo : history.canRedo);
   useCommandShortcuts(historyShortcuts, id => {
     if (!enabled(id)) return;
-    onJump(Number(history.cursor) + (id === 'undo' ? -1 : 1));
+    onStep(id === 'undo' ? -1 : 1);
   }, acceptsSequenceShortcut, enabled);
   const showReason = history?.requiresDraftResolution && !history.canRedo;
   return <Stack direction="row" spacing={0.5} alignItems="center">
-    <Tooltip title={t('collab:workbenchShell.undo')}><span><IconButton size="small" data-shortcut="undo" aria-label={t('collab:workbenchShell.undo')} disabled={disabled || !history?.canUndo} aria-describedby={showReason ? reasonId : undefined} onClick={() => onJump(Number(history.cursor) - 1)}><Undo fontSize="small" /></IconButton></span></Tooltip>
-    <Tooltip title={showReason ? t('collab:historyTimeline.resolveDraft') : t('collab:workbenchShell.redo')}><span><IconButton size="small" data-shortcut="redo" aria-label={t('collab:workbenchShell.redo')} disabled={disabled || !history?.canRedo} aria-describedby={showReason ? reasonId : undefined} onClick={() => onJump(Number(history.cursor) + 1)}><Redo fontSize="small" /></IconButton></span></Tooltip>
+    <Tooltip title={t('collab:workbenchShell.undo')}><span><IconButton size="small" data-shortcut="undo" aria-label={t('collab:workbenchShell.undo')} disabled={disabled || !history?.canUndo} aria-describedby={showReason ? reasonId : undefined} onClick={() => onStep(-1)}><Undo fontSize="small" /></IconButton></span></Tooltip>
+    <Tooltip title={showReason ? t('collab:historyTimeline.resolveDraft') : t('collab:workbenchShell.redo')}><span><IconButton size="small" data-shortcut="redo" aria-label={t('collab:workbenchShell.redo')} disabled={disabled || !history?.canRedo} aria-describedby={showReason ? reasonId : undefined} onClick={() => onStep(1)}><Redo fontSize="small" /></IconButton></span></Tooltip>
     {showReason && <span id={reasonId} hidden>{t('collab:historyTimeline.resolveDraft')}</span>}
   </Stack>;
 }

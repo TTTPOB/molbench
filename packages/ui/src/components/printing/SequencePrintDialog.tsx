@@ -52,17 +52,20 @@ function PrintSession({ editorName = 'StandaloneEditor', hideModal, dialogProps,
     || current.source.molecule !== captured.source.molecule || current.display !== captured.display));
   const needsCuts = captured?.rowDisplay.cutsites === true;
   const needsOrfs = captured?.rowDisplay.orfs === true || captured?.rowDisplay.orfTranslations === true;
+  const needsTranslations = captured?.rowDisplay.translations === true;
+  const translationError = !snapshot && needsTranslations && current?.translations.phase === 'error' ? current.translations : null;
   const cutError = !snapshot && needsCuts && current?.cutsites.phase === 'error' ? current.cutsites : null;
   const orfError = !snapshot && needsOrfs && current?.orfs.phase === 'error' ? current.orfs : null;
-  const failed = cutError || orfError;
+  const failed = cutError || orfError || translationError;
   React.useEffect(() => {
     if (snapshot || sourceChanged || !current) return;
     if (!captured) { setCaptured(current); return; }
     if (needsCuts && current.cutsites.phase === 'unrequested') current.requestAnalysis('cutsites');
     if (needsOrfs && current.orfs.phase === 'unrequested') current.requestAnalysis('orfs');
-    if (needsCuts && current.cutsites.phase !== 'ready' || needsOrfs && current.orfs.phase !== 'ready') return;
+    if (needsCuts && current.cutsites.phase !== 'ready' || needsOrfs && current.orfs.phase !== 'ready'
+      || needsTranslations && current.translations.phase !== 'ready') return;
     setSnapshot(freezePrintSource(captured, current, capturedGroups));
-  }, [captured, capturedGroups, current, needsCuts, needsOrfs, snapshot, sourceChanged]);
+  }, [captured, capturedGroups, current, needsCuts, needsOrfs, needsTranslations, snapshot, sourceChanged]);
   const circular = circularOverride ?? Boolean(snapshot?.source.molecule.circular ?? captured?.source.molecule.circular);
   const closeDisabled = printing || dialogProps?.isCloseButtonShown === false;
   const error = sourceChanged ? t('ui:printPreview.sourceChanged') : failed ? errorDisplayMessage(failed.error)

@@ -1,5 +1,6 @@
 {
   "loadingState": {
+    "calculationFailed": "Calculation failed.",
     "layout": "Adjusting view layout",
     "product": "MolBench",
     "loading": "Loading…",

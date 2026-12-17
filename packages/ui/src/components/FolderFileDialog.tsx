@@ -32,6 +32,7 @@ export default function FolderFileDialog({ directory: initialDirectory, folders,
   const [folder, setFolder] = React.useState(folders?.find(item => item.handle === initialDirectory)?.handle ?? initialDirectory);
   const chosenFolder = folders?.find(item => item.handle === folder) ?? folders?.find(item => item.handle === initialDirectory) ?? folders?.[0];
   const directory = chosenFolder?.handle ?? initialDirectory;
+  const isFileSupported = React.useCallback((name: string) => supportedFile(name, accept), [accept]);
   const [query, setQuery] = React.useState('');
   const [results, setResults] = React.useState<FileSearchEntry[]>([]);
   const [selected, setSelected] = React.useState<SelectedFile[]>([]);
@@ -47,12 +48,12 @@ export default function FolderFileDialog({ directory: initialDirectory, folders,
       const found: FileSearchEntry[] = []; let count = 0, limited = false;
       for await (const entry of walkDirectory(directory, { signal: controller.signal, excludedDirectoryNames })) {
         if (++count > DIRECTORY_MAX_ENTRIES) { limited = true; break; }
-        if (entry.handle.kind === 'file' && supportedFile(entry.name, accept) && entry.name.toLowerCase().includes(query.trim().toLowerCase())) found.push({ ...entry, handle: entry.handle });
+        if (entry.handle.kind === 'file' && isFileSupported(entry.name) && entry.name.toLowerCase().includes(query.trim().toLowerCase())) found.push({ ...entry, handle: entry.handle });
       }
       if (!controller.signal.aborted) { setResults(found); setTruncated(limited); setSearching(false); }
     })().catch((cause: unknown) => { if (!controller.signal.aborted) { setError(cause instanceof Error ? cause.message : String(cause)); setSearching(false); } });
     return () => controller.abort();
-  }, [directory, query, accept, excludedDirectoryNames]);
+  }, [directory, query, isFileSupported, excludedDirectoryNames]);
   const choose: React.ComponentProps<typeof DirectoryBranch>['onOpenFile'] = (handle, path, parentDirectory) => {
     const entry = { handle, path, directory: parentDirectory };
     setSelected(current => multiple ? current.some(item => item.path === path) ? current.filter(item => item.path !== path) : [...current, entry] : [entry]);
@@ -102,7 +103,7 @@ export default function FolderFileDialog({ directory: initialDirectory, folders,
             <Checkbox aria-hidden checked={selectedPaths.has(entry.path)} tabIndex={-1} disableRipple /><ListItemText primary={<CompactName name={entry.name} title={entry.name} />} secondary={entry.path !== entry.name ? entry.path : undefined} secondaryTypographyProps={{ noWrap: true, title: entry.path }} />
           </ListItemButton>)}
           {!searching && !results.length && <Typography>{t('ui:localFilePicker.noMatches')}</Typography>}
-        </List> : <DirectoryBranch key={chosenFolder?.label} directory={directory} isFileSupported={name => supportedFile(name, accept)} onOpenFile={choose} disabled={delivering} selectedFilePaths={selectedPaths} excludedDirectoryNames={excludedDirectoryNames} hideUnsupported />}
+        </List> : <DirectoryBranch key={chosenFolder?.label} directory={directory} isFileSupported={isFileSupported} onOpenFile={choose} disabled={delivering} selectedFilePaths={selectedPaths} excludedDirectoryNames={excludedDirectoryNames} hideUnsupported />}
       </Box>
       <Box role="group" aria-label={t('ui:localFilePicker.selected')} sx={{ flex: '0 0 clamp(49px, 12dvh, 77px)', display: 'flex', minHeight: 0, flexDirection: 'column', borderTop: 1, borderColor: 'divider', pt: .5 }}>
         <Typography variant="caption" sx={{ flexShrink: 0 }}>{delivering

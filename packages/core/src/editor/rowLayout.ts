@@ -102,6 +102,8 @@ export type RowModel = {
   duplexSpan: Span;
   endHints: RowTerminalHints;
 };
+/** Per-row space above and below the DNA baseline, without any glyph or sequence coordinates. */
+export type RowBandSpace = ReadonlyMap<number, { above: number; below: number }>;
 export type RowIndex = {
   length: number;
   circular: boolean;
@@ -472,7 +474,7 @@ type LaneLayout = {
 /** Packs each lane of ordinary glyphs and positions the DNA, axis and glyphs vertically in the row. */
 function packRowLanes(
   glyphs: { features: (RowGlyph & { distance: number })[]; forward: RowGlyph[]; reverse: RowGlyph[] },
-  env: GlyphEnv, above: MapSide, below: MapSide
+  env: GlyphEnv, above: MapSide, below: MapSide, minimumAbove: number
 ): LaneLayout {
   const { display, metrics } = env;
   const mapFeatures = glyphs.features;
@@ -480,7 +482,7 @@ function packRowLanes(
   const upper = packAnnotationItems(glyphs.forward, 2, true);
   const lower = packAnnotationItems(glyphs.reverse, 2, false);
   // The first feature lane straddles the double backbone; reverse primers clear the complete feature envelope.
-  const sequenceY = Math.ceil(upper.height + above.height + (display.mapFeatures ? 14 : 22));
+  const sequenceY = Math.max(minimumAbove, Math.ceil(upper.height + above.height + (display.mapFeatures ? 14 : 22)));
   const reverseY = sequenceY + (display.reverseSequence ? 37 : 0);
   const belowOffset = display.mapFeatures ? Math.max(7, featureDepth - 7) + 3 : 2;
   const axisY = display.mapFeatures
@@ -520,7 +522,7 @@ function rowSequence(sequence: string, sequenceCase: RowDisplay['sequenceCase'])
 /** Lays out one row and grows `extent` to include its glyphs' paint. */
 function layoutRow(
   context: RowContext, number: number, top: number, extent: RowExtent,
-  cutsites: { labels: RowCutsite[]; plans: CutsiteProjection[] }
+  cutsites: { labels: RowCutsite[]; plans: CutsiteProjection[] }, space?: { above: number; below: number }
 ): { row: RowModel; extent: RowExtent } {
   const { analysis, env } = context;
   const { content } = analysis;
@@ -551,7 +553,7 @@ function layoutRow(
   const lanes = packRowLanes({ features: visibleFeatures,
     forward: display.mapPrimerLegend ? forward : prepareRowLabelGroups(forward, metrics, rowWidth, true, groups, linearMap ? 'linear' : 'sequence'),
     reverse: display.mapPrimerLegend ? reverse : prepareRowLabelGroups(reverse, metrics, rowWidth, false, groups, linearMap ? 'linear' : 'sequence')
-  }, env, sides.above, sides.below);
+  }, env, sides.above, sides.below, space?.above ?? 0);
   const { placed, sequenceY, reverseY, sequenceTop, reverseBottom } = lanes;
   let axisY = lanes.axisY;
   let height = lanes.height;
@@ -667,7 +669,7 @@ function layoutRow(
     number,
     sourceSpan,
     top,
-    height,
+    height: Math.max(height, sequenceY + (space?.below ?? 0)),
     sequenceY,
     reverseY,
     sequenceTop,
@@ -687,7 +689,7 @@ function layoutRow(
 /** Pure wrapped layout. Pixel bounds include labels, junctions and the complete physical oligo. */
 export function layoutRows(
   analysis: Analysis, metrics: Metrics, columns: number, requestedDisplay: RowDisplay, windows?: Span[],
-  restrictionSiteHeight = 0, viewKind: 'sequence' | 'linear' = 'sequence'
+  restrictionSiteHeight = 0, viewKind: 'sequence' | 'linear' = 'sequence', minimumBands?: RowBandSpace
 ): RowIndex {
   const { content } = analysis;
   const length = content.length;
@@ -711,7 +713,7 @@ export function layoutRows(
   let extent: RowExtent = { left: edgePadding, right: columns * metrics.charWidth + edgePadding };
   for (const number of ordered) {
     const cutsites = { labels: labelsByRow.get(number) ?? [], plans: cutsByRow.get(number) ?? [] };
-    const laid = layoutRow(context, number, top, extent, cutsites);
+    const laid = layoutRow(context, number, top, extent, cutsites, minimumBands?.get(number));
     rows.push(laid.row);
     extent = laid.extent;
     top += laid.row.height;
@@ -771,6 +773,7 @@ type RowWidthOptions = {
   windows?: Span[];
   restrictionSiteHeight?: number;
   viewKind?: 'sequence' | 'linear';
+  minimumBands?: RowBandSpace;
 };
 
 /** Content never changes the DNA grid; complete paint may extend the scrollable world. */
@@ -779,10 +782,10 @@ export function layoutRowsToWidth(
   options: RowWidthOptions = {}
 ): RowIndex {
   const { columns, minimumColumns = 1, maximumColumns = Infinity } = options;
-  const { windows, restrictionSiteHeight = 0, viewKind = 'sequence' } = options;
+  const { windows, restrictionSiteHeight = 0, viewKind = 'sequence', minimumBands } = options;
   const edgePadding = rowViewEdgePadding(analysis.content.molecule, display, metrics);
   const count = columnsForWidth(width, metrics.charWidth, { columns, minimumColumns, maximumColumns, edgePadding });
-  return layoutRows(analysis, metrics, count, display, windows, restrictionSiteHeight, viewKind);
+  return layoutRows(analysis, metrics, count, display, windows, restrictionSiteHeight, viewKind, minimumBands);
 }
 
 export function visibleRows(index: RowIndex, scrollTop: number, height: number) {

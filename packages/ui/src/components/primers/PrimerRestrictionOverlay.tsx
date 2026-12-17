@@ -1,9 +1,12 @@
 import { useTranslation } from '@molbench/i18n';
 import React from 'react';
 import { useEnzymeCatalog } from "../../providers/EnzymeCatalogContext";
-import { getPrimerRestrictionSites, primerRestrictionSiteTitle } from '@molbench/utils/primerRestrictionSites';
+import { primerRestrictionSiteTitle } from '@molbench/utils/primerRestrictionSites';
+import LoadingState from '../LoadingState';
+import usePrimerOligoSites from './usePrimerOligoSites';
+import type { PrimerRestrictionSite } from './primerRestrictionTasks.ts';
 
-interface Props { containerRef: React.RefObject<HTMLElement | SVGElement>; primer: string; restrictionEnzymes?: string[]; primerStrand?: number; layoutKey?: unknown }
+interface Props { containerRef: React.RefObject<HTMLElement | SVGElement>; primer: string; restrictionEnzymes?: string[]; restrictionSites?: readonly PrimerRestrictionSite[]; primerStrand?: number; layoutKey?: unknown }
 type Glyph = { left: number; right: number; top: number; bottom: number; width: number };
 type Mark = { key: string; name: string; color: string };
 type CutMark = Mark & { title: string; oligo: number; complement: number; d: string; rails?: { left: number; right: number; top: number } | null };
@@ -16,12 +19,14 @@ type Paint = {
 const colors = ['#087E8B', '#B55B12', '#7755A2', '#227044', '#AA4266'];
 export const primerRestrictionColor = (index: number) => colors[index % colors.length];
 const noEnzymes: string[] = [];
+const noSites: readonly PrimerRestrictionSite[] = [];
 
 /** The native primer strip reserves 16px above its letters for these cut rails. */
-export default function PrimerRestrictionOverlay({ containerRef, primer, restrictionEnzymes = noEnzymes, primerStrand = 1, layoutKey }: Props) {
+export default function PrimerRestrictionOverlay({ containerRef, primer, restrictionEnzymes = noEnzymes, restrictionSites, primerStrand = 1, layoutKey }: Props) {
   const { t } = useTranslation('ui');
   const { catalog, phase } = useEnzymeCatalog();
-  const sites = React.useMemo(() => phase === 'ready' ? getPrimerRestrictionSites(primer, restrictionEnzymes, catalog.byName) : [], [primer, restrictionEnzymes, catalog, phase]);
+  const fallback = usePrimerOligoSites(restrictionSites === undefined && phase === 'ready' ? primer : null, catalog, restrictionEnzymes);
+  const sites = restrictionSites ?? (fallback.phase === 'ready' ? fallback.value.sites : noSites);
   const [paint, setPaint] = React.useState<Paint>({ bases: [], steps: [], outside: [] });
   React.useEffect(() => {
     const container = containerRef.current;
@@ -44,8 +49,10 @@ export default function PrimerRestrictionOverlay({ containerRef, primer, restric
         return rect && { x: edge(rect, after), top: rect.top };
       };
       const next: Paint = { bases: [], steps: [], outside: [] };
+      const colors = new Map(restrictionEnzymes.map((name, index) => [name.toLowerCase(), primerRestrictionColor(index)]));
       sites.forEach((site, siteIndex) => {
-        const color = primerRestrictionColor(restrictionEnzymes.indexOf(site.name));
+        const color = colors.get(site.name.toLowerCase());
+        if (!color) return;
         const title = primerRestrictionSiteTitle(site);
         for (const part of site.location.parts) for (let index = part.span.start; index < part.span.end; index += 1) {
           const rect = glyphs.get(index);
@@ -108,6 +115,8 @@ export default function PrimerRestrictionOverlay({ containerRef, primer, restric
     mutation.observe(container, { subtree: true, childList: true, attributes: true, attributeFilter: ['x', 'y', 'transform', 'style'] });
     return () => { resize.disconnect(); mutation.disconnect(); };
   }, [containerRef, sites, primer, primerStrand, layoutKey, restrictionEnzymes, t]);
+  if (restrictionSites === undefined && (fallback.phase === 'pending' || fallback.phase === 'error')) return <LoadingState variant="inline" layout="inline"
+    error={fallback.phase === 'error' ? t('common:loadingState.calculationFailed') : undefined} onRetry={fallback.phase === 'error' ? fallback.retry : undefined} />;
   return <svg data-primer-restriction-layer data-primer-restriction-overlay aria-label={t('ui:primer_restriction_enzyme_recognition_and_reference_cuts_on_both_strands')}
     width="100%" height="100%" style={{ position: 'absolute', inset: 0, overflow: 'visible', pointerEvents: 'none' }}>
     {paint.bases.map(mark => <line key={mark.key} data-primer-restriction-mark="recognition" data-enzyme-name={mark.name} data-physical-index={mark.index}

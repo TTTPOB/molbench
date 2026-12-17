@@ -141,6 +141,7 @@ export interface EditorEditRequest {
 export interface DocumentViewState {
   readonly documentKey: string;
   readonly sceneKey: string;
+  interactionVersion(): number;
   subscribe(listener: () => void): () => void;
   getSnapshot(): number;
   read(field: 'selection'): ViewSelection | null;

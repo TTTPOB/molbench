@@ -1,3 +1,4 @@
+import { watchWorker } from '../background/index.ts';
 import ELK from 'elkjs/lib/elk-api.js';
 import type { ElkNode, ElkExtendedEdge } from 'elkjs/lib/elk-api.js';
 import workerUrl from 'elkjs/lib/elk-worker.min.js?url';
@@ -18,16 +19,9 @@ let platformFactory = browserEngine;
 
 function browserEngine(rejectFailure: GraphEngine['rejectFailure']) {
   const worker = new Worker(workerUrl);
-  const fail = (event: ErrorEvent | MessageEvent) => {
-    event.preventDefault();
-    const error: unknown = 'error' in event ? event.error : undefined;
-    const message = 'message' in event ? event.message : undefined;
-    rejectFailure(error || new Error(message || 'GRAPH_LAYOUT_WORKER_FAILED'));
-  };
-  worker.addEventListener('error', fail);
-  worker.addEventListener('messageerror', fail);
+  const unwatch = watchWorker(worker, rejectFailure);
   const elk = new ELK({ workerFactory: () => worker });
-  return { elk, dispose: () => elk.terminateWorker() };
+  return { elk, dispose: () => { unwatch(); elk.terminateWorker(); } };
 }
 
 // Hosts without Web Workers can supply ELK's native platform implementation.

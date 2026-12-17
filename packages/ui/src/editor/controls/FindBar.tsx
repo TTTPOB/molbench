@@ -6,9 +6,11 @@ import ExpandMore from '@mui/icons-material/ExpandMore';
 import Tune from '@mui/icons-material/Tune';
 import { useTranslation } from '@molbench/i18n';
 import type { Annotation } from '@molbench/protocol/schema';
-import LoadingState from '../../components/LoadingState';
+import LoadingState, { useDelayedProgress } from '../../components/LoadingState';
 import { defaultFindState, type FindState } from '@molbench/core/editor/viewTypes';
 import { toDisplay, type CoordinateContext } from '@molbench/protocol/coordinates';
+import type { RequestedFacts } from '../../background/index.ts';
+
 
 export interface FindBarState extends Omit<FindState,'isOpen'> { matchesTotal:number }
 const {isOpen:_isOpen,...defaultFields}=defaultFindState;
@@ -18,6 +20,8 @@ export interface FindBarProps {
   state: FindBarState;
   onChange: (patch: Partial<Omit<FindState,'isOpen'>>) => void;
   onMatchNumber: (index: number) => void;
+  onPendingNavigation?: (step: number) => void;
+  sequenceSearch?: RequestedFacts<unknown>;
   onClose: () => void;
   onFocusConsumed: () => void;
   preserveWhitespace?: boolean;
@@ -29,13 +33,17 @@ export interface FindBarProps {
 }
 
 // The host owns matches, canonical selection and visibility. This control never reads a store.
-export default function FindBar({ state, onChange, onMatchNumber, onClose, onFocusConsumed, annotationMatches = [], onAnnotationSelect, context, preserveWhitespace = false, allowEnzymeSearch = false, enzymeSearchStatus }: FindBarProps) {
+export default function FindBar({ state, onChange, onMatchNumber, onPendingNavigation, sequenceSearch, onClose, onFocusConsumed, annotationMatches = [], onAnnotationSelect, context, preserveWhitespace = false, allowEnzymeSearch = false, enzymeSearchStatus }: FindBarProps) {
   const { t } = useTranslation();
   const input = useRef<HTMLInputElement | HTMLTextAreaElement>(null);
   const [optionsOpen, setOptionsOpen] = useState(false);
   const optionsId = useId();
   const optionsButton = useRef<HTMLButtonElement>(null);
   const { matchesTotal, matchNumber, isInline } = state;
+  const pending = sequenceSearch?.phase === 'pending';
+  const failed = sequenceSearch?.phase === 'error';
+  const searching = pending || failed;
+  const showProgress = useDelayedProgress(pending);
   const annotationGroups = new Map<string, AnnotationSearchMatch[]>();
   for (const match of annotationMatches) {
     const group = annotationGroups.get(match.collection) || [];
@@ -48,10 +56,11 @@ export default function FindBar({ state, onChange, onMatchNumber, onClose, onFoc
     onFocusConsumed();
   }, [state.focusInput, onFocusConsumed]);
   useEffect(() => {
-    if (matchNumber !== 0 && (matchNumber >= matchesTotal || matchNumber < 0)) onChange({ matchNumber: 0 });
-  }, [matchNumber, matchesTotal, onChange]);
+    if (!searching && matchNumber !== 0 && (matchNumber >= matchesTotal || matchNumber < 0)) onChange({ matchNumber: 0 });
+  }, [matchNumber, matchesTotal, onChange, searching]);
   const navigate = (step: number) => {
-    if (matchesTotal > 0) onMatchNumber(((matchNumber + step) % matchesTotal + matchesTotal) % matchesTotal);
+    if (pending) onPendingNavigation?.(step);
+    else if (matchesTotal > 0) onMatchNumber(((matchNumber + step) % matchesTotal + matchesTotal) % matchesTotal);
   };
   const options = <Box sx={isInline ? { display: 'grid', gap: 1, alignItems: 'start', maxWidth: 720,
     gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 155px), 1fr))' } : { display: 'grid', gap: 1, width: 220, maxWidth: '100%' }}>
@@ -95,7 +104,9 @@ export default function FindBar({ state, onChange, onMatchNumber, onClose, onFoc
             else if (event.key === 'Escape') { event.stopPropagation(); onClose(); }
             else if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'f') { event.preventDefault(); event.stopPropagation(); input.current?.select(); }
           }} />
-        {(enzymeSearchStatus?.loading || enzymeSearchStatus?.error) && <LoadingState variant="inline" label={t('ove:loadingEnzymes')} error={enzymeSearchStatus.error} onRetry={enzymeSearchStatus.retry} />}
+        {failed ? <LoadingState variant="inline" layout="inline" error={t('ove:sequenceSearchFailed')} onRetry={sequenceSearch.retry} />
+          : enzymeSearchStatus?.error ? <LoadingState variant="inline" layout="inline" error={enzymeSearchStatus.error} onRetry={enzymeSearchStatus.retry} />
+            : enzymeSearchStatus?.loading ? <LoadingState variant="inline" layout="inline" label={t('ove:loadingEnzymes')} /> : null}
         {[...annotationGroups].map(([collection, matches]) => <Box key={collection}>
           <Typography variant="caption">{t('ove:annotationMatches', { count: matches.length, type: t('ove:' + collection), limit: matches.length > 10 ? t('ove:onlyShowingTen') : '' })}</Typography>
           <List dense sx={{ maxHeight: 180, overflowY: 'auto', py: 0 }}>
@@ -116,7 +127,11 @@ export default function FindBar({ state, onChange, onMatchNumber, onClose, onFoc
         {isInline && <Tooltip title={t('ui:editorControls.searchOptions')}><IconButton aria-label={t('ui:editorControls.searchOptions')}
           ref={optionsButton} aria-expanded={optionsOpen} aria-controls={optionsOpen ? optionsId : undefined}
           onClick={() => setOptionsOpen(open => !open)}><Tune /></IconButton></Tooltip>}
-        <Typography data-testid="sequence-search-position" variant="caption" sx={{ whiteSpace: 'nowrap' }}>{matchesTotal > 0 ? matchNumber + 1 : 0}/{matchesTotal}</Typography>
+        <Typography component="div" variant="caption" sx={{ minWidth: '10ch', textAlign: 'center', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>
+          {!searching && <span data-testid="sequence-search-position">{matchesTotal > 0 ? matchNumber + 1 : 0}/{matchesTotal}</span>}
+          {pending && showProgress && !enzymeSearchStatus?.loading && !enzymeSearchStatus?.error &&
+            <span role="status"><LoadingState variant="inline" layout="text" /></span>}
+        </Typography>
         <Tooltip title={t('ove:previousSearchMatch')}><span><IconButton aria-label={t('ove:previousSearchMatch')} disabled={matchesTotal <= 0} onClick={() => navigate(-1)}><ExpandLess /></IconButton></span></Tooltip>
         <Tooltip title={t('ove:nextSearchMatch')}><span><IconButton aria-label={t('ove:nextSearchMatch')} disabled={matchesTotal <= 0} onClick={() => navigate(1)}><ExpandMore /></IconButton></span></Tooltip>
         <Tooltip title={t('ove:closeSequenceSearch')}><IconButton aria-label={t('ove:closeSequenceSearch')} onClick={onClose}><Close /></IconButton></Tooltip>

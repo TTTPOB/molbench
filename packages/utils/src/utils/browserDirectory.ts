@@ -9,24 +9,54 @@ export function supportedFile(name: string, accept = DOCUMENT_FILE_ACCEPT) {
   return !extensions.length || extensions.some(extension => name.toLowerCase().endsWith(extension));
 }
 // Chromium owns these transient write-stream artifacts, not the user's document list.
-const isBrowserSwapFile = (name: string, handle: FileSystemFileHandle | FileSystemDirectoryHandle) => handle.kind === 'file' && name.toLowerCase().endsWith('.crswap');
+const isBrowserSwapFile = (name: string, handle: Pick<FileSystemHandle, 'kind'>) => handle.kind === 'file' && name.toLowerCase().endsWith('.crswap');
 
 type DirectoryHandleEntry = { name: string; handle: FileSystemFileHandle | FileSystemDirectoryHandle };
 // Dot entries and swap files are always hidden; excluded directories are hidden but reported so callers can say so.
-export function directoryEntryVisibility(name: string, handle: DirectoryHandleEntry['handle'], excludedDirectoryNames: readonly string[]) {
+export function directoryEntryVisibility(name: string, handle: Pick<FileSystemHandle, 'kind'>, excludedDirectoryNames: readonly string[]) {
   if (name.startsWith('.') || isBrowserSwapFile(name, handle)) return 'hidden';
   return handle.kind === 'directory' && excludedDirectoryNames.includes(name) ? 'excluded' : 'listed';
 }
 
-export async function entriesOf(directory: FileSystemDirectoryHandle, excludedDirectoryNames: readonly string[]) {
-  const entries: DirectoryHandleEntry[] = [], excluded: string[] = [];
-  for await (const [name, handle] of directory.entries()) {
-    const shown = directoryEntryVisibility(name, handle, excludedDirectoryNames);
-    if (shown === 'listed') entries.push({ name, handle });
-    else if (shown === 'excluded') excluded.push(name);
+export interface DirectoryListingInput {
+  entries: { name: string; kind: FileSystemHandleKind }[];
+  excludedDirectoryNames: readonly string[];
+}
+
+export function projectDirectoryListing({ entries, excludedDirectoryNames }: DirectoryListingInput) {
+  const order: number[] = [], excluded: string[] = [];
+  for (const [index, entry] of entries.entries()) {
+    const shown = directoryEntryVisibility(entry.name, entry, excludedDirectoryNames);
+    if (shown === 'listed') order.push(index);
+    else if (shown === 'excluded') excluded.push(entry.name);
   }
-  entries.sort((a, b) => Number(b.handle.kind === 'directory') - Number(a.handle.kind === 'directory') || a.name.localeCompare(b.name));
-  return { entries, excluded: excluded.sort((a, b) => a.localeCompare(b)) };
+  order.sort((a, b) => Number(entries[b].kind === 'directory') - Number(entries[a].kind === 'directory') || entries[a].name.localeCompare(entries[b].name));
+  excluded.sort((a, b) => a.localeCompare(b));
+  const signature = JSON.stringify([order.map(index => `${entries[index].kind}:${entries[index].name}`), excluded]);
+  return { order, excluded, signature };
+}
+
+type DirectoryProjection = ReturnType<typeof projectDirectoryListing>;
+export async function entriesOf(directory: FileSystemDirectoryHandle, excludedDirectoryNames: readonly string[], options?: {
+  signal?: AbortSignal;
+  project: (input: DirectoryListingInput) => DirectoryProjection | Promise<DirectoryProjection>;
+}) {
+  const originals: DirectoryHandleEntry[] = [], entries: DirectoryListingInput['entries'] = [];
+  for await (const [name, handle] of directory.entries()) {
+    options?.signal?.throwIfAborted();
+    originals.push({ name, handle });
+    entries.push({ name, kind: handle.kind });
+  }
+  options?.signal?.throwIfAborted();
+  const { order, excluded, signature } = await (options?.project ?? projectDirectoryListing)({ entries, excludedDirectoryNames });
+  return { entries: order.map(index => originals[index]), excluded, signature };
+}
+
+export async function hasListedDirectoryEntry(directory: FileSystemDirectoryHandle, name: string) {
+  for await (const [candidate, handle] of directory.entries()) {
+    if (candidate === name && directoryEntryVisibility(candidate, handle, []) === 'listed') return true;
+  }
+  return false;
 }
 
 // Shared traversal for filename selection and material-content search; no file bytes are read here.

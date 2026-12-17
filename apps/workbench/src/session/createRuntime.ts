@@ -128,7 +128,7 @@ type DocumentCoreActions = ReturnType<typeof createDocumentCoreActions>['actions
 type DocumentActions = ReturnType<typeof createDocumentViewActions>;
 export interface WorkbenchWorkspaceRuntime extends WorkspaceData, ReturnType<typeof installDocumentWorkspace>, WorkspaceActions {}
 export type WorkbenchRuntimeReference = { current: WorkbenchDocumentRuntime | null; workspace?: WorkbenchWorkspaceRuntime };
-export type RuntimeOptions = Pick<Parameters<typeof installProjection>[0], 'store' | 'prepareSequencing'> & {
+export type RuntimeOptions = Pick<Parameters<typeof installProjection>[0], 'store'> & {
   runtime: WorkbenchRuntimeReference; setView: Setter<ConnectionView>;
   setState: Setter<ReturnType<Controller['getState']> | null>; setCandidateId: Setter<string | null>;
   setReplayResult: Setter<OpenedDocument['replayResult'] | null>;
@@ -179,7 +179,7 @@ export function createWorkbenchWorkspace(options: RuntimeOptions) {
   const actionError = error;
   const workspaceCommandUiEffects = installWorkspaceCommandUiEffects({ setView });
   const clearOperationError = () => setView(v => ({ ...v, error: '' }));
-  const workspaceDocuments: ReturnType<typeof installDocumentWorkspace> = installDocumentWorkspace({ getWorkspace: () => w, runtime, store, setDocuments, setActiveDocument, setState, setFileStatus,
+  const workspaceDocuments: ReturnType<typeof installDocumentWorkspace> = installDocumentWorkspace({ getWorkspace: () => w, runtime, setDocuments, setActiveDocument, setState, setFileStatus,
     setCandidateId, setReplayResult, setAnalysis, setReplacements, setView });
   // A pinned comparison is workspace-wide, unlike the tools tied to the previous target.
   const actionResetTransientTools = (): void => { setTool(null); setVerificationId(null); setPrimerDialogEdit(null); setPrimerCandidateEdit(null); setActiveSourceId(null); setTaskPrimerPair(null); setContextView(current => current === 'reference' ? current : 'design'); };
@@ -623,7 +623,7 @@ export function createWorkbenchWorkspace(options: RuntimeOptions) {
 
 export function createDocumentRuntime(record: OpenedDocument, w: WorkbenchWorkspaceRuntime, options: RuntimeOptions,
   { assertViewportActive, error, clearOperationError }: { assertViewportActive: () => void; error: (cause: unknown) => void; clearOperationError: () => void }) {
-  const { store, prepareSequencing, runtime, setCandidateId, setReplayResult,
+  const { store, runtime, setCandidateId, setReplayResult,
     setTool, setContextView, setContextRequest, setAnalysis, setReplacements } = options;
   const key = record.documentKey;
   let r: WorkbenchDocumentRuntime;
@@ -658,7 +658,7 @@ export function createDocumentRuntime(record: OpenedDocument, w: WorkbenchWorksp
   const core = Object.assign(base, coreActions);
   const documents: ReturnType<typeof installDocuments> = installDocuments({ getRuntime, c, w, runtime, store });
   const withDocuments = Object.assign(core, documents);
-  const projection: ReturnType<typeof installProjection<WorkbenchFileStatus>> = installProjection({ r: withDocuments, c, store, prepareSequencing, fileStatus: data.fileStatus,
+  const projection: ReturnType<typeof installProjection<WorkbenchFileStatus>> = installProjection({ r: withDocuments, c, store, fileStatus: data.fileStatus,
     setTool: activeOnly(setTool), setContextView: activeOnly(setContextView), setContextRequest: activeOnly(setContextRequest), setProjectSection: activeOnly((section: string) => w.setProjectSection(section, { intent: 'projection' })) });
   const { projectView, selectedData } = projection;
   const withProjection = Object.assign(withDocuments, projection);
@@ -756,6 +756,11 @@ function createDocumentViewActions(record: OpenedDocument, w: ViewWorkspaceInput
       return result;
     });
   };
+  const stepHistory = (delta: -1 | 1) => {
+    // The document mirror can advance while its editor/alignment projection is still preparing.
+    const { cursor, canUndo, canRedo } = c.getState().history;
+    if (delta < 0 ? canUndo : canRedo) return actionRun({ operation: 'jump', cursor: cursor + delta });
+  };
   const actionOpenSource = async (sourceId: number, pair?: PrimerDesignPair | null): Promise<boolean> => {
     if (getRuntime().kind !== 'project') throw Object.assign(new Error(t('collab:documentSessions.selectProject')), { code: 'DOCUMENT_SESSIONS_SELECT_PROJECT' });
     if (c.getState().draft) throw Object.assign(new Error(t('collab:shared.resolveDraft')), { code: 'SHARED_RESOLVE_DRAFT' });
@@ -804,7 +809,7 @@ function createDocumentViewActions(record: OpenedDocument, w: ViewWorkspaceInput
   const documentActions = {
     selectRange: actionSelectRange, updateMaterialSelection: actionUpdateMaterialSelection,
     selectSequence: actionSelectSequence, finishMaterialSelection: actionFinishMaterialSelection,
-    run: actionRun, openSource: actionOpenSource, unsubscribe: actionUnsubscribe,
+    run: actionRun, stepHistory, openSource: actionOpenSource, unsubscribe: actionUnsubscribe,
     commitCandidate: actionCommitCandidate, paintAgentSelection: actionPaintAgentSelection,
   };
 

@@ -45,7 +45,7 @@ import CanonicalMainRow from '../editor/row/CanonicalMainRow';
 import { MainSelectionActions } from '../editor/row/SelectionToolbar';
 import CanonicalFindBar from '../editor/CanonicalFindBar';
 import { defaultFindState } from '@molbench/core/editor/viewTypes';
-import SequencingAlignmentPanel, { useSequencingReading, type SequencingReading } from './verification/SequencingAlignmentPanel';
+import SequencingAlignmentPanel, { type SequencingReading } from './verification/SequencingAlignmentPanel';
 import useAnnotatedCopy from '../hooks/useAnnotatedCopy';
 
 type PropertyReading = { features: PropertyTableReadingState; primers: PropertyTableReadingState };
@@ -167,7 +167,6 @@ function MainEditorFrame({ editorToolbarHost, renderNavigation, height, readOnly
       ? group.map(panel => panel.id === 'physicalPrimers' ? { ...panel, name } : panel)
       : index === 0 ? [...group, { id: 'physicalPrimers', name }] : group) }, 'projection');
   }, [paint?.physicalPrimersPanel, panelsShown, documentViewState, t]);
-  const sequencingReading = useSequencingReading(tabReading?.sequencing);
   const currentSource = mainAnalysis.phase === 'ready' ? mainAnalysis.source : null;
   const previewMolecule = currentSource?.molecule;
   // UI callbacks and panel state do not change the native primer geometry.
@@ -316,7 +315,7 @@ function MainEditorFrame({ editorToolbarHost, renderNavigation, height, readOnly
         if (!documentViewState) return;
         documentViewState.write('propertiesTool', { ...documentViewState.read('propertiesTool'), tabId: id }, 'user');
       }} />;
-      case 'sequencing': return <SequencingAlignmentPanel reading={sequencingReading} />;
+      case 'sequencing': return <SequencingAlignmentPanel reading={tabReading?.sequencing} />;
       case 'digestTool': return <CanonicalDigestPanel digestPanelProps={digestPanelProps} digestMenuSource={digestMenuSource} />;
       case 'physicalPrimers': return paint?.physicalPrimersPanel ? <PhysicalPrimersPanel editorName={editorName} readOnly={readOnly} physicalPrimersComponent={paint.physicalPrimersPanel} physicalPrimerDocumentKey={paint.physicalPrimerDocumentKey} physicalPrimerVisibility={paint.physicalPrimerVisibility} dnaName={paint.documentName} onDeleteAnnotations={paint.onDeleteAnnotations} /> : <div>{t('ove:noPanel')}</div>;
       default: return <div>{t('ove:noPanel')}</div>;

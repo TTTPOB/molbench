@@ -1,4 +1,5 @@
 import CompactName from '../../components/CompactName';
+import LoadingState from '../../components/LoadingState';
 import React, { useMemo, useState } from 'react';
 import { Alert, IconButton, Stack, Tooltip } from '@mui/material';
 import DeleteOutline from '@mui/icons-material/DeleteOutline';
@@ -24,7 +25,13 @@ const rowName = ({ track }: TranslationRow) => annotationPropertyName(track.anno
 
 export default function TranslationProperties({ readOnly }: TranslationPropertiesProps) {
   const frame = useSequenceAnalysis();
-  return frame.phase === 'ready' ? <Translations frame={frame} readOnly={readOnly} /> : null;
+  const { t } = useTranslation();
+  if (frame.phase !== 'ready') return null;
+  const { translations } = frame;
+  if (translations.phase !== 'ready') return <LoadingState label={t('ove:annotationTypes.translations')}
+    error={translations.phase === 'error' ? errorDisplayMessage(translations.error) : undefined}
+    onRetry={translations.phase === 'error' ? translations.retry : undefined} />;
+  return <Translations frame={frame} readOnly={readOnly} />;
 }
 
 function Translations({ frame, readOnly }: { frame: ReadyAnalysis; readOnly: boolean }) {
@@ -33,10 +40,11 @@ function Translations({ frame, readOnly }: { frame: ReadyAnalysis; readOnly: boo
   const [error, setError] = useState(''), [busy, setBusy] = useState(false);
   const { molecule, sequenceId } = frame.source;
   const context = useMemo(() => ({ length: frame.analysis.content.sequence.length, circular: frame.analysis.content.circular }), [frame.analysis.content]);
+  const search = frame.search.phase === 'ready' ? frame.search.value : undefined;
   const records = useMemo<TranslationRow[]>(() => {
     const display = { ...frame.rowDisplay, translations: true };
-    const searchTracks = frame.find.highlightAll ? frame.search.translations : frame.search.translations.slice(frame.find.matchNumber, frame.find.matchNumber + 1);
-    const tracks = [...frame.analysis.translations.filter(track => isTranslationVisible(track, display)), ...searchTracks];
+    const searchTracks = frame.find.highlightAll ? search?.translations : search?.translations.slice(frame.find.matchNumber, frame.find.matchNumber + 1);
+    const tracks = [...frame.analysis.translations.filter(track => isTranslationVisible(track, display)), ...(searchTracks ?? [])];
     return tracks.map(track => {
       const residues = new Map<number, string>();
       for (const sliver of track.slivers) if (sliver.fullCodon && sliver.aminoAcidIndex !== null && sliver.aminoAcid) residues.set(sliver.aminoAcidIndex, sliver.aminoAcid.value);
@@ -45,7 +53,7 @@ function Translations({ frame, readOnly }: { frame: ReadyAnalysis; readOnly: boo
       const protein = values.filter(value => value !== '*').join('');
       return { track, aminoAcids: track.kind === 'ORF' ? protein.length : values.length, mass: getMassOfAaString(protein, 2) };
     });
-  }, [frame.analysis.translations, frame.rowDisplay, frame.search.translations, frame.find]);
+  }, [frame.analysis.translations, frame.rowDisplay, search, frame.find]);
   const canDelete = (chosen: readonly TranslationRow[]) => !readOnly && !!view.getRecordEditorEdit() && !busy && chosen.length > 0 && chosen.every(row => row.track.kind === 'User Created');
   const remove = async (chosen: readonly TranslationRow[]) => {
     if (!canDelete(chosen)) return;

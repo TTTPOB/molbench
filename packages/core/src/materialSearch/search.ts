@@ -131,7 +131,7 @@ export function findMotifHits(sequence: string, circular: boolean, request: Retu
   return { hits: hits.slice(0, cap), total };
 }
 
-export function searchRecord(record: SearchRecordInput, options: Parameters<typeof validateSearchQuery>[0]) {
+export function searchRecord(record: SearchRecordInput, options: Parameters<typeof validateSearchQuery>[0], maxMotifHits = Infinity) {
   const request = validateSearchQuery(options);
   const data = record.data || record.sequenceData;
   const origin = { key: record.key, documentKey: record.documentKey, sequenceId: record.sequenceId, projectSequenceId: record.projectSequenceId, path: record.path || record.fileName || record.name || '', fileName: record.fileName, recordIndex: record.recordIndex ?? 0, recordName: record.recordName || data?.name || record.name || '', origin: record.origin || 'opened' };
@@ -165,7 +165,7 @@ export function searchRecord(record: SearchRecordInput, options: Parameters<type
   }
   const motif = validateSearchQuery({ ...request, mode: 'motif' });
   const sequence = String(data?.sequence || '').toUpperCase();
-  const motifHits = findMotifHits(sequence, !!data?.circular, motif).hits.map(({ location, strand, mismatches, mismatchPositions }) => {
+  const motifHits = findMotifHits(sequence, !!data?.circular, motif, maxMotifHits).hits.map(({ location, strand, mismatches, mismatchPositions }) => {
     const segments = splitSpan(location.parts[0].span, { length: sequence.length, circular: !!data?.circular });
     const bases = segments.map(segment => sequence.slice(segment.start, segment.end)).join('');
     return { ...origin, kind: 'motif' as const, source: 'sequence' as const, location, coordinateContext: { length: sequence.length, circular: !!data?.circular }, length: motif.query.length, mismatches, mismatchPositions, matchedSequence: strand === 1 ? bases : getReverseComplementSequenceString(bases).toUpperCase(), coordinateConvention: SEARCH_COORDINATES };
@@ -180,10 +180,12 @@ export function searchRecords(records: readonly SearchRecordInput[], options: Pa
   const result = { scopeLabel, request, hits, searchedRecords: 0, errors, truncated: false, coordinateConvention: SEARCH_COORDINATES, externalSubmission: false };
   for (const record of records) {
     try {
-      const hits = searchRecord(record, request);
+      // One extra hit distinguishes an exact fit from a truncated prefix.
+      const remaining = Math.max(0, maxResults - result.hits.length);
+      const hits = searchRecord(record, request, remaining + 1);
       result.searchedRecords++;
-      if (result.hits.length + hits.length > maxResults) result.truncated = true;
-      result.hits.push(...hits.slice(0, Math.max(0, maxResults - result.hits.length)));
+      if (hits.length > remaining) result.truncated = true;
+      result.hits.push(...hits.slice(0, remaining));
     } catch (cause) { result.errors.push({ path: record.path || record.name, recordIndex: record.recordIndex ?? 0, message: cause instanceof Error ? cause.message : String(cause) }); }
   }
   return result;

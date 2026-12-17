@@ -1,4 +1,5 @@
 import { createElement } from 'react';
+import CircularFragmentOverlay from './CircularFragmentOverlay.tsx';
 import { cleavageEndpoint } from '@molbench/core/editor/fragmentSelection';
 import { sortedIndex } from 'lodash-es';
 import type { AnnotationVisibility, ViewSelection } from '@molbench/core/editor/viewTypes';
@@ -8,17 +9,13 @@ import { locationEnvelope, sequenceDataToOve, toOve } from '@molbench/utils/coor
 import { contiguousSpan } from '@molbench/protocol/coordinates';
 import { defaultEnzymeDisplayFilter, selectEnzymeNames } from '@molbench/utils/enzymeDisplayFilter';
 import type { EnzymeDisplayFilter } from '@molbench/utils/enzymeDisplayFilter';
-import { createEffectiveContent } from '@molbench/core/editor/effectiveContent';
 import { moleculeLength } from '@molbench/utils/sequenceContent';
-import type { SequencedMolecule } from '@molbench/utils/sequenceValidation';
-import { createRowAnalysis } from '@molbench/core/editor/analysis';
 import { cutsiteCounts } from '@molbench/core/editor/cutsites';
 import { mergeCutsiteLabels } from '@molbench/core/editor/cutsiteDisplay';
 import type { CanonicalCutsite, EnzymeRegistry, RecordedMapCut } from '@molbench/core/editor/cutsites';
 import type { Orf } from '@molbench/core/editor/orfs';
 import { annotationColor } from '@molbench/core/editor/annotationColor';
 import { isAnnotationVisible } from '@molbench/core/editor/rowLayout';
-import { projectRowDisplay } from '@molbench/core/editor/display';
 import type { Analysis, AnnotationLengthFilter, PrimerPaint, PrimerPaints, MapHighlight, SourceColorRun } from '@molbench/core/editor/types';
 import { t } from '@molbench/i18n';
 import { CircularDrawing, mapPrimerAnnotations } from '@molbench/ove/drawing';
@@ -100,18 +97,6 @@ export function projectMapAnalysis(facts: Analysis, enzymeFilter: EnzymeDisplayF
   };
 }
 
-/** Standalone maps use the same core producer; Main and print can supply its frozen facts. */
-export function createCircularMapAnalysis() {
-  const content = createEffectiveContent(), analyze = createRowAnalysis();
-  return (molecule: SequencedMolecule, display: MapDisplay, catalog: EnzymeRegistry,
-    groups: Readonly<Record<string, readonly string[]>>, projections?: PrimerMapProjections): CircularMapAnalysis => {
-    const source = content(molecule), facts = analyze(source, undefined, projections, {
-      catalog: molecule.isProtein || molecule.isOligo || molecule.noSequence ? undefined : catalog,
-      orfs: { minimumSize: display.minimumOrfSize ?? 300, additionalStartCodons: !!display.useAdditionalOrfStartCodons },
-    });
-    return projectMapAnalysis(facts, display.restrictionEnzymes?.enzymeDisplayFilter, projectRowDisplay(display), catalog, groups);
-  };
-}
 
 export interface CircularMapInput {
   readonly molecule: Readonly<Molecule>;
@@ -311,6 +296,7 @@ export function createCircularDrawingAdapter() {
       sequenceData: cached.sequenceData, width, height, fitToContent, hideName,
       zoomLevel: input.camera?.zoom ?? 1, rotationRadians: input.camera?.rotation ?? 0,
       overlay,
+      renderAxisOverlay: radius => createElement(CircularFragmentOverlay, { radius, selection, peers: input.selectionOverlays, ...context }),
       selectionLayer: ranges[0] ?? { start: -1, end: -1 }, additionalSelectionLayers: [...highlightLayers, ...ranges.slice(1), ...actorLayers],
       caretPosition: selection?.boundary?.position ?? -1,
       annotationVisibility: visibility, annotationLabelVisibility: labels,

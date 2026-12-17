@@ -1,12 +1,13 @@
 import { t, useTranslation } from '@molbench/i18n';
 import { analysisInputKey } from '@molbench/utils/annotatedSequence';
+import { createMaterialSearchClient } from '../searchClient.ts';
 import { dnaNonEmpty } from '@molbench/utils/sequenceValidation';
 import { businessErrorData } from '@molbench/protocol/errors';
 import { errorDisplayMessage } from '@molbench/i18n';
 import { toDisplay } from '@molbench/protocol/coordinates';
 import React, { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Box, Button, Checkbox, Chip, FormControlLabel, IconButton, InputLabel, MenuItem, Stack, TextField, Tooltip, Typography } from '@mui/material';
-import { searchRecords, searchSummary, searchesSequence } from '@molbench/core/materialSearch/search';
+import { type searchRecords, searchSummary, searchesSequence } from '@molbench/core/materialSearch/search';
 import LibrarySearchResults, { LibraryCoverage } from './search/LibrarySearchResults.tsx';
 import LocalSearchResults from './search/LocalSearchResults.tsx';
 import type { LibraryLocatedHit, LibraryProgress, LibraryFileIdentity } from './search/LibrarySearchResults.tsx';
@@ -37,7 +38,7 @@ const isScope = (value: string): value is keyof ReturnType<typeof scopes> => Obj
 const rangeLabel = (location: Location, context: CoordinateContext) => location.parts.map(part => { const display = toDisplay(part.span ?? part.boundary, context); return 'position' in display ? String(display.position) : `${display.start}–${display.end}`; }).join(' + ');
 
 // Lives in the existing context slot; handles and results are session-local, never project state.
-export default function MaterialSearchPanel({ localSearch, titleProvidedBy, hasDocuments = true, currentRecord, openedRecords = [], projectRecords = [], roots = emptyList, libraryCoverage = [], libraryProgress = {}, libraryProgressSource, openedHandles = emptyList, onSearchLibrary, onResolveLibraryFile, initialScope = projectRecords.length ? 'project' : 'opened', scopeRequest, onLocateHit, onOpenAccession, onFindCurrent, externalRequestsEnabled = true, externalLocation, onResult, onClose }: PanelProps) {
+export default function MaterialSearchPanel({ localSearch, titleProvidedBy, hasDocuments = true, currentRecord, openedRecords = emptyList, projectRecords = emptyList, roots = emptyList, libraryCoverage = [], libraryProgress = {}, libraryProgressSource, openedHandles = emptyList, onSearchLibrary, onResolveLibraryFile, initialScope = projectRecords.length ? 'project' : 'opened', scopeRequest, onLocateHit, onOpenAccession, onFindCurrent, externalRequestsEnabled = true, externalLocation, onResult, onClose }: PanelProps) {
   useTranslation('collab');
   const currentCoverage = useLibraryCoverage(libraryProgressSource, libraryCoverage);
   const saved = hasDocuments && !scopeRequest?.scope ? localSearch?.draft : undefined;
@@ -82,14 +83,25 @@ export default function MaterialSearchPanel({ localSearch, titleProvidedBy, hasD
   const [externalStrand, setExternalStrand] = useState(1);
   const [useSelection, setUseSelection] = useState(true);
   const [copied, setCopied] = useState(false);
-  const searchableOpenedRecords = currentRecord && !openedRecords.some(record => record.key === currentRecord.key) ? [currentRecord, ...openedRecords] : openedRecords;
-  const visibleRecords = scope === 'opened' ? searchableOpenedRecords : scope === 'project' ? projectRecords : [];
-  const recordBasis = analysisInputKey(visibleRecords.map(record => [record.key, record.sequenceId, record.path, record.recordIndex, record.recordName, (record.data || record.sequenceData)?.sequence, (record.data || record.sequenceData)?.circular, mode !== 'motif' ? (record.data || record.sequenceData)?.features : null, record.text]));
-  useEffect(() => { setResult(null); }, [recordBasis, scope]);
+  const client = useMemo(createMaterialSearchClient, []);
+  // Shell publications can recreate wrappers. Key only the fields sent to the worker, not the full document.
+  const visibleRecords = useMemo(() => {
+    if (scope !== 'opened' && scope !== 'project') return emptyList;
+    const records = scope === 'project' ? projectRecords
+      : currentRecord && !openedRecords.some(record => record.key === currentRecord.key)
+        ? [currentRecord, ...openedRecords] : openedRecords;
+    return records.map(({ data, sequenceData, ...record }) => {
+      const source = data ?? sequenceData;
+      if (!source) return record;
+      const { name, sequence, circular, isProtein, type, features, primers } = source;
+      return { ...record, data: { name, sequence, circular, isProtein, type, features, primers } };
+    });
+  }, [scope, currentRecord, openedRecords, projectRecords]);
+  const recordBasis = useMemo(() => analysisInputKey(visibleRecords), [visibleRecords]);
   const abortRef = useRef<AbortController | null>(null);
+
   const autoSearchTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const mounted = useRef(true);
-  useEffect(() => { mounted.current = true; return () => { mounted.current = false; abortRef.current?.abort(); }; }, []);
+  useEffect(() => () => { abortRef.current?.abort(); client.dispose(); }, [client]);
   const externalQuery = useMemo(() => {
     if (scope !== 'external' || !currentRecord) return {};
     try {
@@ -106,6 +118,7 @@ export default function MaterialSearchPanel({ localSearch, titleProvidedBy, hasD
     abortRef.current?.abort(); abortRef.current = null; setBusy(false);
     setResult(null); setLibraryResult(null); setCopied(false); setError(''); action?.();
   };
+  useLayoutEffect(() => { invalidate(); }, [recordBasis]);
   // Repeated explicit entry requests select roots without discarding query settings.
   useEffect(() => { if (scopeRequest?.scope) invalidate(() => { setScope(hasDocuments ? scopeRequest.scope || 'current' : 'library'); setSelectedRoots(scopeRequest.roots ?? []); setFolder(scopeRequest.folder); }); }, [scopeRequest, hasDocuments]);
   const rootBasis = roots.map(root => root.rootId).join(':');
@@ -138,13 +151,15 @@ export default function MaterialSearchPanel({ localSearch, titleProvidedBy, hasD
       if (scope === 'library') {
         if (!onSearchLibrary) throw new Error(t('collab:library.search.unavailable'));
         const value = await onSearchLibrary({ ...options, mode: mode as 'auto' | 'text' | 'motif', strands: strands as 'both' | 'forward' | 'reverse', roots: selectedRoots.length ? selectedRoots : undefined, folder, includeMap: true }, controller.signal);
-        if (mounted.current && abortRef.current === controller && !controller.signal.aborted) { setLibraryResult(value); onResult?.(value); }
+        if (!controller.signal.aborted) { setLibraryResult(value); onResult?.(value); }
       } else {
-        const value = searchRecords(visibleRecords, options, { scopeLabel: scopes()[scope] });
-        if (mounted.current && abortRef.current === controller && !controller.signal.aborted) { setResult(value); onResult?.(value); }
+        const value = await client.run([visibleRecords, options, { scopeLabel: scopes()[scope] }], controller.signal);
+        if (!controller.signal.aborted) { setResult(value); onResult?.(value); }
       }
-    } catch (cause) { if (mounted.current && abortRef.current === controller) setError(businessErrorData(cause)); }
-    finally { if (mounted.current && abortRef.current === controller) setBusy(false); }
+    } catch (cause) {
+      if (!controller.signal.aborted) setError(businessErrorData(cause, 'MATERIAL_SEARCH_FAILED'));
+    }
+    finally { if (!controller.signal.aborted) setBusy(false); }
   };
   const runLatest = useRef(run);
   runLatest.current = run;

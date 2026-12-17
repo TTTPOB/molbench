@@ -6,7 +6,8 @@ import useSettledSize from '../../hooks/useSettledSize';
 import LayoutSkeleton from '../LayoutSkeleton';
 
 import type { RowViewProps } from '../../editor/row/RowView.tsx';
-type Props = Omit<RowViewProps, 'molecule' | 'ariaLabel' | 'columns' | 'full'> & { sequenceData: RowViewProps['molecule']; bpsPerRow?: number; primerCaret?: number | null; primerLength?: number; primerStrand?: number; onPrimerCaretChange?: (position: number) => void; primer?: string; restrictionEnzymes?: string[]; formatAxisLabel?: (position: number) => number | string };
+import type { PrimerRestrictionSite } from './primerRestrictionTasks.ts';
+type Props = Omit<RowViewProps, 'molecule' | 'ariaLabel' | 'columns' | 'full'> & { sequenceData: RowViewProps['molecule']; bpsPerRow?: number; primerCaret?: number | null; primerLength?: number; primerStrand?: number; onPrimerCaretChange?: (position: number) => void; primer?: string; restrictionEnzymes?: string[]; restrictionSites?: readonly PrimerRestrictionSite[]; formatAxisLabel?: (position: number) => number | string };
 import PrimerRestrictionOverlay from './PrimerRestrictionOverlay';
 
 const primerCharWidth = 12;
@@ -53,10 +54,10 @@ export default function PrimerBindingWindow(props: Props) {
   };
   return <Box ref={viewport} onPointerDownCapture={event => { if (physicalGlyph(event)) { event.preventDefault(); event.stopPropagation(); } }} onClickCapture={locate}
     sx={{ minWidth: 0, position: 'relative', ...(onPrimerCaretChange && { '& [data-primer-index]': { pointerEvents: 'all', cursor: 'text' } }) }}>
-    <RowView molecule={props.sequenceData} full ariaLabel={t('ui:ove_primer_and_template_at_shared_coordinates')}
+    <RowView molecule={props.sequenceData} analysis={props.analysis} full ariaLabel={t('ui:ove_primer_and_template_at_shared_coordinates')}
       primerDisplayProjection={props.primerDisplayProjection} windowRanges={props.windowRanges} columns={props.bpsPerRow || columns}
       fragment={props.fragment} selection={props.selection} axisLabel={props.formatAxisLabel} restrictionSiteHeight={props.restrictionEnzymes?.length ? 16 : 0} />
-    {(props.restrictionEnzymes?.length ?? 0) > 0 && props.primer !== undefined && <PrimerRestrictionOverlay containerRef={viewport} primer={props.primer} restrictionEnzymes={props.restrictionEnzymes} primerStrand={primerStrand} layoutKey={layoutKey} />}
+    {(props.restrictionEnzymes?.length ?? 0) > 0 && props.primer !== undefined && <PrimerRestrictionOverlay containerRef={viewport} primer={props.primer} restrictionEnzymes={props.restrictionEnzymes} restrictionSites={props.restrictionSites} primerStrand={primerStrand} layoutKey={layoutKey} />}
     <LayoutSkeleton shape="rows" visible={size.pending} />
     {caretMark && <Box aria-hidden="true" data-primer-caret={primerCaret} sx={{ position: 'absolute', pointerEvents: 'none', zIndex: 1,
       left: caretMark.left, top: caretMark.top, height: caretMark.height, borderLeft: '2px solid #1769AA', transform: 'translateX(-1px)' }} />}

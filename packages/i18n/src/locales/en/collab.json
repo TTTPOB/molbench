@@ -1126,6 +1126,7 @@
     "localRecord": "Record {{index}} {{name}}",
     "annotationSource": " · Annotation {{index}} {{name}}",
     "locateMatch": "Go to match",
+    "showMoreResults": "Show more results",
     "openMaterial": "Open material",
     "noteSyntax": "Only the note formatting matches “{{query}}”",
     "textOpened": "Material open. Text matches do not select a position.",
@@ -1349,7 +1350,7 @@
     "checkedRecords": "{{v1}}: checked {{v2}} records{{v3}}",
     "fileCount": " / {{v1}} files",
     "summary": "{{v1}}, {{v2}}{{v3}}{{v4}}{{v5}}.",
-    "hits": "Showing {{v1}} hits",
+    "hits": "returned {{v1}} matches",
     "noHits": "No hits in the scope checked in this search",
     "truncated": " (results truncated)",
     "failures": "; {{v1}} read/parse failures",
@@ -1519,6 +1520,7 @@
     "readFailed": "Could not read {{fileName}}: {{v1}}. Retry or choose another file."
   },
   "business": {
+    "MATERIAL_SEARCH_FAILED": "Material search failed. Try searching again.",
     "REQUEST_URL_BLOCKED": "Request blocked for {{url}}. Check the service address.",
     "SEQUENCE_CONTEXT_SELECT_BEFORE_PIN": "Select a DNA range before pinning a reference.",
     "WORKSPACE_TOOL_SOURCES_CLOSED_DOCUMENT": "This material is closed or unavailable. Open the target DNA first.",
