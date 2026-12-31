@@ -23,7 +23,10 @@
       "sizes": "512x512"
     }
   ],
-  "start_url": ".",
+  "id": "/",
+  "start_url": "/",
+  "scope": "/",
+  "launch_handler": { "client_mode": "focus-existing" },
   "display": "standalone",
   "theme_color": "#000000",
   "background_color": "#ffffff"
