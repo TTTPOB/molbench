@@ -1,3 +1,4 @@
+import { localizedError } from '@molbench/i18n';
 import { businessErrorData } from '@molbench/protocol/errors';
 
 export interface WorkbenchStatus extends Record<string, unknown> {
@@ -13,7 +14,7 @@ export function interactionView<Status extends WorkbenchStatus>(view: Status): {
 };
 export function interactionView(view: WorkbenchStatus) {
   return { connected: view.connected, busy: !!(view.busy || view.takenOver || view.editResetPending || !view.connected),
-    localBusy: !!(view.busy || view.takenOver || view.editResetPending), error: takeoverEcho(view) ? '' : view.error, documentNotice: view.documentNotice,
+    localBusy: !!(view.takenOver || view.editResetPending), error: takeoverEcho(view) ? '' : view.error, documentNotice: view.documentNotice,
     referenceObservations: view.referenceObservations, recoveryFailures: view.recoveryFailures, sessionNotice: view.sessionNotice, pendingDocument: view.pendingDocument || null };
 }
 interface InvocationRuntime {
@@ -24,11 +25,11 @@ type SetStatus<State extends WorkbenchStatus> = (update: (value: State) => State
 export async function invokeWorkbenchAction<R extends InvocationRuntime, T, State extends WorkbenchStatus = WorkbenchStatus>(reference: { current: R | null }, setStatus: SetStatus<State>, action: (runtime: R) => T | Promise<T>, errorTarget: 'global' | 'inline' = 'global'): Promise<T> {
   const runtime = reference.current;
   if (!runtime) {
-    const error = Object.assign(new Error('WORKBENCH_UNINITIALIZED'), { code: 'WORKBENCH_UNINITIALIZED', params: {} });
+    const error = localizedError('WORKBENCH_UNINITIALIZED');
     setStatus(value => ({ ...value, error: businessErrorData(error) })); throw error;
   }
   if (runtime.busy || runtime.workspace.decisionPending) {
-    const error = Object.assign(new Error('WORKBENCH_BUSY'), { code: 'WORKBENCH_BUSY', params: {} }); runtime.error(error); throw error;
+    const error = localizedError('WORKBENCH_BUSY'); runtime.error(error); throw error;
   }
   runtime.busy = true; setStatus(value => ({ ...value, busy: true }));
   try {

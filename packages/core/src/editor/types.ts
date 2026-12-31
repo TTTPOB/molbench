@@ -1,5 +1,4 @@
 import type { Annotation, Annotations, BindingCandidate, Duplex, DuplexColumn, Location, Span } from '@molbench/protocol/schema';
-import type { ClassifiedTranslation } from './translations.ts';
 import type { SequencedMolecule } from '@molbench/utils/sequenceValidation';
 import type { CanonicalCutsite, RecordedRowCutsite } from './cutsites.ts';
 import type { Orf } from './orfs.ts';
@@ -12,7 +11,8 @@ export type PrimerPaint = { physicalSequence?: string; provenance?: string; stra
 export type PrimerPaints = Readonly<Record<string, PrimerPaint>>;
 export type TranslationSliver = { sequenceIndex: number; aminoAcidIndex: number | null; positionInCodon: number | null; aminoAcid: { value: string; name?: string; color?: string; colorByFamily?: string; hydrophobicity?: number; mass?: number } | null; fullCodon?: boolean | null; codonSpan: Span | null; originalCodonLocation?: Location | null; originalCodonContext?: { length: number; circular: boolean } };
 export type TranslationTrack = { annotation: Annotation; slivers: TranslationSliver[] };
-export type FrozenTranslations = { translations: (Annotation & { aminoAcids: TranslationSliver[] })[] };
+export type TranslationKind = 'CDS Feature' | 'User Created' | 'ORF' | 'Frame' | 'AA Search Match';
+export type ClassifiedTranslation = TranslationTrack & { kind: TranslationKind };
 export type Content = { molecule: SequencedMolecule; length: number; sequence: string; circular: boolean; features: Annotation[]; parts: Annotation[]; primers: Annotation[] };
 export type Analysis = { content: Content; readonly primerDisplayProjection?: PrimerPaints; translations: readonly ClassifiedTranslation[]; orfs: readonly Orf[]; cutsites: readonly CanonicalCutsite[]; recordedCutsites?:readonly RecordedRowCutsite[]; primers: { annotation: Annotation; paint: PrimerPaint }[] };
 /** Horizontal columns are DNA-relative; negative columns expose a physical left overhang. */
@@ -26,4 +26,17 @@ export type AnnotationLengthFilter = { enabled: boolean; min: number; max: numbe
 export type RowDisplay = { preferredEnzymes?:readonly string[]; mapPrimerLegend?:boolean; mapFeatures?:{maximumLanes?:number; discloseOverflow?:boolean}; annotationLabelVisibility?: Readonly<Partial<Record<AnnotationRef['collection'], boolean>>>; parts?: boolean; partLengthsToHide?: AnnotationLengthFilter; reverseSequence: boolean; features: boolean; primers: boolean; translations: boolean; axis: boolean; sequence?: boolean; cutsites?: boolean; orfs?: boolean; cdsFeatureTranslations?: boolean; orfTranslations?: boolean; aminoAcidNumbers?: boolean; aminoAcidColor?: 'byHydrophobicity' | 'byFamily'; featureTypesToHide?: Readonly<Record<string, boolean>>; featureLengthsToHide?: AnnotationLengthFilter; primerLengthsToHide?: AnnotationLengthFilter; hiddenFeatureIds?: readonly string[]; hiddenPrimerIds?: readonly string[]; sequenceColors?: boolean; sequenceCase?: 'upper' | 'lower' | 'raw'; axisNumbers?: boolean; cutsitesInSequence?: boolean; fivePrimeThreePrimeHints?: boolean };
 const rowDisplayDefaults = { features: true, primers: true, translations: true, reverseSequence: true, sequence: true, axis: true, axisNumbers: true, cutsites: false, cutsitesInSequence: true, orfs: false, cdsFeatureTranslations: true, orfTranslations: false, aminoAcidNumbers: false, aminoAcidColor: 'byHydrophobicity', sequenceColors: false, sequenceCase: 'raw', fivePrimeThreePrimeHints: true, featureTypesToHide: {}, featureLengthsToHide: { enabled: false, min: 0, max: 800 }, primerLengthsToHide: { enabled: false, min: 0, max: 40 }, hiddenFeatureIds: [], hiddenPrimerIds: [] } satisfies RowDisplay;
 export const defaultRowDisplay: RowDisplay & typeof rowDisplayDefaults = rowDisplayDefaults;
+export interface AlignmentDisplay {
+  hiddenTrackIds?: readonly string[]; nameColumnWidth?: number;
+  features: boolean; parts: boolean; labels: boolean; sequence: boolean; axis: boolean;
+  reverseSequence: boolean; dnaColors: boolean; translations: boolean; cdsFeatureTranslations: boolean; chromatogram: boolean;
+}
+export const defaultAlignmentDisplay: AlignmentDisplay = {
+  features: true, parts: true, labels: true, sequence: true, axis: true, reverseSequence: false, dnaColors: false,
+  translations: true, cdsFeatureTranslations: false, chromatogram: true,
+};
+export interface SequencingDisplaySettings extends AlignmentDisplay { showChromQualScores: boolean }
+export const defaultSequencingDisplay: SequencingDisplaySettings = Object.freeze({
+  ...defaultAlignmentDisplay, labels: true, showChromQualScores: true,
+});
 export type AnnotationRef = { collection: 'features' | 'parts' | 'primers' | 'translations' | 'orfs' | 'cutsites'; annotation: Annotation; partIndex: number };

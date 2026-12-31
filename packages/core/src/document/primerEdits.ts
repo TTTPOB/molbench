@@ -1,16 +1,22 @@
-import type { Annotation, BindingEvidence, Molecule } from '@molbench/protocol/schema';
-import type { ValidatedProject } from './projectEnvelope.ts';
+import type { Annotation, BindingEvidence, Draft, Molecule, PrimerChange } from '@molbench/protocol/schema';
+import type { PrimerProposals } from './primerProposalTypes.ts';
+import type { ValidatedProject } from './projectModel.ts';
 import { dnaNonEmpty } from '@molbench/utils/sequenceValidation';
 import { readDto } from '@molbench/protocol/messageCodec';
 import { CoordinateError, validateLocation, validateSpan, splitSpan, rangeLength } from '@molbench/protocol/coordinates';
-import { copy, equal, requireCore } from './shared.ts';
+import { copy, integer, equal, requireCore } from './shared.ts';
 import { validateAnnotationGeometry } from './annotationGeometry.ts';
 import { annotationList, normalizeNotes } from './sequenceDataAnnotations.ts';
 import { referencedPrimer } from '@molbench/utils/manualPrimer';
 import { normalizeEndChemistry } from '../endState.ts';
 
 type PrimerData = Pick<Molecule, 'primers' | 'circular'> & { sequence: string };
-type PrimerDraft = Pick<import('./projectEnvelope.ts').ValidatedDraft, 'targetId' | 'templateVersion' | 'primerChanges'> & { sequenceData: PrimerData; baseSequenceData: PrimerData };
+type PrimerDraft = Pick<Draft, 'templateVersion'> & {
+  targetId: number;
+  primerChanges: PrimerChangeShape[];
+  sequenceData: PrimerData;
+  baseSequenceData: PrimerData;
+};
 const primerObject = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value);
 
 /** Allocate names only for machine-generated models, never for user-entered names. */
@@ -21,11 +27,10 @@ export function uniquePrimerName(name: string, primers: readonly Pick<ValidatedP
   return candidate;
 }
 
-type PrimerText = { [Key in 'editKey' | 'name' | 'sequence']-?: NonNullable<import('@molbench/protocol/schema').PrimerChange[Key]> };
+type PrimerText = { [Key in 'editKey' | 'name' | 'sequence']-?: NonNullable<PrimerChange[Key]> };
 const attachmentModes = ['all-hits', 'oligo-only'] as const;
-const integer = (value: unknown): value is number => Number.isInteger(value);
 type AttachedSearch = BindingEvidence & { primer: string; coordinate_convention: '0-based-half-open'; templateBasis: NonNullable<BindingEvidence['templateBasis']> & { sequenceId: number; templateVersion: number }; algorithm: NonNullable<BindingEvidence['algorithm']> & { name: string } };
-export type PrimerChangeShape = import('@molbench/protocol/schema').PrimerChange & PrimerText & (
+export type PrimerChangeShape = PrimerChange & PrimerText & (
   { attachmentMode: 'oligo-only' } | { attachmentMode: 'all-hits'; bindingSearch: AttachedSearch }
 );
 
@@ -185,7 +190,7 @@ export function hasSequenceEdit(draft: Pick<PrimerDraft, 'baseSequenceData' | 's
   return !equal(draft.baseSequenceData, draft.sequenceData);
 }
 
-export function materializePrimerChanges(next: ValidatedProject, draft: PrimerDraft, derived: Pick<ReturnType<typeof import('../primerProposals.ts').buildPrimerProposals>, 'newPrimers'> | null | undefined, usedIds: Set<number>) {
+export function materializePrimerChanges(next: ValidatedProject, draft: PrimerDraft, derived: PrimerProposals | null | undefined, usedIds: Set<number>) {
   const models = new Map<Annotation, { model: ValidatedProject['strategy']['primers'][number]; change: Extract<PrimerChangeShape, { attachmentMode: 'all-hits' }>; candidateIndex: number }>();
   for (const change of draft.primerChanges || []) {
     if (change.attachmentMode !== 'oligo-only') requireCore(!change.bindingSearch.stale

@@ -5,16 +5,13 @@ import { i18n, t } from '@molbench/i18n';
 import { searchesSequence } from '@molbench/core/materialSearch/search';
 import { toDisplay } from '@molbench/protocol/coordinates';
 import type { LibraryFileResult, LibraryHit, LibraryRecordResult, LibrarySearchResult, RootCoverage } from '@molbench/protocol';
-import type { Location } from '@molbench/protocol/schema';
+import type { LibraryFileIdentity } from './searchHit.ts';
+import type { BrowserRootsState } from '../../library/browserRoots.ts';
 import { MiniSequenceMapView, annotationMapMolecule } from '@molbench/ui/components/cloningSchematic/MiniSequenceMap';
 import { useTheme } from '@mui/material/styles';
 import { SearchHitRow, SearchResultGroup, ShowMoreSearchResults, useSearchResultBatch } from './SearchResultRows.tsx';
 
-export type LibraryLocatedHit = { kind: 'library'; handle: FileSystemFileHandle; path: string; recordIndex: number | null; location?: Location };
-export type LibraryProgress = Record<string, { phase: 'walking' | 'uploading' | 'idle' | 'failed'; completed: number; total: number; error?: string }>;
-export type LibraryFileIdentity = { rootId: string; relPath: string };
-
-export function LibraryCoverage({ coverage, progress: fallback, progressSource }: { coverage: readonly RootCoverage[]; progress?: LibraryProgress; progressSource?: LibraryProgressSource }) {
+export function LibraryCoverage({ coverage, progress: fallback, progressSource }: { coverage: readonly RootCoverage[]; progress?: BrowserRootsState['progress']; progressSource?: LibraryProgressSource }) {
   const progress = useLibraryProgress(progressSource, fallback);
   return <Stack spacing={0.75} aria-label={t('collab:library.search.coverage')}>
     {coverage.map(root => {
@@ -58,7 +55,10 @@ function librarySummary(files: readonly LibraryFileResult[]) {
   });
 }
 
-export default function LibrarySearchResults({ result, wide, openedFiles = [], onLocate }: { result: LibrarySearchResult; wide: boolean; openedFiles?: readonly LibraryFileIdentity[]; onLocate?: (file: LibraryFileResult, record: LibraryRecordResult, hit: LibraryHit) => void }) {
+export default function LibrarySearchResults({ result, wide, openedFiles = [], onLocate, comparisonKey, onCompare }: {
+  result: LibrarySearchResult; wide: boolean; openedFiles?: readonly (LibraryFileIdentity & { handle: FileSystemFileHandle })[];
+  comparisonKey?: (handle: FileSystemFileHandle, recordIndex: number) => string | undefined;
+  onCompare?: (key: string, trigger: HTMLButtonElement, title: string) => void; onLocate?: (file: LibraryFileResult, record: LibraryRecordResult, hit: LibraryHit) => void }) {
   const incomplete = result.coverage.some(root => root.status !== 'ready' || root.failed.length || searchesSequence(result.mode, result.query) && root.skippedLong.length);
   const rootLabels = new Map(result.coverage.map(root => [root.rootId, root.label]));
   const fileTitle = (file: LibraryFileIdentity) => rootLabels.size > 1
@@ -82,15 +82,18 @@ export default function LibrarySearchResults({ result, wide, openedFiles = [], o
         <Box component="ul" sx={{ listStyle: 'none', p: 0, m: 0 }}>
           {files.map(file => {
             if (offset >= batch.limit) return null;
+            const opened = openedFiles.find(open => open.rootId === file.rootId && open.relPath === file.relPath);
             const start = offset;
             const records = file.records.slice(0, batch.limit - start);
             offset += records.length;
             return <Box component="li" key={file.rootId + ':' + file.relPath}>
               <SearchResultGroup groupId={'file:' + file.rootId + ':' + file.relPath} title={fileTitle(file)} count={file.records.length > 1 ? t('collab:library.search.hitCount', { count: file.hitCount }) : undefined}
-                badge={openedFiles.some(open => open.rootId === file.rootId && open.relPath === file.relPath) ? <Chip component="span" size="small" label={t('collab:library.search.opened')} /> : undefined}>
+                badge={opened ? <Chip component="span" size="small" label={t('collab:library.search.opened')} /> : undefined}>
                 {rootLabels.size === 1 && <Typography variant="caption" color="text.secondary">{rootLabels.get(file.rootId)}</Typography>}
                 <Box component="ul" sx={{ listStyle: 'none', pl: 1, m: 0 }}>
                   {records.map((record, index) => {
+                    const key = opened && record.recordIndex !== null ? comparisonKey?.(opened.handle, record.recordIndex) : undefined;
+                    const compare = key && onCompare ? (trigger: HTMLButtonElement) => onCompare(key, trigger, record.name || fileTitle(file)) : undefined;
                     const hits = <Stack direction={wide ? 'row' : 'column'} spacing={1.5} alignItems="stretch">
                       {wide && <LibraryRecordMap record={record} wide />}
                       <Box component="ul" sx={{ minWidth: 0, flex: 1, listStyle: 'none', p: 0, m: 0 }}>
@@ -103,9 +106,9 @@ export default function LibrarySearchResults({ result, wide, openedFiles = [], o
                       </Box>
                       {!wide && <LibraryRecordMap record={record} wide={false} />}
                     </Stack>;
-                    return <Box component="li" key={record.recordIndex ?? 'file'}
+                    return <Box component="li" sx={{ position: 'relative' }} key={record.recordIndex ?? 'file'}
                       tabIndex={start + index === batch.firstNew ? -1 : undefined} ref={start + index === batch.firstNew ? batch.firstNewRef : undefined}>
-                      {record.recordIndex === null ? hits : <SearchResultGroup groupId={'record:' + file.rootId + ':' + file.relPath + ':' + record.recordIndex} level={5}
+                      {record.recordIndex === null ? hits : <SearchResultGroup onCompare={compare} groupId={'record:' + file.rootId + ':' + file.relPath + ':' + record.recordIndex} level={5}
                         title={record.name || t('collab:library.search.fileDetails')} count={t('collab:library.search.hitCount', { count: record.hitCount })}>{hits}</SearchResultGroup>}
                     </Box>;
                   })}

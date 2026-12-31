@@ -5,16 +5,17 @@ import type { ViewSelection } from '@molbench/core/editor/viewTypes';
 import type { SequencedMolecule } from '@molbench/utils/sequenceValidation';
 import { moleculeLength } from '@molbench/utils/sequenceContent';
 import { resolvePrimerSelection } from '@molbench/utils/primerSelection';
-import { useWorkbenchView } from '../../components/WorkbenchViewContext';
+import { useDocumentViewport, useSelectionActions, type SelectionActions } from '../../components/WorkbenchViewContext';
+import { annotationTarget } from '../annotationHit';
 import { useEditorContextMenu } from '../EditorContextMenu';
 import ReadonlyLinearMap from './ReadonlyLinearMap';
 
 type MapProps=React.ComponentProps<typeof ReadonlyLinearMap>;
-interface ProcessLinearMapProps { molecule:SequencedMolecule; sequenceId:Parameters<ReturnType<typeof useWorkbenchView>['onMaterialSelectionChange']>[0]; selection:ViewSelection|null }
+interface ProcessLinearMapProps { molecule:SequencedMolecule; sequenceId:Parameters<SelectionActions['onMaterialSelectionChange']>[0]; selection:ViewSelection|null }
 
 /** Bind the process preview to canonical selection without installing a content-edit sink. */
 export default function ProcessLinearMap({molecule,sequenceId,selection}:ProcessLinearMapProps) {
-  const context=useWorkbenchView(),view=context.getDocumentViewState();
+  const context=useSelectionActions(),view=useDocumentViewport().getDocumentViewState();
 
   React.useLayoutEffect(()=>{view?.prepareMaterial(sequenceId);},[view,sequenceId]);
   const menu=useEditorContextMenu(()=>({molecule,sequenceId,selection,readOnly:true,copyOptions:view?.read('display','process',sequenceId).copyOptions}));
@@ -47,7 +48,10 @@ export default function ProcessLinearMap({molecule,sequenceId,selection}:Process
     begin();live.current.menu.open({hit:null,boundary,clientX:event.clientX,clientY:event.clientY});
   },[begin]);
   const annotationMenu=React.useCallback<NonNullable<MapProps['onAnnotationContextMenu']>>((intent,event)=>{
-    begin();live.current.menu.open({hit:null,boundary:intent.location.parts[0]?.boundary??{position:intent.location.parts[0]?.span?.start??0},clientX:event.clientX,clientY:event.clientY});
+    begin();
+    const { annotation, collection } = intent.ref;
+    const hit = annotation.id == null ? null : annotationTarget(live.current, collection, annotation, intent.location, intent.translationKind);
+    live.current.menu.open({hit,boundary:intent.location.parts[0]?.boundary??{position:intent.location.parts[0]?.span?.start??0},clientX:event.clientX,clientY:event.clientY});
   },[begin]);
   const location:Location|null=selection?.location??(selection?.boundary?{operator:'join',parts:[{boundary:selection.boundary,strand:0}]}:null);
   return <div style={{width:300,minWidth:0}}>

@@ -1,6 +1,7 @@
+import { useProjectSelector } from '../../WorkbenchViewContext';
 import { useTranslation } from '@molbench/i18n';
 import React, { useState } from 'react';
-import { shallowEqual, useSelector } from 'react-redux';
+import { shallowEqual } from 'react-redux';
 import { Button } from '@mui/material';
 import LocalFilePicker from '../../LocalFilePicker.tsx';
 import WorkbenchDialog from '../../dialogs/WorkbenchDialog';
@@ -9,7 +10,6 @@ import './styles.css';
 
 import { primersFromTextFile } from '@molbench/utils/fileParsers';
 import PrimersImportTable from './ImportPrimersTable';
-import type { ProjectSnapshotData } from '@molbench/core/sequenceProjection';
 
 type ImportedPrimer = Awaited<ReturnType<typeof primersFromTextFile>>[number];
 interface ImportPrimersButtonProps {
@@ -19,7 +19,7 @@ interface ImportPrimersButtonProps {
 function ImportPrimersButton({ addPrimers }: ImportPrimersButtonProps) {
   const { t } = useTranslation('ui');
   const { addAlert } = useCloningAlerts();
-  const existingNames = useSelector((state: { cloning: Pick<ProjectSnapshotData, 'primers'> }) => state.cloning.primers.map((p) => p.name), shallowEqual);
+  const existingNames = useProjectSelector(cloning => cloning.primers.map((p) => p.name), shallowEqual);
 
   const [openModal, setOpenModal] = useState(false);
   const [importedPrimers, setImportedPrimers] = useState<ImportedPrimer[]>([]);

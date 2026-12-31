@@ -4,10 +4,10 @@ import { reverseComplementSpan } from '@molbench/utils/canonicalSequenceEdits';
 import type { CoordinateContext } from '@molbench/protocol/coordinates';
 import { CoordinateError } from '@molbench/protocol/coordinates';
 import { fragmentGeometry, type FragmentEndpoint, type FragmentSelection } from '@molbench/protocol/fragmentSelection';
-import type { CanonicalCutsite } from './cutsites.ts';
+import type { RestrictionSite } from '../restrictionSites.ts';
 import type { DigestEndpoint, DigestFragment } from '../restrictionDigest.ts';
 
-export function cleavageEndpoint(site: CanonicalCutsite, upstream = false): FragmentEndpoint | null {
+export function cleavageEndpoint(site: RestrictionSite, upstream = false): FragmentEndpoint | null {
   const top = upstream ? site.upstreamTop : site.top, bottom = upstream ? site.upstreamBottom : site.bottom;
   return site.enzyme.cutKnown === false || !top || !bottom ? null : { top, bottom,
     topBeforeBottom: upstream ? site.upstreamTopBeforeBottom : site.topBeforeBottom,
@@ -24,7 +24,7 @@ const uniqueEndpoint = (ends: (FragmentEndpoint | null)[]) => {
   const geometries = new Set(valid.map(end => [end.top.position, end.bottom.position, end.topBeforeBottom].join(':')));
   return geometries.size === 1 ? valid[0] : null;
 };
-export function endpointAtBoundary(site: CanonicalCutsite, boundary: Boundary): FragmentEndpoint | null {
+export function endpointAtBoundary(site: RestrictionSite, boundary: Boundary): FragmentEndpoint | null {
   return uniqueEndpoint([false, true].flatMap(upstream => {
     const endpoint = cleavageEndpoint(site, upstream);
     return endpoint && [endpoint.top.position, endpoint.bottom.position].includes(boundary.position) ? [endpoint] : [];

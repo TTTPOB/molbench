@@ -1,7 +1,7 @@
 import { t } from '@molbench/i18n';
 import { contiguousSpan, splitSpan, toDisplay, validateSpan } from '@molbench/protocol/coordinates';
 import type { Location, CoordinateContext } from '@molbench/protocol/coordinates';
-import type { analyzeEditBiology, analyzeTerminalOverlaps } from '@molbench/core/biologicalChecks';
+import { cdsCheckStatus, type analyzeEditBiology, type analyzeTerminalOverlaps } from '@molbench/core/biologicalChecks';
 
 type EditChecks = ReturnType<typeof analyzeEditBiology>;
 type PrimerCheck = EditChecks['primerBinding'][number];
@@ -31,10 +31,12 @@ const fragmentLabel = (fragment: OverlapPair['left']) => {
 export function editCheckDisplayRows(checks: DisplayChecks) {
   return [
     ...checks.cds.map(item => ({
-      status: item.frame === 'shifted' || Number(item.additionalInternalStops) > 0 || item.after?.startCodonValid === false ? 'fail' : 'checked',
+      status: cdsCheckStatus(item),
       label: t('collab:editChecks.cds', { name: item.name, frame: item.frame === 'shifted'
         ? t('collab:editChecks.frameShift', { delta: Number(item.lengthDelta) % 3 > 0 ? `+${Number(item.lengthDelta) % 3}` : Number(item.lengthDelta) % 3 })
-        : checkStatusLabel(item.frame), startWarning: item.after?.startCodonValid === false ? t('collab:editChecks.invalidStart') : '',
+        : checkStatusLabel(item.frame), startWarning: item.after?.codonStart === null ? t('collab:editChecks.invalidCodonStartWarning')
+          : item.after?.translation === null ? ' ' + t('collab:business.CDS_TRANSLATION_UNSUPPORTED')
+          : item.after?.startCodonValid === false ? t('collab:editChecks.invalidStart') : '',
         stopsBefore: item.before?.internalStopPositions?.length ?? '?', stopsAfter: item.after?.internalStopPositions?.length ?? '?' }),
       detail: t('collab:editChecks.cdsDetail', {
         name: item.name, frame: checkStatusLabel(item.frame), delta: item.lengthDelta ?? '?',

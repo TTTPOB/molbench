@@ -4,12 +4,12 @@ import LoadingState from '../LoadingState';
 import React from 'react';
 import type { ButtonProps } from '@mui/material';
 import type RequestStatusWrapper from './RequestStatusWrapper';
-import { useWorkbenchView } from '../WorkbenchViewContext';
+import { useProjectView } from '../WorkbenchViewContext';
 
 type Props = ButtonProps & { requestStatus: Partial<React.ComponentProps<typeof RequestStatusWrapper>['requestStatus']> };
 function SubmitButtonBackendAPI({ requestStatus, children, ...other }: Props) {
   const { t } = useTranslation('ui');
-  const { getHasDraft } = useWorkbenchView();
+  const { getHasDraft } = useProjectView();
   const hasDraft = getHasDraft();
   return (
     <>

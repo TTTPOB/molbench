@@ -1,5 +1,11 @@
 import type { Metrics } from './types.ts';
 
+/** The interactive and printed map counts use the same SVG capsule; only menus add a chevron. */
+export const mapCountBadge = {
+  frame: { fill: '#edf3f8', stroke: '#bac9d8', strokeWidth: 1 },
+  ink: '#37536d', padding: 5, gap: 4,
+} as const;
+
 export const annotationLabelLanes = 4;
 const gap = 6;
 

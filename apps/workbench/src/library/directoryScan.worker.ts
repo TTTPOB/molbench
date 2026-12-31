@@ -1,8 +1,6 @@
 import { collectDirectoryManifest, scanFailure } from './directoryManifest.ts';
-import type { DirectoryScanRequest, DirectoryManifest, ScanFailure } from './directoryManifest.ts';
+import type { DirectoryScanReply, DirectoryWorkerRequest } from './directoryScanMessages.ts';
 
-export type DirectoryWorkerRequest = { type: 'scan'; id: number; request: DirectoryScanRequest } | { type: 'cancel'; id: number };
-export type DirectoryScanReply = { id: number } & ({ type: 'progress'; visited: number } | { type: 'complete'; result: DirectoryManifest } | { type: 'failed'; error: ScanFailure });
 const worker = globalThis as unknown as { onmessage: (event: MessageEvent<DirectoryWorkerRequest>) => void; postMessage: (reply: DirectoryScanReply) => void };
 const scans = new Map<number, AbortController>();
 worker.onmessage = async ({ data }) => {

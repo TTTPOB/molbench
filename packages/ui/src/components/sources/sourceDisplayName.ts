@@ -1,6 +1,6 @@
 import { t } from '@molbench/i18n';
 import type { Molecule, Source } from '@molbench/protocol/schema';
-import type { ValidatedProject } from '@molbench/core/document/projectEnvelope';
+import type { ValidatedProject } from '@molbench/core/document/projectModel';
 
 type LigationSource = Pick<ValidatedProject['strategy']['sources'][number], 'id' | 'input'>;
 type LigationReader = (id: number) => Pick<Molecule, 'circular' | 'overhang_crick_3prime' | 'overhang_watson_3prime'> | null | undefined;

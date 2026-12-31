@@ -5,14 +5,14 @@ import type { OrfSettings } from '@molbench/core/editor/orfs';
 import type { DisplaySettings, FindState } from '@molbench/core/editor/viewTypes';
 import type { CatalogModel } from '@molbench/utils/enzymeCatalog';
 import type { SearchAnalysis } from '@molbench/core/editor/search';
-import type { WorkbenchView } from '../components/WorkbenchViewContext';
+import type { EditorSourceView } from '../components/WorkbenchViewContext';
 import type { SourceColoring } from './sourceColoring';
 
 export type AnalysisDemand = 'cutsites' | 'orfs';
 
 export type SequenceAnalysis =
   | { readonly phase: 'unavailable' }
-  | { readonly phase: 'ready'; readonly source: NonNullable<ReturnType<WorkbenchView['getCurrentEditorSource']>>; readonly analysis: Analysis; readonly display: DisplaySettings; readonly rowDisplay: RowDisplay; readonly frames: readonly number[]; readonly orfSettings: OrfSettings; readonly find:FindState; readonly search:RequestedFacts<SearchAnalysis>;
+  | { readonly phase: 'ready'; readonly source: NonNullable<ReturnType<EditorSourceView['getCurrentEditorSource']>>; readonly analysis: Analysis; readonly display: DisplaySettings; readonly rowDisplay: RowDisplay; readonly frames: readonly number[]; readonly orfSettings: OrfSettings; readonly find:FindState; readonly search:RequestedFacts<SearchAnalysis>;
       readonly catalog: CatalogModel; readonly sourceColoring: SourceColoring; readonly cutsites: RequestedFacts<Analysis['cutsites']>;
       readonly translations: RequestedFacts<Analysis['translations']>; readonly orfs: RequestedFacts<Analysis['orfs']>; readonly requestAnalysis: (demand: AnalysisDemand) => void };
 

@@ -1,0 +1,33 @@
+.circularViewMinimap {
+  margin: 4px;
+  --v: calc(((18 / 5) * var(--p) - 90) * 1deg);
+  --bg: #fff;
+  width: 30px;
+  height: 30px;
+  display: inline-block;
+  border-radius: 50%;
+  padding: 5px;
+  background:
+    linear-gradient(var(--bg), var(--bg)) content-box,
+    linear-gradient(var(--v), #ccc 50%, transparent 0) 0 /
+      min(100%, calc(50 - var(--p)) * 100%),
+    linear-gradient(var(--v), transparent 50%, #4ac5ed 0) 0 /
+      min(100%, calc(var(--p) - 50) * 100%),
+    linear-gradient(to right, #ccc 50%, #4ac5ed 0);
+}
+.veCircularView {
+  pointer-events: initial;
+}
+.ve-monospace-font {
+  font-family: monospace;
+  font-size: 10px;
+}
+.veAxis text {
+  user-select: none;
+}
+.ve-sequence-reverse {
+  fill: inherit;
+}
+.veCircularView .ve-monospace-font {
+  font-size: 14px;
+}

@@ -4,7 +4,7 @@ import { delimiter } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import type { Readable, Writable } from 'node:stream';
-import { CliError, EXIT, failureReceipt } from './errors.ts';
+import { CliError, EXIT, failureReceipt, systemCode } from './errors.ts';
 import { commandName, execute, type ExecuteOptions } from './execute.ts';
 import { commandHelp, pyHelp } from './help.ts';
 import { object } from './bridge.ts';
@@ -58,7 +58,7 @@ export async function runPython(argv: readonly string[], options: ExecuteOptions
   requests.once('end', stop);
   responses.on('error', stop);
   const exited = new Promise<number>((resolve, reject) => {
-    child.once('error', cause => { stop(); reject(new CliError('CLI_PY_START_FAILED', { params: { python: invocation.python, reason: 'code' in cause ? cause.code : undefined } })); });
+    child.once('error', cause => { stop(); reject(new CliError('CLI_PY_START_FAILED', { params: { python: invocation.python, reason: systemCode(cause) } })); });
     child.once('exit', (code, signal) => { stop(); resolve(code ?? (signal ? 128 + constants.signals[signal] : EXIT.command)); });
   });
   const lines = createInterface({ input: requests, crlfDelay: Infinity });

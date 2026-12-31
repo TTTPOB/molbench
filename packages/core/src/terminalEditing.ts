@@ -2,7 +2,7 @@ import { t } from '@molbench/i18n/runtime';
 import { prepareSequenceEdit } from './sequenceOperations.ts';
 import { endGeometry, normalizeEndChemistry, terminalSourceBasis } from './endState.ts';
 import { metadataLossNotices } from '@molbench/utils/metadataLosses';
-import { normalizeEditEvent, normalizeSequenceData } from './document/editAdapter.ts';
+import { normalizeEditEvent, normalizeSequenceData } from './document/sequenceData.ts';
 import type { DuplexEndsRequest, EditDuplexEndsRequest, Molecule, TerminalEdit } from '@molbench/protocol/schema';
 import type { AlgorithmApi } from './runtime/api.ts';
 

@@ -1,5 +1,5 @@
 import type { Annotation, PrimerBinding } from '@molbench/protocol/schema';
-import type { ValidatedProject } from './projectEnvelope.ts';
+import type { ValidatedProject } from './projectModel.ts';
 import { requireCore } from './shared.ts';
 import { MOLECULE_ANNOTATION_COLLECTIONS } from '@molbench/protocol/schema';
 import { enumerateCurrentPrimerReferences } from './primerReferences.ts';

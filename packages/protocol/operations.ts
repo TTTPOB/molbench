@@ -131,7 +131,7 @@ export const COMMAND_GROUPS = Object.freeze([
   Object.freeze({ id: 'draft', title: 'Shared draft edits', summary: 'Edit the addressed document through its shared draft: beginDraft, applyEdit, then confirmDraft or cancelDraft.' }),
   Object.freeze({ id: 'preview', title: 'Preview a change, then commit', summary: 'Each preview prepares candidates and changes nothing; commitCandidate confirms one, discardPreview drops it.' }),
   Object.freeze({ id: 'project', title: 'Steps and project', summary: 'Shape the construction graph, primer bank and project metadata; each command is a project-candidate preview.' }),
-  Object.freeze({ id: 'files', title: 'Files', summary: 'Open native project/molecule files or export them; open previews are workspace-level.' }),
+  Object.freeze({ id: 'files', title: 'Files', summary: 'Convert sequence files, open native projects/molecules or export them; open previews are workspace-level.' }),
 ]);
 
 /** Authoritative documents the help links to instead of copying. */
@@ -144,11 +144,25 @@ export const HELP_DOCS = Object.freeze({
 const defaults = { readsProjectReferences: false, publishesAgentAnalysis: false, waitsForHumanEdits: false, readOnly: false, inspection: false, timeout: 'command', projectChange: false, molecule: true, skipsDescriptionGate: false, compositionRead: false, documentScoped: false, documentFree: false, workspaceScoped: false, deletion: false, dryRun: 'preview', params: {}, help: null } as const;
 
 export const OPERATIONS = Object.freeze({
+  convert: Object.freeze({ ...defaults, readOnly: true, documentFree: true, workspaceScoped: true, timeout: 'calculation', params: {
+    path: { ...optional('string'), format: 'path' }, out: { ...optional('string'), format: 'path' }, force: optional('boolean'),
+    file: required('object'), kind: required('string'), record: optional('number'),
+  }, help: {
+    summary: 'Convert a GenBank, FASTA, SnapGene or other supported sequence file to .mbmol or .mbproj.', group: 'files',
+    params: { path: { description: 'Input sequence file on the CLI host.' }, out: { description: 'New .mbmol (one record) or .mbproj (all records as starting materials) file.' },
+      record: { description: 'Convert only this record, numbered from 1. Required for multi-record input to .mbmol.' },
+      force: { description: 'Replace an existing output unless bound to an open document.' },
+      file: { description: 'Wire input {name,contentBase64} read from --path.' }, kind: { description: 'Wire output kind: molecule or project, from --out.' } },
+    notes: ['Requires a workspace connection but no open document or browser. Does not open or modify any document.'],
+    examples: ['molbench convert --path ./sample.gb --out ./sample.mbmol', 'molbench convert --path ./records.fasta --out ./records.mbproj',
+      'molbench convert --path ./records.fasta --record 2 --out ./second.mbmol'],
+    result: 'Output path, kind, bytes, input record count, selected record (if specified) and any import warnings.',
+  } } as const),
   open: Object.freeze({ ...defaults, readOnly: true, documentFree: true, workspaceScoped: true, params: { path: { ...optional('string'), format: 'path' }, file: optional('object'), envelope: optional('object'), binding: optional('object'), name: optional('string'), unsavedContent: optional('boolean') }, help: {
     summary: 'Open a native file from the CLI host, reusing an already opened file.', group: 'files',
      params: { path: { example: './build.mbproj', description: 'Native .mbproj/.mbmol path, read by the CLI and sent with its absolute source path.' }, file: { description: 'Wire payload {name,path,contentBase64,diskState:{mtimeMs,size}}; the CLI reads the file and its disk state from --path.' } },
     examples: ['molbench open --path ./build.mbproj'], result: '--json result: {documentKey, reused}. reused is true when switching to an already open document with its unsaved work intact.',
-    notes: ['CLI open requires --path; HTTP callers supply file or envelope instead.', 'If the file is already open, Open switches to that document instead of opening a copy.'],
+    notes: ['CLI open requires --path; HTTP callers supply file or envelope instead. For other sequence files, run molbench convert first.', 'If the file is already open, Open switches to that document instead of opening a copy.'],
   } } as const),
   save: Object.freeze({ ...defaults, waitsForHumanEdits: true, flushHumanEdits: 'always', timeout: 'interaction', params: { saveAs: optional('boolean'), path: { ...optional('string'), format: 'path' }, force: optional('boolean'), cliPathSave: optional('boolean'), descriptionHistoryCandidateId: optional('string') }, help: {
     summary: 'Save the document to its bound file or choose a new destination.', group: 'files',
@@ -166,18 +180,25 @@ export const OPERATIONS = Object.freeze({
       CLI_SAVE_WRITE_FAILED: 'the CLI could not write its bound path; fix filesystem access and retry. The save point is unchanged.',
     },
   } } as const),
-  export: Object.freeze({ ...defaults, readOnly: true, skipsDescriptionGate: true, params: { format: optional('string'), out: { ...optional('string'), format: 'path' }, force: optional('boolean'), kind: optional('string'), sequenceId: optional('number') }, help: {
+  export: Object.freeze({ ...defaults, readOnly: true, skipsDescriptionGate: true, params: { format: optional('string'), out: { ...optional('string'), format: 'path' }, force: optional('boolean'), kind: optional('string'), sequenceId: optional('number'),
+    textMode: optional('string'), width: optional('number'), language: optional('string') }, help: {
     summary: 'Write an export copy on the CLI host without changing save state or file binding.', group: 'files',
-    params: { format: { example: 'native', description: 'native | genbank | fasta | primers; standard formats use the UI encoders.' },
+    params: { format: { example: 'native', description: 'native | genbank | fasta | primers | svg. SVG exports a full map without a browser.' },
       out: { example: './copy.mbproj', description: 'Destination on the CLI host; not forwarded to the browser.' },
       force: { example: 'true', description: 'Allow replacing an existing destination file (default false).' },
-      kind: { example: 'project', description: 'Native output: project | molecule; default is the addressed document kind.' } },
-    notes: ['CLI export requires --out and --format; HTTP callers may omit format for native output.', 'GenBank/FASTA require an explicit --sequenceId; native molecule exports do too.', 'GenBank exports strip internal molbench_ qualifiers. Export never marks saved.'],
-    examples: ['molbench export --doc <documentKey> --out ./copy.mbproj --format native', 'molbench export --doc <documentKey> --out ./dna.gb --format genbank --sequenceId 1'],
+      kind: { example: 'linear', description: 'SVG: linear | circular (required). Native: project | molecule (defaults to document kind).' },
+      textMode: { example: 'paths', description: 'SVG only, required. text: searchable, editable text with an embedded font subset; readers may substitute fonts. paths: fixed outlines, not editable as text.' },
+      width: { example: '1000', description: 'SVG width in whole CSS pixels (minimum 160, default 1000). Height includes the full legend.' },
+      language: { example: 'zh', description: 'SVG captions: zh (default) | en. Material and annotation names are unchanged.' } },
+    notes: ['CLI export requires --out and --format; HTTP callers may omit format for native output.', 'GenBank/FASTA, SVG and native molecule exports require --sequenceId.',
+      'SVG uses confirmed session content including unsaved edits. Resolve drafts first. Uses default map layers, not browser filters, cut sites, source colors or selection.', 'GenBank exports strip internal molbench_ qualifiers. Export never marks saved.'],
+    examples: ['molbench export --doc <documentKey> --out ./copy.mbproj --format native', 'molbench export --doc <documentKey> --out ./dna.gb --format genbank --sequenceId 1',
+      'molbench export --doc <documentKey> --sequenceId 1 --format svg --kind linear --textMode text --out ./linear.svg',
+      'molbench export --doc <documentKey> --sequenceId 1 --format svg --kind circular --textMode paths --width 800 --out ./circle.svg'],
     result: 'local output path, format and bytes written; the CLI does not print base64.',
     errors: {
       CLI_EXPORT_EXISTS: 'choose another --out or explicitly pass --force.',
-      EXPORT_FORMAT_REQUIRED: 'use native, genbank, fasta or primers.',
+      EXPORT_FORMAT_REQUIRED: 'use native, genbank, fasta, primers or svg.',
       ANALYSIS_SEQUENCE_REQUIRED: 'pass sequenceId for sequence exports.',
     },
   } } as const),

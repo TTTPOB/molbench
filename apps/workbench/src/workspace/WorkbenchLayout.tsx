@@ -2,6 +2,7 @@ import React, { useCallback, useLayoutEffect, useMemo, useRef } from 'react';
 import { GlobalStyles, IconButton, Tooltip, useTheme } from '@mui/material';
 import FolderOpen from '@mui/icons-material/FolderOpen';
 import FileSidebarContext from '../files/FileSidebarContext.ts';
+import { SequenceFileCommandProvider } from '../editor/SequenceFileCommands';
 import { ThemeProvider } from '@mui/system';
 import { createWorkbenchTheme, workbenchGlobalStyles } from '@molbench/ui/theme/workbenchTheme';
 import { useTranslation } from '@molbench/i18n';
@@ -10,13 +11,13 @@ import { useBrowserPreference } from '../preferences/browserPreferences.ts';
 import BottomInspectors from './BottomInspectors';
 import SidebarResizer, { useMeasuredWidth } from './SidebarResizer.tsx';
 
-type Props = React.PropsWithChildren<{ busy?: boolean; filesPanel?: React.ReactElement<{ editorCommands?: React.ReactNode }>; documentTabs?: React.ReactElement<{ collapsed?: boolean }> } & Partial<Record<'projectReturn' | 'toolbar' | 'notice' | 'sidebar' | 'draftNotice' | 'currentDocument', React.ReactNode>> & React.ComponentProps<typeof BottomInspectors>>;
+type Props = React.PropsWithChildren<{ busy?: boolean; filesPanel?: React.ReactElement<{ editorCommands?: React.ReactNode }>; documentTabs?: React.ReactElement<{ collapsed?: boolean }> } & Partial<Record<'projectReturn' | 'projectNavigation' | 'activity' | 'toolbar' | 'notice' | 'sidebar' | 'draftNotice' | 'currentDocument', React.ReactNode>> & React.ComponentProps<typeof BottomInspectors>>;
 type CssVariables = React.CSSProperties & Record<`--${string}`, string | number>;
 
 export const EditorCommandsHost = React.createContext<HTMLDivElement | null>(null);
 
 // Layout only: authoritative state and transactions remain in WorkbenchContext/runtime.
-export default function WorkbenchLayout({ busy, currentDocument, draftNotice, projectReturn, filesPanel, toolbar, notice, sidebar, documentTabs, children, history, diagnostics }: Props) {
+export default function WorkbenchLayout({ busy, currentDocument, draftNotice, projectReturn, projectNavigation, filesPanel, activity, toolbar, notice, sidebar, documentTabs, children, history, diagnostics, importFormats }: Props) {
   const { t, i18n } = useTranslation('common');
   const language = i18n.resolvedLanguage;
   const [commands, setCommands] = React.useState<HTMLDivElement | null>(null);
@@ -43,7 +44,7 @@ export default function WorkbenchLayout({ busy, currentDocument, draftNotice, pr
     measure();
     return () => { observer.disconnect(); document.documentElement.style.removeProperty('--workbench-toast-top'); };
   }, []);
-  const inspectors = useMemo(() => <BottomInspectors history={history} diagnostics={diagnostics} />, [history, diagnostics]);
+  const inspectors = useMemo(() => <BottomInspectors history={history} diagnostics={diagnostics} importFormats={importFormats} />, [history, diagnostics, importFormats]);
   const inheritedTheme = useTheme();
   // The public system provider retains this complete Material theme without re-cloning it on every render.
   const theme = useMemo(() => ({ ...createWorkbenchTheme(inheritedTheme, language), vars: null }), [inheritedTheme, language]);
@@ -53,18 +54,22 @@ export default function WorkbenchLayout({ busy, currentDocument, draftNotice, pr
     "--workbench-control-inset": theme.spacing(1.25),
   };
   const resourcesStyle: CssVariables = { "--workbench-resources-width": visibleFilesWidth + "px" };
-  return <ThemeProvider theme={theme}><GlobalStyles styles={workbenchGlobalStyles} /><div className="cloning-workbench" style={spacingStyle}>
+  return <ThemeProvider theme={theme}><GlobalStyles styles={workbenchGlobalStyles} /><SequenceFileCommandProvider><div className="cloning-workbench" style={spacingStyle}>
     <header ref={toolbarRef} className="workbench-toolbar" aria-label={t('toolbar')}>
       {filesPanel && React.cloneElement(filesPanel, {
-        editorCommands: <div className="workbench-editor-commands" ref={setCommands} {...{ inert: busy ? '' : undefined }} />,
+        editorCommands: <>
+          <div className="workbench-editor-commands" ref={setCommands} {...{ inert: busy ? '' : undefined }} />
+          {projectNavigation && <div className="workbench-project-identity">{currentDocument}</div>}
+          {projectNavigation}
+          {!filesVisible && (projectNavigation || projectReturn) && <div className="workbench-document-identity">
+            {projectReturn || currentDocument}
+          </div>}
+          <div className="workbench-activity">{activity}</div>
+        </>,
       })}
-      {!filesVisible && currentDocument && <div className="workbench-collapsed-identity">
-        {projectReturn}
-        {currentDocument}
-      </div>}
-      {!filesVisible && draftNotice}
       {toolbar}
     </header>
+    {!filesVisible && draftNotice}
     {notice && <div className="workbench-notice">{notice}</div>}
     <div ref={shellRef} className="workbench-document-shell" data-resources-visible={filesVisible && !!sidebar} data-has-sidebar={!!sidebar} style={resourcesStyle}>
       {sidebar && <div className="workbench-left-column">
@@ -82,5 +87,5 @@ export default function WorkbenchLayout({ busy, currentDocument, draftNotice, pr
       </div>
     </div>
     {inspectors}
-  </div></ThemeProvider>;
+  </div></SequenceFileCommandProvider></ThemeProvider>;
 }

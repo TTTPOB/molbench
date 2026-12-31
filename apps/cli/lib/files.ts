@@ -3,7 +3,7 @@ import { isNativeArchiveName, parseProjectArchive } from '@molbench/core/documen
 import { randomUUID } from 'node:crypto';
 import { cliEnvironment, requireCliEnvironment } from './environment.ts';
 import { basename, dirname, extname, join, relative, resolve } from 'node:path';
-import { CliError, EXIT } from './errors.ts';
+import { CliError, EXIT, systemCode } from './errors.ts';
 import { normalizeRelPath, parseRootMarker, ROOT_MARKER_FILE, sameFileDiskState, validateBinding } from '@molbench/protocol';
 
 import type { Stats } from 'node:fs';
@@ -15,7 +15,7 @@ type SaveDestination = { kind: 'save'; path: string; force: boolean };
 type ExportDestination = { kind: 'export'; path: string; force: boolean; format: string };
 
 
-const FORMATS = ['native', 'genbank', 'fasta', 'primers'];
+const FORMATS = ['native', 'genbank', 'fasta', 'primers', 'svg'];
 const fileDiskState = ({ mtimeMs, size }: Pick<Stats, 'mtimeMs' | 'size'>) => ({ mtimeMs, size });
 
 function readNativeFile(operation: string, input: unknown, cwd: string) {
@@ -24,7 +24,7 @@ function readNativeFile(operation: string, input: unknown, cwd: string) {
   if (!isNativeArchiveName(path)) throw new CliError('CLI_NATIVE_FILE_REQUIRED', { params: { path } });
   let bytes, diskState;
   try { bytes = readFileSync(path); diskState = fileDiskState(statSync(path)); }
-  catch (cause) { if (!(cause instanceof Error)) throw cause; const error: Error & { code?: unknown } = cause; throw new CliError('CLI_FILE_UNREADABLE', { params: { path, reason: error.code } }); }
+  catch (cause) { if (!(cause instanceof Error)) throw cause; throw new CliError('CLI_FILE_UNREADABLE', { params: { path, reason: systemCode(cause) } }); }
   return { path, bytes, diskState };
 }
 
@@ -55,8 +55,15 @@ function locateCliFile(path: string) {
   }
 }
 
+function readUpload(path: string, field: 'path' | 'filePaths') {
+  try { return { name: basename(path), contentBase64: readFileSync(path).toString('base64') }; }
+  catch (cause) { throw new CliError('CLI_FILE_UNREADABLE', { params: { field, path, reason: systemCode(cause) } }); }
+}
+
+export type FileCommandContext = { cwd: string; env?: NodeJS.ProcessEnv };
+
 /** Bind local input/output paths without teaching the browser about CLI filesystem IO. */
-export function prepareFileCommand(name: OperationName, params: Record<string, unknown>, { cwd, env }: { cwd: string; env?: NodeJS.ProcessEnv }): SaveDestination | ExportDestination | null {
+export function prepareFileCommand(name: OperationName, params: Record<string, unknown>, { cwd, env }: FileCommandContext): SaveDestination | ExportDestination | null {
   if (name === 'previewVerificationImport') {
     const { filePaths, files } = params;
     if (filePaths === undefined && files === undefined) throw new CliError('CLI_REQUIRED_FIELD', { params: { operation: name, field: 'filePaths', alternative: 'files' } });
@@ -65,11 +72,7 @@ export function prepareFileCommand(name: OperationName, params: Record<string, u
       if (!Array.isArray(filePaths) || !filePaths.length || !filePaths.every(path => typeof path === 'string' && path.length)) {
         throw new CliError('CLI_INVALID_VALUE', { params: { field: 'filePaths', expected: 'a non-empty array of file paths' } });
       }
-      params.files = filePaths.map(file => {
-        const path = resolve(cwd, file);
-        try { return { name: basename(path), contentBase64: readFileSync(path).toString('base64') }; }
-        catch (cause) { throw new CliError('CLI_FILE_UNREADABLE', { params: { field: 'filePaths', path, reason: cause instanceof Error && 'code' in cause ? cause.code : undefined } }); }
-      });
+      params.files = filePaths.map(file => readUpload(resolve(cwd, file), 'filePaths'));
       delete params.filePaths;
     }
   }
@@ -79,7 +82,7 @@ export function prepareFileCommand(name: OperationName, params: Record<string, u
     const rootLocation = locateCliFile(path);
     delete params.path; params.file = { name: basename(path), path, contentBase64: bytes.toString('base64'), diskState, cliEnvironment: cliEnvironment({ env }), ...(rootLocation && { rootLocation }) };
   }
-  if (name !== 'save' && name !== 'export') return null;
+  if (name !== 'save' && name !== 'export' && name !== 'convert') return null;
   if (params.force !== undefined && typeof params.force !== 'boolean') throw new CliError('CLI_INVALID_VALUE', { params: { field: 'force', expected: 'boolean' } });
   const force = params.force === true;
   delete params.force;
@@ -95,10 +98,20 @@ export function prepareFileCommand(name: OperationName, params: Record<string, u
     return { kind: 'save', path, force };
   }
   if (typeof params.out !== 'string' || !params.out) throw new CliError('CLI_REQUIRED_FIELD', { params: { operation: name, field: 'out' } });
-  const format = FORMATS.find(format => format === params.format);
-  if (!format) throw new CliError('CLI_INVALID_VALUE', { params: { field: 'format', allowed: FORMATS } });
   const path = resolve(cwd, params.out);
   delete params.out;
+  if (name === 'convert') {
+    if (typeof params.path !== 'string' || !params.path) throw new CliError('CLI_REQUIRED_FIELD', { params: { operation: name, field: 'path' } });
+    if (!isNativeArchiveName(path)) throw new CliError('CLI_INVALID_VALUE', { params: { field: 'out', expected: '.mbmol or .mbproj' } });
+    const input = resolve(cwd, params.path);
+    if (isNativeArchiveName(input)) throw new CliError('CLI_INVALID_VALUE', { params: { field: 'path', expected: 'a non-native sequence file' } });
+    params.file = readUpload(input, 'path');
+    delete params.path;
+    params.kind = extname(path).toLowerCase() === '.mbmol' ? 'molecule' : 'project';
+    return { kind: 'export', path, force, format: 'native' };
+  }
+  const format = FORMATS.find(format => format === params.format);
+  if (!format) throw new CliError('CLI_INVALID_VALUE', { params: { field: 'format', allowed: FORMATS } });
   return { kind: 'export', path, force, format };
 }
 
@@ -116,13 +129,13 @@ export async function completeSave(value: unknown, client: BridgeClient, { overw
     if (destination) {
       const documentKey = source.documentKey;
       const documents = (await client.state()).workspace.openedDocuments;
+      const rootLocation = locateCliFile(path);
       const findBound = cliPathBindingLookup(path, environment.id);
-      const other = documents.find(document => document.documentKey !== documentKey && findBound(document.binding));
+      const other = documents.find(document => document.documentKey !== documentKey && findBound(document.binding, rootLocation));
       if (other) throw new CliError('CLI_SAVE_TARGET_BOUND', { params: { path, documentKey: other.documentKey } });
       if (!findBound(bound)) {
         const extension = extname(readText(source.name, 'save.name'));
         if (!path.toLowerCase().endsWith(extension)) throw new CliError('WORKBENCH_FILES_REQUIRED_EXTENSION', { params: { extension } });
-        const rootLocation = locateCliFile(path);
         inPlace = null;
         replacement = { owner: 'cli', bindingId: randomUUID(), displayName: basename(path), cliPath: path, cliEnvironment: environment,
           ...(rootLocation && { rootLocation }) };
@@ -148,8 +161,8 @@ export async function completeSave(value: unknown, client: BridgeClient, { overw
     diskState = fileDiskState(statSync(writePath));
   } catch (cause) {
     if (temporary) rmSync(temporary, { force: true });
-    if (!(cause instanceof Error)) throw cause; const error: Error & { code?: unknown } = cause;
-    const params = { path, reason: error.code };
+    if (!(cause instanceof Error)) throw cause;
+    const params = { path, reason: systemCode(cause) };
     const failure = cause instanceof CliError ? cause : new CliError('CLI_SAVE_WRITE_FAILED', { exitCode: EXIT.command, params });
     await client.acknowledgeSave(saveId, { ok: false, code: failure.code, params: failure.params });
     throw failure;
@@ -170,7 +183,12 @@ function exportPathIdentity(path: string): string {
 
 function cliPathBindingLookup(path: string, environmentId: string | null) {
   const target = exportPathIdentity(path);
-  return (value: BoundDocument['binding']) => {
+  return (value: BoundDocument['binding'], rootLocation?: ReturnType<typeof locateCliFile>) => {
+    // A shared root identifies collisions, not permission to reuse a foreign CLI binding.
+    if (rootLocation && value?.rootLocation) {
+      const location = readRecord(value.rootLocation, 'document.binding.rootLocation');
+      if (location.rootId === rootLocation.rootId && location.relPath === rootLocation.relPath) return true;
+    }
     if (!value || value.owner !== 'cli') return false;
     const sourceEnvironment = readRecord(value.cliEnvironment, 'document.binding.cliEnvironment');
     if (environmentId !== null && sourceEnvironment.id !== null && sourceEnvironment.id !== environmentId) return false;
@@ -185,15 +203,20 @@ export function writeExportFile(value: unknown, destination: ExportDestination, 
   const omissions = file.omissions == null ? file.omissions : readList(file.omissions, 'export.omissions');
   const bytes = Buffer.from(value.contentBase64, 'base64');
   try {
+    const rootLocation = locateCliFile(destination.path);
     const findBound = cliPathBindingLookup(destination.path, cliEnvironment({ env }).id);
-    const bound = documents.find(document => findBound(document.binding));
+    const bound = documents.find(document => findBound(document.binding, rootLocation));
     if (bound) throw new CliError('CLI_EXPORT_TARGET_BOUND', { params: { path: destination.path, documentKey: bound.documentKey } });
     writeFileSync(destination.path, bytes, { flag: destination.force ? 'w' : 'wx' });
   } catch (cause) {
     if (cause instanceof CliError) throw cause;
-    if (!(cause instanceof Error)) throw cause; const error: Error & { code?: unknown } = cause;
-    if (error.code === 'EEXIST') throw new CliError('CLI_EXPORT_EXISTS', { params: { path: destination.path } });
-    throw new CliError('CLI_EXPORT_WRITE_FAILED', { params: { path: destination.path, reason: error.code } });
+    if (!(cause instanceof Error)) throw cause;
+    if (systemCode(cause) === 'EEXIST') throw new CliError('CLI_EXPORT_EXISTS', { params: { path: destination.path } });
+    throw new CliError('CLI_EXPORT_WRITE_FAILED', { params: { path: destination.path, reason: systemCode(cause) } });
+  }
+  if (file.recordCount !== undefined) {
+    const { kind, record, recordCount, warning, warnings } = file;
+    return { status: 'converted', path: destination.path, kind, bytes: bytes.length, recordCount, ...(record != null ? { record } : {}), warning, warnings };
   }
   return { status: 'exported', documentKey: file.documentKey, path: destination.path, format: destination.format, bytes: bytes.length, copy: true, ...(omissions?.length ? { omissions } : {}) };
 }

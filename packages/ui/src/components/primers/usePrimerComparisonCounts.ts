@@ -3,10 +3,10 @@ import React from 'react';
 import { defineTask, useBackgroundTask } from '../../background/index.ts';
 import { createPrimerComparisonCountsExecutor } from './primerRestrictionTasks.ts';
 
-import type { WorkbenchView } from '../WorkbenchViewContext';
+import type { PrimerTools } from '../WorkbenchViewContext';
 import type { CatalogModel } from '@molbench/utils/enzymeCatalog';
 
-type CalculateProduct = WorkbenchView['calculatePrimerEnzymeProduct'];
+type CalculateProduct = PrimerTools['calculatePrimerEnzymeProduct'];
 type ProductInput = Parameters<CalculateProduct>[0];
 type ComparisonProps = Omit<ProductInput, 'sequenceData'> & { sequenceData?: ProductInput['sequenceData'] | null; calculateProduct?: CalculateProduct; catalog: CatalogModel; enabled: boolean };
 type Calculated = { basis: string; product: Awaited<ReturnType<CalculateProduct>>; error?: string };

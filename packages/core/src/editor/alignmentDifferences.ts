@@ -1,6 +1,7 @@
 /* Copyright (C) 2018 TeselaGen Biotechnology, Inc. */
-import type { AlignmentColumnMap, ColumnRange } from './alignmentColumns.ts';
-import type { AlignmentDifference } from './alignmentLayout.ts';
+import type { AlignmentColumnMap, ColumnRange } from '../alignmentColumns.ts';
+
+export type AlignmentDifference = ColumnRange & { type: 'mismatch' | 'ambiguous' | 'insertion' | 'deletion' | 'gap' };
 
 export type SequencingColumnDifference = {
   column: number;

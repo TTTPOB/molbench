@@ -1,5 +1,5 @@
-import { t, algorithmErrorDetail, errorDisplayMessage } from '@molbench/i18n/runtime';
-import { businessError } from '@molbench/protocol/errors';
+import { t, errorDisplayMessage } from '@molbench/i18n/runtime';
+import { decodeAlgorithmError, businessError, decodeBusinessError } from '@molbench/protocol/errors';
 import { readCanonicalDto } from '@molbench/protocol/messageCodec';
 
 type AlgorithmHttpResponse = Pick<Response, 'text' | 'status' | 'headers' | 'ok'>;
@@ -46,13 +46,14 @@ export default function error2String(value: unknown) {
   if (!object(value)) return typeof value === 'string' && value ? value : t('ui:inputErrors.serverError');
   const error = value;
   const message = typeof error.message === 'string' ? error.message : undefined;
-  if (error.code === 'ALGORITHM_RESPONSE_INVALID') return errorDisplayMessage(error);
+  const rejection = decodeBusinessError(error);
+  if (rejection) return errorDisplayMessage(rejection);
   if (error.code === 'ERR_NETWORK') return t('ui:inputErrors.networkError');
   if (!object(error.response)) return message || t('ui:inputErrors.serverError');
   const response = error.response;
   const detail = object(response.data) ? response.data.detail : undefined;
-  const code = detail && typeof detail === 'object' && 'code' in detail ? detail.code : undefined;
-  if (code === 'EXTERNAL_REQUESTS_DISABLED' || code === 'PRIMER_SEQUENCE_UNSUPPORTED' || code === 'PRIMER_HOMOLOGY_UNAVAILABLE') return algorithmErrorDetail(detail);
+  const policy = decodeAlgorithmError(detail);
+  if (policy) return errorDisplayMessage(policy);
   if (typeof detail === 'string' && detail) return detail;
   if (detail && typeof detail === 'object') {
     const summary = Array.isArray(detail) ? detail.map((item: unknown) => { if (!object(item)) return item; const { input, ...rest } = item; return rest; }) : detail;

@@ -1,11 +1,11 @@
 import type { Molecule, MoleculeRecord, Primer, Source, Project, PrimerDesign } from '@molbench/protocol/schema';
-import type { PrimerInput } from '../operations/primerLibrary.ts';
 import { businessError } from '@molbench/protocol/errors';
 import { dnaNonEmpty } from '@molbench/utils/sequenceValidation';
 import { moleculeRecord } from '@molbench/utils/sequenceRecord';
-import { normalizeSequenceData, appendSourceSequence } from '../document/editAdapter.ts';
-import { createCollabController } from '../document/controller.ts';
-import { validateProject } from '../document/projectEnvelope.ts';
+import { normalizeSequenceData } from '../document/sequenceData.ts';
+import { appendSourceSequence } from '../document/editAdapter.ts';
+import { emptyProject } from '../document/projectConstruction.ts';
+import { validateProject } from '../document/projectModel.ts';
 import { normalizeEndChemistry } from '../endState.ts';
 
 /** Construct a fresh design snapshot; saved records are validated, never repaired here. */
@@ -19,6 +19,7 @@ type MoleculeInput = {
     chemistry?: Parameters<typeof normalizeEndChemistry>[0] };
   name?: Molecule['name']; id?: NonNullable<Parameters<typeof moleculeRecord>[1]>['id'];
 };
+type PrimerInput = Record<string, unknown> & Pick<Primer, 'id' | 'name' | 'sequence' | 'notes' | 'endChemistry' | 'oligoFeatures'> & Partial<Pick<Primer, 'bindings'>>;
 type MaterialInput = (
   | (MoleculeRecord & { molecule?: never; sequence?: never })
   | { molecule: MoleculeRecord; sequence?: never }
@@ -54,7 +55,7 @@ export function moleculeFromSequenceData(sequenceData: Partial<Molecule>, { id =
 export function project({ materials = [], primers = [], description = '' }: {
   materials?: readonly MaterialInput[]; primers?: readonly PrimerInput[]; description?: string;
 } = {}) {
-  const initial = structuredClone(createCollabController().getState().project);
+  const initial = emptyProject();
   const constructed: Project = { ...initial, strategy: { ...initial.strategy,
     primers: primers.map(primer => ({ bindings: [], ...structuredClone(primer) } satisfies Primer)), description } };
   let result: Parameters<typeof appendSourceSequence>[0] = validateProject(constructed);

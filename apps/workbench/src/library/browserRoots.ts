@@ -1,8 +1,10 @@
+import { businessErrorData, decodeBusinessError, errorFromData } from '@molbench/protocol/errors';
 import { bridgePath, businessError, mountRootIdentity, newRootId, newRootMarker, normalizeRelPath, parseRootMarker, replacementRootMarker, ROOT_MARKER_FILE, serializeRootMarker } from '@molbench/protocol';
 import type { AttachRootRequest, LibraryRoot, LibraryRootsReply, LibraryUploadReply, ManifestReply, RootConflict, RootConflictChoice, RootCoverage, RootIdentityReply, RootMarker } from '@molbench/protocol';
 import type { ReferenceHintQuery, ReferenceHints } from '@molbench/protocol/schema';
 import { isNativeArchiveName } from '@molbench/core/document/projectArchive';
 import { createDirectoryScanner } from './directoryScan.ts';
+import type { DirectoryChange } from './directoryManifest.ts';
 import { writeFile } from '@molbench/utils/browserFileAccess';
 import { t, errorDisplayMessage } from '@molbench/i18n';
 import { browserRootLocation, readRootHandle, storeRootHandle, removeRootHandle } from '../files/fileBindings.ts';
@@ -15,7 +17,6 @@ import { getSessionId } from '../workspace/sessionContext.ts';
 export type RootProgress = { phase: 'walking' | 'uploading' | 'idle' | 'failed'; completed: number; total: number; error?: string; errorCode?: string };
 export type RootAccess = { handle: FileSystemDirectoryHandle | null; permission: PermissionState; markerStatus?: 'needs-write' | 'write-denied' | 'temporary'; generation?: number };
 export type BrowserRootsState = { roots: LibraryRoot[]; access: Record<string, RootAccess>; progress: Record<string, RootProgress>; coverage: RootCoverage[]; activeRootId?: string; focusRoot?: { rootId: string; sequence: number; relPath?: string }; notice?: string };
-export type DirectoryChange = { type: string; relativePathComponents?: string[]; relativePathMovedFrom?: string[] };
 export const emptyRootsState = (): BrowserRootsState => ({ roots: [], access: {}, progress: {}, coverage: [] });
 const clients = new Map<string, BrowserRootsClient>();
 const errorName = (cause: unknown) => cause && typeof cause === 'object' && 'name' in cause ? cause.name : undefined;
@@ -53,6 +54,9 @@ async function writeRootMarker(handle: FileSystemDirectoryHandle, marker: RootMa
 async function requestWritePermission(handle: FileSystemDirectoryHandle) {
   return (await (handle as PermissionHandle).requestPermission?.({ mode: 'readwrite' }) ?? await queryHandlePermission(handle, 'readwrite') ?? 'granted') === 'granted';
 }
+
+type EntryMove = Readonly<{ rootId: string; oldPath: string; newPath: string; name: string }>;
+type MoveState = Readonly<{ busy: boolean; pending?: EntryMove }>;
 
 export class BrowserRootsClient {
   state = emptyRootsState();
@@ -120,7 +124,38 @@ export class BrowserRootsClient {
   referenceHints(query: ReferenceHintQuery) {
     return sessionRequest<ReferenceHints>(this.path('referenceHints'), query);
   }
-  async recordMove(rootId: string, oldPath: string, newPath: string) {
+  // Reserve the workspace before touching disk. Since another move cannot start until its
+  // predecessor is recorded, at most one failed record can be outstanding, even across remounts.
+  private moveState: MoveState = { busy: false };
+  readonly getMoveState = () => this.moveState;
+  private publishMove(state: MoveState) {
+    this.moveState = state;
+    for (const listener of this.progressListeners) listener();
+  }
+  async moveEntry(move: EntryMove, relocate: () => Promise<void>) {
+    if (this.moveState.busy || this.moveState.pending) throw new Error(t('collab:projectReferences.moveRecordBlocked'));
+    this.publishMove({ busy: true });
+    let pending: EntryMove | undefined;
+    try {
+      await relocate();
+      if (move.oldPath !== move.newPath) {
+        try { await this.recordMove(move); }
+        catch { pending = move; }
+      }
+    } finally { this.publishMove({ busy: false, pending }); }
+  }
+  async retryMoveRecord() {
+    const { busy, pending } = this.moveState;
+    if (busy || !pending) return;
+    this.publishMove({ busy: true, pending });
+    try { await this.recordMove(pending); }
+    catch (cause) {
+      this.publishMove({ busy: false, pending });
+      throw cause;
+    }
+    this.publishMove({ busy: false });
+  }
+  private async recordMove({ rootId, oldPath, newPath }: EntryMove) {
     if (this.state.roots.some(root => root.rootId === rootId && root.ephemeral)) return;
     const handle = this.attachedHandle(rootId);
     if (!handle || (await readRootMarker(handle))?.rootId !== rootId) throw businessError('ROOT_EXPECTED_ID');
@@ -133,7 +168,7 @@ export class BrowserRootsClient {
     for (const listener of this.progressListeners) listener();
   }
   fail(rootId: string, cause: unknown) {
-    const code = cause && typeof cause === 'object' && 'code' in cause && typeof cause.code === 'string' ? cause.code : undefined;
+    const code = decodeBusinessError(cause)?.code;
     this.progress(rootId, { phase: 'failed', completed: 0, total: 0, error: errorDisplayMessage(cause), errorCode: code });
   }
   adopt(roots: readonly LibraryRoot[], coverage?: RootCoverage[]) {
@@ -377,7 +412,7 @@ export class BrowserRootsClient {
             { value: 'saveAs', label: t('collab:documentSessions.saveAs') }],
         });
         if (choice === 'cancel') throw new DOMException('Cancelled', 'AbortError');
-        if (choice === 'timeout') throw businessError('DOCUMENT_SAVE_DECISION_TIMEOUT', { name: relPath.split('/').at(-1) });
+        if (choice === 'timeout') throw businessError('DOCUMENT_SAVE_DECISION_TIMEOUT', { name: relPath.split('/').at(-1) ?? relPath });
         if (choice !== 'granted') return { reason: 'permission' };
       }
       return { handle: await this.resolveFile(rootId, relPath) };
@@ -522,7 +557,7 @@ export async function indexSavedLibraryFile(handle: FileSystemFileHandle, bytes:
   try {
     const reply = await client.upload(location.rootId, location.relPath, await handle.getFile(), undefined, bytes);
     await client.refreshCoverage();
-    if (reply.status === 'failed') throw Object.assign(new Error(errorDisplayMessage({ code: reply.code })), { code: reply.code });
+    if (reply.status === 'failed') throw errorFromData(businessErrorData(reply, 'LIBRARY_EXTRACTION_FAILED'));
   }
   catch (cause) { client.fail(location.rootId, cause); throw cause; }
 }

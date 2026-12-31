@@ -2,7 +2,7 @@ import { useTranslation } from '@molbench/i18n';
 import { IconButton, Stack, TableCell, TableRow, Tooltip } from '@mui/material';
 import React from 'react';
 import type { usePCRDetails } from './primer_details/usePCRDetails';
-import type { WorkbenchView } from '../WorkbenchViewContext';
+import type { PrimerTools } from '../WorkbenchViewContext';
 
 import DeleteIcon from '@mui/icons-material/Delete';
 import EditIcon from '@mui/icons-material/Edit';
@@ -18,7 +18,7 @@ interface Props {
   readOnly?: boolean;
   onEditClick: (id: RowPrimer['id']) => void;
   pcrDetails: ReturnType<typeof usePCRDetails>['pcrDetails'];
-  onFindBindingSites?: WorkbenchView['openExistingPrimerBindings'];
+  onFindBindingSites?: PrimerTools['openExistingPrimerBindings'];
 }
 
 function PrimerTableRow({ primerDetails, deletePrimer, canBeDeleted, readOnly, onEditClick, pcrDetails, onFindBindingSites }: Props) {

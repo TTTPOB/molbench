@@ -1,7 +1,7 @@
 import type { Candidate, Preview } from '@molbench/core/document/controller';
 import { t } from '@molbench/i18n';
 import type { Entry } from '@molbench/protocol/schema';
-import type { ValidatedProject } from '@molbench/core/document/projectEnvelope';
+import type { ValidatedProject } from '@molbench/core/document/projectModel';
 import { displayLabel } from '@molbench/core/document/historyLabel';
 import { sourceDisplayName } from '@molbench/ui/components/sources/sourceDisplayName';
 
@@ -39,7 +39,6 @@ export function labelForDisplay(label: Candidate['label'] | Preview['label'], tr
 export function historyEntryTitle(entry: Entry, project?: ValidatedProject, translate = t) {
   return displayLabel(entry, project, {
     system: label => labelForDisplay(label, translate),
-    material: (name, recordIndex) => recordIndex === null ? name : translate('ui:materialRecord', { name, index: recordIndex }),
     combine: (operation, materials) => translate('collab:history.operationMaterial', { operation, material: materials.join(translate('collab:shared.listSeparator')) }),
   });
 }

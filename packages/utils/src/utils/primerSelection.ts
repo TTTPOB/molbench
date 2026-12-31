@@ -7,6 +7,11 @@ export type PrimerSelectionTarget =
   | { source: 'current' | 'recorded'; location: Location; span: Span; strand: number; reason: string | null; message: null }
   | { source: 'current' | 'recorded' | 'blocked'; location: Location | null; span: null; strand: number; reason: string | null; message: string };
 
+export function currentPrimerCandidate(annotation: Annotation) {
+  const search = annotation.bindingSearch;
+  return !search?.stale && annotation.bindingCandidateIndex != null ? search?.candidates?.[annotation.bindingCandidateIndex] : undefined;
+}
+
 /** Resolve evidence once; a recorded site is not a substitute for a pending or conflicting current footprint. */
 export function resolvePrimerSelection(annotation: Annotation, projection: PrimerSelectionProjection | null | undefined, context: CoordinateContext): PrimerSelectionTarget {
   const reason = projection?.reason ?? null;
@@ -16,8 +21,7 @@ export function resolvePrimerSelection(annotation: Annotation, projection: Prime
       : projection.status === 'error' ? t('collab:business.PROJECTION_REQUEST_FAILED') : t('ui:propertyTable.bindingConflict'));
     return { source: 'blocked', location: null, span: null, strand: 0, reason, message };
   }
-  const search = annotation.bindingSearch;
-  const candidate = !search?.stale && annotation.bindingCandidateIndex != null ? search?.candidates?.[annotation.bindingCandidateIndex] : undefined;
+  const candidate = currentPrimerCandidate(annotation);
   const current = projection ? projection.status === 'ready' ? projection : null : candidate?.renderable ? candidate : null;
   const location = validateLocation(current ? current.templateLocation : annotation.location, context);
   const span = contiguousSpan(location, context);

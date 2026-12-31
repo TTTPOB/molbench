@@ -1,6 +1,7 @@
+import { businessError } from '@molbench/protocol/errors';
 import type getHttpClient from './getHttpClient.ts';
 type HttpClient = Pick<ReturnType<typeof getHttpClient>, 'get'>;
-import { readNcbiResponse, NcbiResponseShapeError } from './ncbiResponses.ts';
+import { readNcbiResponse } from './ncbiResponses.ts';
 import type { AssemblyReport } from './ncbiResponses.ts';
 
 export async function taxonSuggest(httpClient: HttpClient, userInput: string) {
@@ -73,7 +74,7 @@ export async function getInfoFromSequenceAccession(httpClient: HttpClient, seque
   const resp2 = await httpClient.get(url2);
   const rawTaxonomy: unknown = resp2.data;
   const taxonomy = readNcbiResponse('taxonomy', rawTaxonomy)[0];
-  if (!taxonomy) throw new NcbiResponseShapeError();
+  if (!taxonomy) throw businessError('NCBI_RESPONSE_INVALID');
   return { species: { tax_id: taxId, organism_name: taxonomy.scientificname }, sequenceAccessionStandard };
 }
 

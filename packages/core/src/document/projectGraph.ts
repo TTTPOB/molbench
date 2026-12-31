@@ -1,6 +1,6 @@
 import type { Annotation, Location, Molecule, MoleculeRecord, PrimerBinding, Source as ProtocolSource } from '@molbench/protocol/schema';
-import type { ValidatedProject } from './projectEnvelope.ts';
-import { businessError } from '@molbench/protocol/errors';
+import type { ValidatedProject } from './projectModel.ts';
+import { businessError, displayId } from '@molbench/protocol/errors';
 import { fromInsdc, rangeLength, validateLocation, CoordinateError } from '@molbench/utils/coordinates';
 import { transformAnnotationLocation } from '@molbench/utils/canonicalSequenceEdits';
 import { mergePCRPrimerAnnotations, withPhysicalPrimerSequences } from '@molbench/utils/manualPrimer';
@@ -51,7 +51,7 @@ type NodeIds = { [Bank in 'sources' | 'sequences' | 'primers']: readonly Pick<St
 
 function requirePrimer<Value extends Pick<LibraryPrimer, 'id'>>(primers: readonly Value[], id: unknown) {
   const primer = primers.find(value => value.id === id);
-  if (!primer) throw businessError('DANGLING_PRIMER', { id, path: 'source.input' }, { primerId: id });
+  if (!primer) throw businessError('DANGLING_PRIMER', { id: displayId(id), path: 'source.input' }, { primerId: id });
   return primer;
 }
 
@@ -111,7 +111,7 @@ export function getIdsOfSequencesWithoutChildSource(sources: readonly Pick<Sourc
 
 export function getInputSequencesFromSourceId<Value extends Pick<Strategy['sequences'][number], 'id'>>(project: { sources: Pick<Source, 'id' | 'input'>[]; sequences: Value[] }, sourceId: unknown) {
   const thisSource = project.sources.find((s) => s.id === sourceId);
-  if (!thisSource) throw businessError('DNA_NOT_FOUND', { v0: sourceId }, { sourceId });
+  if (!thisSource) throw businessError('DNA_NOT_FOUND', { v0: displayId(sourceId) }, { sourceId });
   // Sequences must be returned in the same order as in the source input, primers (undefined) are filtered out
   return thisSource.input.map(({sequence}) => project.sequences.find((e) => e.id === sequence)).filter((e) => e !== undefined);
 }

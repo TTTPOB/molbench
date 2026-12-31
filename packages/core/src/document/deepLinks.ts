@@ -4,7 +4,8 @@ import { MOLECULE_ANNOTATION_COLLECTIONS, type Document, type Location, type Mol
 import { locationEnvelope } from '@molbench/utils/coordinates';
 import { projectSequenceData } from '../sequenceProjection.ts';
 import { materialFingerprint } from './materialFingerprint.ts';
-import type { ValidatedDraft, ValidatedProject } from './projectEnvelope.ts';
+import type { ValidatedDraft } from './draftModel.ts';
+import type { ValidatedProject } from './projectModel.ts';
 import { withDraftMolecule } from './materialStatus.ts';
 import { annotationList } from './sequenceDataAnnotations.ts';
 

@@ -10,10 +10,10 @@ import RequestStatusWrapper from '../form/RequestStatusWrapper';
 import useHttpClient from '../../hooks/useHttpClient';
 import repositoryMetadata from '@molbench/utils/repositoryMetadata';
 import error2String from '@molbench/utils/error2String';
-import { catalogueFields, readRepositoryCatalogue, RepositoryCatalogueShapeError } from './repositoryCatalogue.ts';
+import { catalogueFields, readRepositoryCatalogue } from './repositoryCatalogue.ts';
 import type { CatalogueRows, SnapgeneCatalogue } from './repositoryCatalogue.ts';
 import type { ProjectSnapshotData } from '@molbench/core/sequenceProjection';
-import type { WorkbenchView } from '../WorkbenchViewContext';
+import type { MaterialInput } from './sourcePreview';
 
 
 function validateRepositoryId(repositoryId: string, repository: string) {
@@ -180,7 +180,7 @@ function IndexJsonSelector<Data, Option extends { name: string }>({ url, read, s
     if (request.status === 'success') setOptions(getOptions(request.data, '', group));
   };
   const requestStatus = request.status === 'error' ? { status: request.status,
-    message: request.cause instanceof RepositoryCatalogueShapeError ? t('ui:repositoryCatalogueLoadFailed') : error2String(request.cause) } : { status: request.status };
+    message: error2String(request.cause) } : { status: request.status };
   return (
     <RequestStatusWrapper requestStatus={requestStatus} retry={() => setRetry(retry + 1)}>
       {groupOptions && <FormControl fullWidth>
@@ -209,7 +209,7 @@ function IndexJsonSelector<Data, Option extends { name: string }>({ url, read, s
 // A component providing an interface for the user to type a repository ID
 // and get a sequence
 type RepositoryOption = ReturnType<typeof snapgeneFormatOption> | ReturnType<typeof iGEMGetOptions>[number] | ReturnType<typeof sevaGetOptions>[number] | ReturnType<typeof openDNACollectionsGetOptions>[number];
-type Props = { source: Pick<ProjectSnapshotData['sources'][number], 'id' | 'type'> | NewSourceDraft; requestStatus: React.ComponentProps<typeof RequestStatusWrapper>['requestStatus']; previewMaterial: WorkbenchView['previewMaterial'] };
+type Props = { source: Pick<ProjectSnapshotData['sources'][number], 'id' | 'type'> | NewSourceDraft; requestStatus: React.ComponentProps<typeof RequestStatusWrapper>['requestStatus']; previewMaterial: (command: MaterialInput) => Promise<unknown> };
 
 function SourceRepositoryId({ source, requestStatus, previewMaterial }: Props) {
   const { t } = useTranslation('ui');

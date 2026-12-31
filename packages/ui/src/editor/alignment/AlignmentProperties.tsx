@@ -3,8 +3,9 @@ import React, { useMemo } from 'react';
 import { Button, Stack, Table, TableBody, TableCell, TableHead, TableRow, Typography } from '@mui/material';
 import { useTranslation } from '@molbench/i18n';
 import { calculateAminoAcidFrequency } from '@molbench/core/editor/alignmentFrequencies';
-import type { ColumnRange } from '@molbench/core/editor/alignmentColumns';
-import type { AlignmentDifference, AlignmentTrack } from '@molbench/core/editor/alignmentLayout';
+import type { ColumnRange } from '@molbench/core/alignmentColumns';
+import type { AlignmentDifference } from '@molbench/core/editor/alignmentDifferences';
+import type { AlignmentTrack } from '@molbench/core/editor/alignmentTrack';
 import PropertyTable from '../properties/PropertyTable.tsx';
 
 export default function AlignmentProperties({ track, selection, selectionTrackName, differences, onClose, onNavigate }: {

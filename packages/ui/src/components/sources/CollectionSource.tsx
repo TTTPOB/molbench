@@ -5,8 +5,8 @@ import React from 'react';
 import AddCircleIcon from '@mui/icons-material/AddCircle';
 import SubmitButtonBackendAPI from '../form/SubmitButtonBackendAPI';
 import ObjectTable from '../ObjectTable';
-import { useWorkbenchView } from '../WorkbenchViewContext';
-import type { WorkbenchView } from '../WorkbenchViewContext';
+import { useProjectChanges } from '../WorkbenchViewContext';
+import type { MaterialInput } from './sourcePreview';
 import type { ProjectSnapshotData } from '@molbench/core/sequenceProjection';
 
 function stringFields(value: ProjectSnapshotData['sources'][number]['options'][number]['info']) {
@@ -19,7 +19,7 @@ function stringFields(value: ProjectSnapshotData['sources'][number]['options'][n
 interface CollectionSourceProps {
   source: Pick<ProjectSnapshotData['sources'][number], 'id' | 'options'> & Partial<Pick<ProjectSnapshotData['sources'][number], 'image' | 'title' | 'description'>>;
   requestStatus: React.ComponentProps<typeof SubmitButtonBackendAPI>['requestStatus'];
-  previewMaterial: (...args: Parameters<WorkbenchView['previewMaterial']>) => unknown;
+  previewMaterial: (command: MaterialInput) => unknown;
 }
 function CollectionSource({ source, requestStatus, previewMaterial }: CollectionSourceProps) {
   const { t } = useTranslation('ui');
@@ -27,7 +27,7 @@ function CollectionSource({ source, requestStatus, previewMaterial }: Collection
   const image = typeof imageInfo === 'string' ? imageInfo : Array.isArray(imageInfo) && typeof imageInfo[0] === 'string' ? imageInfo[0] : undefined;
   const imageWidth = Array.isArray(imageInfo) && typeof imageInfo[1] === 'string' ? imageInfo[1] : undefined;
   const [optionId, setOptionId] = useTaskParameter<string | null>('optionId', null);
-  const { commitProjectChange } = useWorkbenchView();
+  const { commitProjectChange } = useProjectChanges();
 
 
   const onSubmit = (event: React.FormEvent<HTMLFormElement>) => {

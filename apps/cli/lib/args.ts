@@ -1,7 +1,7 @@
 import type { OperationName } from '@molbench/protocol/operations';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { CliError } from './errors.ts';
+import { CliError, systemCode } from './errors.ts';
 import { RESERVED_FLAGS, diagnosticOptions, optionNames, paramHelp } from './registry.ts';
 import { suggestClosest } from './suggest.ts';
 
@@ -57,8 +57,7 @@ function readValueFile(name: string, value: string, cwd: string) {
     const text = readFileSync(path, 'utf8');
     return /^\s*$/.test(text) ? text.trim() : text.replace(/\r\n/g, '\n');
   } catch (cause) {
-    const error = cause instanceof Error ? ('code' in cause ? cause.code : undefined) : undefined;
-    throw new CliError('CLI_FILE_UNREADABLE', { params: { field: name, path, reason: error } });
+    throw new CliError('CLI_FILE_UNREADABLE', { params: { field: name, path, reason: systemCode(cause) } });
   }
 }
 

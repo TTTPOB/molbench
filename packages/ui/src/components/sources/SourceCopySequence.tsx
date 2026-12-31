@@ -3,21 +3,21 @@ import { useTaskParameter } from './sourceParameters';
 import { Button, FormControl } from '@mui/material';
 import React from 'react';
 import type { NewSourceDraft } from '@molbench/core/operations/materialRequests';
-import type { ValidatedProject } from '@molbench/core/document/projectEnvelope';
+import type { ValidatedProject } from '@molbench/core/document/projectModel';
 
 interface Props { source: ValidatedProject['strategy']['sources'][number] | NewSourceDraft }
 import SingleInputSelector from './SingleInputSelector';
-import { useWorkbenchView } from '../WorkbenchViewContext';
+import { useTaskDraftActions } from '../WorkbenchViewContext';
 
 function SourceCopySequence(_props: Props) {
   const { t } = useTranslation('ui');
   const [id, setId] = useTaskParameter<number | null>('sequenceId', null, 'parameters');
-  const { flushTaskDraft, previewTaskDraft } = useWorkbenchView();
+  const { previewTaskDraft } = useTaskDraftActions();
 
   const onSubmit = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (id === null) return;
-    void flushTaskDraft().then(() => previewTaskDraft()).catch(() => {});
+    void previewTaskDraft().catch(() => {});
   };
 
   return (

@@ -1,9 +1,5 @@
 import { convertApELikeRegexToRegex, getReverseComplementSequenceString } from '@molbench/utils/sequenceManipulation';
-import { enzymeDisplayMetadata } from "@molbench/utils/enzymeDisplayFilter";
-export { calculateEnzymeSites } from "@molbench/utils/incrementalCutsites";
-// Reference definitions for mature-matcher comparisons; execution uses createEnzymeCatalog.
-export { defaultEnzymesByName } from '@teselagen/sequence-utils';
-
+import { concreteDnaNonEmpty } from './sequenceValidation.ts';
 import type { EnzymeCatalog, EnzymeDefinition, EnzymeCut } from '@molbench/protocol/schema';
 
 // Calculations need names, sites and cut geometry; availability flags retain generated presence.
@@ -11,6 +7,26 @@ export type CompleteEnzymeDefinition = Omit<EnzymeDefinition, 'cuts'> & Required
 const isCompleteDefinition = (value: EnzymeDefinition): value is CompleteEnzymeDefinition =>
   typeof value.name === 'string' && typeof value.site === 'string'
   && value.cuts.every(cut => typeof cut.top === 'number' && typeof cut.bottom === 'number');
+
+const complement: Record<string, string> = { A: "T", T: "A", C: "G", G: "C", R: "Y", Y: "R", S: "S", W: "W", K: "M", M: "K", B: "V", V: "B", D: "H", H: "D", N: "N" };
+export function enzymeDisplayMetadata(enzyme: CompleteEnzymeDefinition) {
+  const alternatives = enzyme.site.toUpperCase().split("|");
+  const lengths = alternatives.map(site => site.length);
+  const reverseSites = alternatives.map(site => [...site].reverse().map(base => complement[base]).join(""));
+  const symmetric = [...alternatives].sort().join("|") === reverseSites.sort().join("|");
+  const cuts = enzyme.cuts;
+  const known = enzyme.cutKnown && cuts.length > 0;
+  const endTypes = new Set(cuts.map(({ top, bottom }) => top === bottom ? "blunt" : top < bottom ? "fivePrime" : "threePrime"));
+  const length = Math.min(...lengths);
+  // IIS has one pair of strand cuts on the same side, not IIB's two pairs.
+  const typeIIS = known && !symmetric && cuts.length === 1 && lengths.every(size => {
+    const { top, bottom } = cuts[0];
+    return (top > size && bottom > size) || (top < 0 && bottom < 0);
+  });
+  return { minLength: length, maxLength: Math.max(...lengths), nondegenerate: alternatives.every(site => concreteDnaNonEmpty.test(site)),
+    endType: !known ? "unknown" : endTypes.size === 1 ? [...endTypes][0] : "mixed", typeIIS };
+}
+
 export function createEnzymeCatalog({ source, enzymes }: EnzymeCatalog) {
   const entries = enzymes.map(raw => {
     if (!isCompleteDefinition(raw)) throw new TypeError('Enzyme catalog definitions need names, sites and cut offsets');

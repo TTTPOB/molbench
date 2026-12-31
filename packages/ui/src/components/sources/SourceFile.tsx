@@ -6,11 +6,11 @@ import type { NewSourceDraft } from '@molbench/core/operations/materialRequests'
 import { Button, FormHelperText, Alert, Checkbox, FormControl, FormControlLabel, InputLabel, MenuItem, Select, TextField } from '@mui/material';
 import LocalFilePicker from '../LocalFilePicker.tsx';
 import LoadingState from '../LoadingState';
-import { useWorkbenchView } from '../WorkbenchViewContext';
-import type { WorkbenchView } from '../WorkbenchViewContext';
+import { useProjectView, useTaskDraftActions } from '../WorkbenchViewContext';
+import type { MaterialInput } from './sourcePreview';
 import type { ProjectSnapshotData } from '@molbench/core/sequenceProjection';
 import type RequestStatusWrapper from '../form/RequestStatusWrapper';
-import { BrowserFileContext } from '../BrowserFileContext.tsx';
+import { BrowserFileContext, type FileSelectionInput } from '../BrowserFileContext.tsx';
 import useLatestCallback from '../../hooks/useLatestCallback';
 import { assertSequenceFile, SEQUENCE_FILE_ACCEPT } from '@molbench/utils/sequenceFileSelection';
 import LabelWithTooltip from '../form/LabelWithTooltip';
@@ -19,13 +19,14 @@ import LabelWithTooltip from '../form/LabelWithTooltip';
 interface SourceFileProps {
   source: Pick<ProjectSnapshotData['sources'][number], 'id' | 'file_name' | 'output_name'> | NewSourceDraft;
   requestStatus: Partial<React.ComponentProps<typeof RequestStatusWrapper>['requestStatus']>;
-  previewMaterial: (...args: Parameters<WorkbenchView['previewMaterial']>) => unknown;
+  previewMaterial: (command: MaterialInput) => unknown;
   allowSidebarSelection?: boolean;
   autoOpen?: boolean;
 }
 function SourceFile({ source, requestStatus, previewMaterial, allowSidebarSelection = false, autoOpen = false }: SourceFileProps) {
   const { t } = useTranslation('ui');
-  const { getHasDraft, getTaskDraft, subscribeTaskDraft, previewTaskDraft, flushTaskDraft } = useWorkbenchView();
+  const { getHasDraft } = useProjectView();
+  const { getTaskDraft, subscribeTaskDraft, previewTaskDraft } = useTaskDraftActions();
   const task = React.useSyncExternalStore(subscribeTaskDraft, getTaskDraft);
   const hasStoredFile = task?.method === 'file' && task.targetSourceId === (source.id ?? null) && !!task.parameters.file;
   const hasDraft = getHasDraft();
@@ -44,7 +45,7 @@ function SourceFile({ source, requestStatus, previewMaterial, allowSidebarSelect
   const { beginSelection, cancelSelection } = React.useContext(BrowserFileContext);
   const outputName = 'output_name' in source ? source.output_name : undefined;
   const [selectedFile, setSelectedFile] = useTaskParameter('selectedFile', ('file_name' in source ? source.file_name : undefined) || '');
-  const onFiles = useLatestCallback(async (files: Parameters<React.ComponentProps<typeof LocalFilePicker>['onFiles']>[0]) => {
+  const onFiles = useLatestCallback(async (files: Parameters<FileSelectionInput['onFiles']>[0]) => {
     setAlert(null);
     if (files.length === 0) {
       return;
@@ -82,7 +83,7 @@ function SourceFile({ source, requestStatus, previewMaterial, allowSidebarSelect
       <LocalFilePicker ref={pickerRef} label={t('ui:choose_local_file')} accept={SEQUENCE_FILE_ACCEPT} onFiles={onFiles}
         disabled={hasDraft || requestStatus.status === 'loading'} variant={hasStoredFile ? 'text' : 'contained'} />
       {hasStoredFile && <Button variant="contained" disabled={hasDraft || requestStatus.status === 'loading'} onClick={() => {
-        void flushTaskDraft().then(() => previewTaskDraft()).catch(error => setAlert(errorDisplayMessage(error)));
+        void previewTaskDraft().catch(error => setAlert(errorDisplayMessage(error)));
       }}>{t('collab:taskOperation.previewResults')}</Button>}
       <details><summary data-testid="source-file-advanced">{t('ui:startingMaterial.advanced')}</summary>
       <FormControl fullWidth>

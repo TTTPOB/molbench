@@ -17,7 +17,12 @@ export function createOperationPresentation(initial: Pick<State, 'history'>) {
   const dismissedEntries = new Set<string>();
   const inlineCandidates = new Set<string>();
   const inlinePreviews = new Set<(preview: State['preview']) => boolean>();
+  let selectedCandidateId: string | null = null;
   return {
+    selectCandidate(id: string | null) { selectedCandidateId = id; },
+    selectedCandidate(preview: State['preview']) {
+      return preview?.candidates.find(candidate => candidate.candidateId === selectedCandidateId)?.candidateId ?? null;
+    },
     async withInlinePreview<T>(matches: (preview: State['preview']) => boolean, perform: () => Promise<T>) {
       inlinePreviews.add(matches);
       try { return await perform(); }

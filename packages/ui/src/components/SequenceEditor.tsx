@@ -1,13 +1,11 @@
 import React from 'react';
-import { useWorkbenchView, type WorkbenchView } from './WorkbenchViewContext';
-import type { CloningProjectionState } from '../state/cloning';
+import { useProjectSelector, useDocumentViewport, useProjectView, useSelectionActions, type DocumentViewport, type SelectionActions } from './WorkbenchViewContext';
 import type { DisplaySettings, ViewSelection } from '@molbench/core/editor/viewTypes';
 import { useEnzymeCatalog } from '../providers/EnzymeCatalogContext';
 import ProcessLinearMap from '../editor/maps/ProcessLinearMap';
 import { useEnzymeGroups } from '@molbench/utils/enzymeGroups';
 import CircularMapCanvas from '../editor/maps/CircularMapCanvas';
 import { useEditorContextMenu } from '../editor/EditorContextMenu';
-import { useSelector } from 'react-redux';
 import OverhangsDisplay from './OverhangsDisplay';
 import getTransformCoords from '@molbench/utils/transformCoords';
 import { projectSequencePrimers } from '@molbench/core/document/projectGraph';
@@ -16,11 +14,11 @@ const empty = {};
 const subscribeEmpty = () => () => {};
 const emptySnapshot = () => 0;
 
-function ProcessCircularMap({ molecule, sequenceId, selection, view, onChange, onFinished, onPending }: Pick<React.ComponentProps<typeof CircularMapCanvas>, 'molecule' | 'selection'> & { sequenceId: Parameters<WorkbenchView['onMaterialSelectionChange']>[0];
-  view: ReturnType<WorkbenchView['getDocumentViewState']>;
-  onChange: WorkbenchView['onMaterialSelectionChange'];
-  onFinished: WorkbenchView['onMaterialSelectionFinished'];
-  onPending: WorkbenchView['onSelectionPendingChange'];
+function ProcessCircularMap({ molecule, sequenceId, selection, view, onChange, onFinished, onPending }: Pick<React.ComponentProps<typeof CircularMapCanvas>, 'molecule' | 'selection'> & { sequenceId: Parameters<SelectionActions['onMaterialSelectionChange']>[0];
+  view: ReturnType<DocumentViewport['getDocumentViewState']>;
+  onChange: SelectionActions['onMaterialSelectionChange'];
+  onFinished: SelectionActions['onMaterialSelectionFinished'];
+  onPending: SelectionActions['onSelectionPendingChange'];
 }) {
   const { catalog } = useEnzymeCatalog(), groups = useEnzymeGroups();
   React.useLayoutEffect(() => { view?.prepareMaterial(sequenceId); }, [view, sequenceId]);
@@ -41,10 +39,12 @@ function ProcessCircularMap({ molecule, sequenceId, selection, view, onChange, o
 }
 
 function SequenceEditor({ sequenceId }: { sequenceId: number }) {
-  const { getDocumentViewState, getConfirmedSequenceData, getMaterialDisplayName, onMaterialSelectionChange, onMaterialSelectionFinished, onSelectionPendingChange } = useWorkbenchView();
+  const { getDocumentViewState } = useDocumentViewport();
+  const { getConfirmedSequenceData, getMaterialDisplayName } = useProjectView();
+  const { onMaterialSelectionChange, onMaterialSelectionFinished, onSelectionPendingChange } = useSelectionActions();
   const view = getDocumentViewState();
   React.useSyncExternalStore(view?.subscribe ?? subscribeEmpty, view?.getSnapshot ?? emptySnapshot, emptySnapshot);
-  const strategy = useSelector((state: { cloning: CloningProjectionState }) => state.cloning);
+  const strategy = useProjectSelector(cloning => cloning);
   const sequence = strategy.sequences.find(item => item.id === sequenceId);
   const data = getConfirmedSequenceData(sequenceId);
   if (!data) throw new Error('Recorded material map requires its sequence data');

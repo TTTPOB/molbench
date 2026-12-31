@@ -1,17 +1,18 @@
 import { errorDisplayMessage, t, useTranslation } from '@molbench/i18n';
 import React from 'react';
 import type { EditorSource, ViewSelection } from '@molbench/core/editor/viewTypes';
-import { useWorkbenchView, type WorkbenchView } from '@molbench/ui/components/WorkbenchViewContext';
+import { useDocumentViewport, useEditorChanges, usePrimerTools, useProjectView, type EditorSourceView } from '@molbench/ui/components/WorkbenchViewContext';
 import { useSequenceAnalysis } from '@molbench/ui/editor/SequenceAnalysisContext';
 import { Alert, Button, Stack, TextField, Typography } from '@mui/material';
 import SequenceCommandShortcuts from './SequenceCommandShortcuts.tsx';
 import { isHistoryDecisionCancelled } from '../session/historyDecision.ts';
 import WorkbenchDialog from '@molbench/ui/components/dialogs/WorkbenchDialog';
 import { toDisplay, rangeLength } from '@molbench/protocol/coordinates';
-import { createSequenceToolCommands, parseSequenceToolRange, sequenceToolMenu, selectedSequenceSpan, sequenceToolsUnavailable } from './sequenceToolCommands.ts';
-import type { SequenceToolContext } from './sequenceToolCommands.ts';
+import { createSequenceToolCommands, parseSequenceToolRange, sequenceToolMenu, sequenceToolsUnavailable } from './sequenceToolCommands.ts';
+import { selectedSequenceSpan } from '@molbench/ui/editor/sequenceSelectionCommands';
+import type { SequenceMenuCommand, SequenceToolContext } from './sequenceToolCommands.ts';
+import { PublishSequenceFileCommands } from './SequenceFileCommands';
 import NativeSequenceMenu from './NativeSequenceMenu';
-import type { SequenceMenuCommand } from './NativeSequenceMenu';
 
 type Props = Omit<SequenceToolContext, 'editorName' | 'sequenceId' | 'readOnly' | 'disabled'> & Partial<Pick<SequenceToolContext, 'editorName' | 'sequenceId' | 'readOnly' | 'disabled'>>;
 
@@ -19,12 +20,16 @@ type Props = Omit<SequenceToolContext, 'editorName' | 'sequenceId' | 'readOnly' 
 export default function SequenceTools({ editorName = 'mainEditor', sequenceDataId, sequenceId = null, readOnly = true, disabled = false,
   onSelectionOrCaretChanged, onOpenVerification, onOpenTool, onFind, onNewFeature, onNewPrimer, onPrint, panelsShown, onPanelsChange }: Props) {
   useTranslation('collab');
-  const view = useWorkbenchView(), owner = view.getDocumentViewState(), frame = useSequenceAnalysis();
+  const { getDocumentViewState } = useDocumentViewport();
+  const { getEditorAccess, getRecordEditorEdit } = useEditorChanges();
+  const { getRecordPrimerEdit } = usePrimerTools();
+  const { getHasDraft } = useProjectView();
+  const owner = getDocumentViewState(), frame = useSequenceAnalysis();
   const frameRef = React.useRef(frame); frameRef.current = frame;
-  const getSource = (): ReturnType<WorkbenchView['getCurrentEditorSource']> => frameRef.current.phase === 'ready' ? frameRef.current.source : null;
+  const getSource = (): ReturnType<EditorSourceView['getCurrentEditorSource']> => frameRef.current.phase === 'ready' ? frameRef.current.source : null;
   const currentSource = getSource(), sequenceData = currentSource?.molecule;
   const toolsRef = React.useRef<HTMLDivElement | null>(null), definitionsRef = React.useRef<Record<string, SequenceMenuCommand>>({});
-  const [rangeRequest, setRangeRequest] = React.useState<{ sequenceDataId: EditorSource['sequenceId']; kind: 'select' | 'goTo' } | null>(null);
+  const [rangeRequest, setRangeRequest] = React.useState<{ owner: typeof owner; sequenceDataId: EditorSource['sequenceId']; kind: 'select' | 'goTo' } | null>(null);
   const [from, setFrom] = React.useState('1'), [to, setTo] = React.useState('1');
   const [shortcutError, setShortcutError] = React.useState<string | null>(null);
   const context = React.useRef<SequenceToolContext>({ editorName, sequenceDataId, sequenceId, readOnly, disabled });
@@ -36,11 +41,22 @@ export default function SequenceTools({ editorName = 'mainEditor', sequenceDataI
     const position = Math.min(selection?.boundary?.position ?? 0, geometry.length - 1);
     const span = kind === 'select' ? selectedSequenceSpan(selection, source).span : null;
     const display = toDisplay(span ?? { start: position, end: position + 1 }, geometry);
-    setFrom(String(display.start)); setTo(String(display.end)); setRangeRequest({ sequenceDataId: source.sequenceId, kind });
+    setFrom(String(display.start)); setTo(String(display.end)); setRangeRequest({ owner, sequenceDataId: source.sequenceId, kind });
   };
-  definitionsRef.current = createSequenceToolCommands({ view, getContext: () => context.current, getSource, openRange });
+  definitionsRef.current = createSequenceToolCommands({
+    getDocumentViewState, getEditorAccess, getRecordEditorEdit, getRecordPrimerEdit, getHasDraft,
+    getContext: () => context.current, getSource, openRange,
+  });
   const unavailable = sequenceToolsUnavailable(context.current, currentSource);
-  const goTo = rangeRequest?.kind === 'goTo', staleRange = !!rangeRequest && rangeRequest.sequenceDataId !== sequenceDataId;
+  const publish = React.useContext(PublishSequenceFileCommands);
+  const canPrint = !!onPrint, canOpenTool = !!onOpenTool;
+  React.useLayoutEffect(() => {
+    if (!publish) return;
+    const { print, exportLocalSequence } = definitionsRef.current;
+    publish({ print, exportLocalSequence });
+    return () => publish(null);
+  }, [publish, owner, sequenceDataId, unavailable, canPrint, canOpenTool]);
+  const goTo = rangeRequest?.kind === 'goTo', staleRange = !!rangeRequest && (rangeRequest.owner !== owner || rangeRequest.sequenceDataId !== sequenceDataId);
   const rangeResult = sequenceData ? parseSequenceToolRange(from, goTo ? from : to, sequenceData) : { error: t('collab:shared.noBases') };
   const applyRange = (event: React.FormEvent) => {
     event.preventDefault();
@@ -52,7 +68,7 @@ export default function SequenceTools({ editorName = 'mainEditor', sequenceDataI
   const reportShortcutError = React.useCallback((cause: unknown) => setShortcutError(cause == null || isHistoryDecisionCancelled(cause) ? null : typeof cause === 'string' ? cause : errorDisplayMessage(cause)), []);
   return <div ref={toolsRef} className="sequence-tools" aria-label={t('collab:sequenceTools.label')}>
     <div className="sequence-tools-primary">
-      <NativeSequenceMenu groups={sequenceToolMenu(panelsShown)} commands={definitionsRef.current} onError={reportShortcutError} subscribe={owner?.subscribe} />
+      <NativeSequenceMenu key={JSON.stringify([owner?.documentKey, owner?.sceneKey, sequenceDataId])} groups={sequenceToolMenu(panelsShown)} commands={definitionsRef.current} onError={reportShortcutError} subscribe={owner?.subscribe} />
       <SequenceCommandShortcuts definitions={definitionsRef} owner={toolsRef} onError={reportShortcutError} />
     </div>
     {shortcutError && <Alert severity="warning" onClose={() => setShortcutError(null)}>{shortcutError}</Alert>}

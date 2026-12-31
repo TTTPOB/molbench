@@ -1,11 +1,12 @@
 import React from 'react';
 import { TextField } from '@mui/material';
 import { useTranslation } from '@molbench/i18n';
-import { useWorkbenchView } from '@molbench/ui/components/WorkbenchViewContext';
+import { useProjectChanges, useProjectView } from '@molbench/ui/components/WorkbenchViewContext';
 
 export default function ProjectNameSetting({ busy }: { busy: boolean }) {
   const { t } = useTranslation('collab');
-  const { getProjectName, onRenameProject, getHasDraft } = useWorkbenchView();
+  const { getProjectName, getHasDraft } = useProjectView();
+  const { onRenameProject } = useProjectChanges();
   const projectName = getProjectName(), hasDraft = getHasDraft();
   const [name, setName] = React.useState(projectName);
   React.useEffect(() => setName(projectName), [projectName]);

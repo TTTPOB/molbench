@@ -22,6 +22,7 @@ description: 用 molbench CLI 在共享工作区查找文件、读取材料、�
 
 - `molbench root list` 列挂载目录，`molbench search <关键词>` 查文件索引。留意索引状态和扫描错误，漏扫或过期会漏掉结果。本机目录缺索引或需刷新时用 `molbench index <rootId>`。
 - 用本机挂载路径拼上 `relPath`，目录外的路径可向用户核对。原生文件是二进制，不是 JSON。用 `molbench inspect-file --path <路径> --json` 读磁盘工程的 `result.projectDetails`（`name`、`description`），区别于工作区和索引值。需要打开时用 `molbench open --path <路径>`。
+- GenBank、FASTA、SnapGene 等先用 `molbench convert --path <原文件> --out <新文件.mbmol>` 转换，再打开输出文件。多记录用 `.mbproj` 将全部记录存为一个工程的起始材料，或用 `--record 2` 选第 2 条另存为 `.mbmol`。转换不打开文档，注意检查回执中的解析和元数据损失提示。
 
 用 `molbench inspectSequence --doc <documentKey> --all --content meta --json` 列材料和验证文件（`verificationFiles`）。查标注位置用 `--content annotations`，读已挂载的验证记录用 `inspectVerification`。
 
@@ -58,6 +59,8 @@ PY
 3. **保存。** 提交只更新工作区。用 `molbench save --doc <documentKey> --json` 写回绑定文件，首次绑定加 `--path <路径>`。按保存回执和 `dirty` 判断是否写回。`molbench export --doc <documentKey> --out <新路径> --format native` 只写副本，不改变绑定和保存点。覆盖已有文件前先征得同意，再加 `--force`。
 
 写入失败时保留文档。磁盘文件变过，先核对外部修改；环境不匹配时回原环境保存，或导出副本。遇到 `BROWSER_REQUIRED` 请用户打开工作台，未绑定的文档也可用 `save --path`。
+
+**输出完整图谱**：`molbench export --doc <documentKey> --sequenceId 1 --format svg --kind circular --textMode paths --out ./map.svg --json`。线性图用 `--kind linear`。跨机插图和打印优先 `paths`（轮廓不可按文字编辑）；要搜索或编辑文字用 `text`（内嵌字体可能被阅读器替换）。可加 `--width 800 --language en`，默认宽 1000 px、中文。无需打开网页；使用会话已确认版本和默认图层，不复制浏览器偏好或选区。先处理草稿与目标材料的待重算状态，不能为导出擅自确认、丢弃或覆盖。
 
 - `HUMAN_EDIT_PENDING`：等 `params.retryAfterMs` 毫秒再重读。遇到 `AGENT_VIEW_STALE` 或 `STALE_REVISION`，也先重读目标，确认改动仍适用。CLI 自行管理 `baseRevision`。
 - 候选过期或预览不存在时，先核对原文档和预览编号，获授权才重新预览。提交会截断或裁剪历史时，说明影响，按回执要求保存，征得同意后按 `molbench commit --help` 重试。

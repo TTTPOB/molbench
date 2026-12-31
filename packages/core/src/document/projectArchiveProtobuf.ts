@@ -1,16 +1,17 @@
-import type { Document, Entry, History } from '@molbench/protocol/schema';
+import type { Document, History } from '@molbench/protocol/schema';
 import { isDeferredHistory, type NativeEnvelope } from './nativeStorage.ts';
 import { createMessageCodec, readCanonicalDto } from '@molbench/protocol/messageCodec';
-import { objectRecord, validateHistoryEntryTypes } from './projectEnvelope.ts';
-import { requireCore } from './shared.ts';
+import { validateHistoryEntryTypes } from './historyModel.ts';
+import { objectRecord, requireCore } from './shared.ts';
 import { applyChange, diffState } from './changes.ts';
-import { stateAt } from './timeline.ts';
+import { entryMetadata, stateAt } from './timeline.ts';
+import { attachmentSegment } from './nativeAttachment.ts';
 import { packSegment } from './compression.ts';
 
 const { encodeRecord, decodeRecord, type } = createMessageCodec({
   encodeAttachment(object) {
     const { bytes, nativeSegment, ...metadata } = object;
-    return { ...metadata, content: nativeSegment ? { ...nativeSegment, data: bytes } : packSegment(bytes) };
+    return { ...metadata, content: attachmentSegment(bytes, nativeSegment) };
   },
   decodeAttachment(result) {
     const { content, ...metadata } = result;
@@ -19,14 +20,13 @@ const { encodeRecord, decodeRecord, type } = createMessageCodec({
   },
 });
 const Archive = type('Archive');
-type ArchiveOptions = { kind?: Document['kind']; rootMoleculeId?: Document['rootMoleculeId'] };
+export type ArchiveOptions = { kind?: Document['kind']; rootMoleculeId?: Document['rootMoleculeId'] };
 
 export function encodeArchiveManifest(envelope: NativeEnvelope, { kind = 'project', rootMoleculeId }: ArchiveOptions = {}) {
   const historySource = envelope.history;
   requireCore(!isDeferredHistory(historySource), 'INVALID_HISTORY', 'Materialize deferred history before encoding a complete archive');
   const currentState = stateAt(historySource, historySource.cursor);
   const { project: cursorProject, ...currentMetadata } = currentState;
-  const entryMetadata = (entry: Entry) => Object.fromEntries(Object.entries(entry).filter(([key]) => !['change', 'inverse'].includes(key)));
   const { history, ...content } = envelope;
   const historyContent = packSegment(type('History').encode(encodeRecord(type('History'), history)).finish());
   const wire = { format: 'MolBench', format_version: 2, kind: kind === 'molecule' ? 2 : 1,
@@ -74,8 +74,9 @@ export function decodeArchiveManifest(bytes: Uint8Array, options: Pick<ArchiveOp
     entries: historyHeader.entries || [], checkpoints: [], retainedStates: [], currentState, deferredSegment: historyContent };
   if (kind === 'molecule') {
     requireCore(typeof archive.root_molecule_id === 'number' && archive.root_molecule_id > 0, 'INVALID_MOLECULE_ROOT', 'A molecule file needs its root molecule');
-    requireCore(envelope.document == null || objectRecord(envelope.document), 'ARCHIVE_KIND_MISMATCH', 'A molecule file has inconsistent document metadata');
-    envelope.document = { ...envelope.document, kind, rootMoleculeId: archive.root_molecule_id };
+    envelope.document ??= { kind, rootMoleculeId: archive.root_molecule_id };
+    requireCore(objectRecord(envelope.document) && envelope.document.kind === kind && envelope.document.rootMoleculeId === archive.root_molecule_id,
+      'ARCHIVE_KIND_MISMATCH', 'A molecule file has inconsistent document metadata');
   } else requireCore(!envelope.document || objectRecord(envelope.document) && envelope.document.kind === 'project', 'ARCHIVE_KIND_MISMATCH', 'A project file has inconsistent document metadata');
   return { ...envelope, history };
 }

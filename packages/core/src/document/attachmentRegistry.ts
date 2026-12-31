@@ -23,9 +23,10 @@ export function normalizeAttachment(input: unknown): Attachment & { id: string }
   return copy({ ...attachment, id: attachment.id, bytes });
 }
 
-export function createAttachmentRegistry(attachments: unknown = []) {
+export function readAttachments(attachments: unknown) {
   requireCore(Array.isArray(attachments), 'INVALID_ATTACHMENTS', 'Attachments must be an array');
   const registry: Record<string, ReturnType<typeof normalizeAttachment>> = Object.create(null);
+  const ordered: ReturnType<typeof normalizeAttachment>[] = [];
   const values: unknown[] = attachments;
   for (const attachment of values) {
     const normalized = normalizeAttachment(attachment);
@@ -33,8 +34,13 @@ export function createAttachmentRegistry(attachments: unknown = []) {
       `Duplicate attachment ${normalized.id}`);
     Object.defineProperty(registry, normalized.id, { value: normalized, enumerable: true,
       configurable: true, writable: true });
+    ordered.push(normalized);
   }
-  return registry;
+  return { registry, attachments: ordered };
+}
+
+export function createAttachmentRegistry(attachments: unknown = []) {
+  return readAttachments(attachments).registry;
 }
 
 export type AttachmentRegistry = ReturnType<typeof createAttachmentRegistry>;

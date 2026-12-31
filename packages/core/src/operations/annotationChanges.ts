@@ -1,13 +1,13 @@
 import type { Annotation } from '@molbench/protocol/schema';
 import { readDto } from '@molbench/protocol/messageCodec';
 import { normalizeNotes } from '../document/sequenceDataAnnotations.ts';
-import type { ValidatedProject } from '../document/projectEnvelope.ts';
-import type { NormalizedSequenceData } from '../document/editAdapter.ts';
+import type { ValidatedProject } from '../document/projectModel.ts';
+import { type NormalizedSequenceData, normalizeSequenceData } from '../document/sequenceData.ts';
 import { validateAnnotationGeometry } from '../document/annotationGeometry.ts';
 import { MOLECULE_ANNOTATION_COLLECTIONS } from '@molbench/protocol/schema';
 import { businessError } from '@molbench/protocol/errors';
 import { equal, copy } from '../document/shared.ts';
-import { normalizeSequenceData, writeInPlaceSequenceData } from '../document/editAdapter.ts';
+import { writeInPlaceSequenceData } from '../document/editAdapter.ts';
 import { projectBaseSequenceData } from '../sequenceProjection.ts';
 import { nativeCoordinateConvention } from '../sequenceOperations.ts';
 import { deletionImpact } from '@molbench/protocol/deletionImpact';
@@ -75,7 +75,7 @@ function checkedAnnotation(annotation: AnnotationUpsert['annotation'], field: st
 
 function requirePrimerReference(annotation: Annotation, sequenceId: number, primers: ValidatedProject['strategy']['primers']) {
   const known = new Set(primers.map(primer => primer.id));
-  if (!(annotation.primerId === undefined || annotation.primerId === null || known.has(annotation.primerId))) throw businessError('ANNOTATION_CHANGE_UNKNOWN_PRIMER', { v0: sequenceId, v1: annotation.id, v2: String(annotation.primerId) });
+  if (!(annotation.primerId === undefined || annotation.primerId === null || known.has(annotation.primerId))) throw businessError('ANNOTATION_CHANGE_UNKNOWN_PRIMER', { v0: sequenceId, v1: annotation.id ?? '?', v2: String(annotation.primerId) });
 }
 
 // Every annotation ID with the collection(s) and positions that currently hold it.

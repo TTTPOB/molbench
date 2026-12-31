@@ -13,7 +13,6 @@
     "@molbench/config": "workspace:*",
     "@molbench/core": "workspace:*",
     "@molbench/i18n": "workspace:*",
-    "@molbench/ove": "workspace:*",
     "@molbench/protocol": "workspace:*",
     "@molbench/ui": "workspace:*",
     "@molbench/utils": "workspace:*",

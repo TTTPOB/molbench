@@ -3,19 +3,17 @@ import { useTaskParameter } from './sourceParameters';
 import { sourceLengthFieldSx } from './sourceFieldStyles';
 import { useTranslation } from '@molbench/i18n';
 import React from 'react';
-import type { ProjectSnapshotData } from '@molbench/core/sequenceProjection';
-import type { ValidatedProject } from '@molbench/core/document/projectEnvelope';
+import type { ValidatedProject } from '@molbench/core/document/projectModel';
 import type { NewSourceDraft } from '@molbench/core/operations/materialRequests';
-import type { WorkbenchView } from '../WorkbenchViewContext';
+import { useProjectSelector, useProjectNavigation } from '../WorkbenchViewContext';
+import type { PreviewOperation } from './sourcePreview';
 
 interface Props {
   source: ValidatedProject['strategy']['sources'][number] | NewSourceDraft;
   requestStatus: React.ComponentProps<typeof SubmitButtonBackendAPI>['requestStatus'];
-  previewOperation: WorkbenchView['previewOperation'];
+  previewOperation: PreviewOperation;
 }
 
-import { useWorkbenchView } from '../WorkbenchViewContext';
-import { useSelector } from 'react-redux';
 import { FormControl, InputAdornment, TextField } from '@mui/material';
 import { isEqual } from 'lodash-es';
 import SingleInputSelector from './SingleInputSelector';
@@ -36,13 +34,13 @@ function SourceHomologousRecombination({ source, requestStatus, previewOperation
   const setInsert = (value: number | null) => setInputIds([template, value]);
   // Check the currently selected materials, not the persisted inputs: a fresh draft has
   // no persisted inputs yet, and a dropdown change must be reflected immediately.
-  const selectedSequences = useSelector((state: { cloning: ProjectSnapshotData }) => [template, insert].flatMap(id => id === null ? [] : state.cloning.sequences.filter(sequence => sequence.id === id)), isEqual);
+  const selectedSequences = useProjectSelector(cloning => [template, insert].flatMap(id => id === null ? [] : cloning.sequences.filter(sequence => sequence.id === id)), isEqual);
   const templateSequence = selectedSequences.find(sequence => sequence.id === template);
   const inputsAreNotTemplates = selectedSequences.every((sequence) => sequence.type !== 'TemplateSequence');
   const [selectedPrimers, setSelectedPrimers] = useTaskParameter<number[]>('primerIds', [], 'parameters');
-  const { onNavigateView } = useWorkbenchView();
+  const { onNavigateView } = useProjectNavigation();
 
-  const primers = useSelector((state: { cloning: ProjectSnapshotData }) => state.cloning.primers, isEqual);
+  const primers = useProjectSelector(cloning => cloning.primers, isEqual);
 
   const inputIds = [template, insert].filter(id => id !== null);
   const allowSubmit = (template !== null && insert !== null) && (isCrispr ? selectedPrimers.length > 0 : true) && inputsAreNotTemplates;
@@ -67,7 +65,7 @@ function SourceHomologousRecombination({ source, requestStatus, previewOperation
   };
 
   const goToPrimerTab = () => {
-    onNavigateView?.('primers');
+    onNavigateView('primers');
   };
 
   return (

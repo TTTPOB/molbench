@@ -1,4 +1,5 @@
-import { businessError } from '@molbench/protocol/errors';
+import type { AttachmentChange, ReferenceCandidateMetadata, ReferenceObservation } from './referenceObservation.ts';
+import { businessError, errorFromData } from '@molbench/protocol/errors';
 import { MOLECULE_ANNOTATION_COLLECTIONS, type Identifier, type Molecule, type MoleculeRecord, type PrimerIdMap,
   type ProjectReference, type ProjectReferenceKind } from '@molbench/protocol/schema';
 import { moleculeRecord } from '@molbench/utils/sequenceRecord';
@@ -9,11 +10,11 @@ import { markPendingConsumers, sequenceLayerMoleculeFields } from './projectTarg
 import { getNextUniqueId } from './projectGraph.ts';
 import { inputImpact } from './inputImpact.ts';
 import { carriedPrimerContent, materialFingerprint, projectReferenceMaterial } from './materialFingerprint.ts';
-import { examineReferenceGraph, type ReferenceGraphInput, type ReferenceObservation } from './referenceGraph.ts';
+import { examineReferenceGraph, type ReferenceGraphInput } from './referenceGraph.ts';
 import { referenceLocator, referenceLocatorFor, referencePositionKey, type ReferenceLocation, type ReferenceLocator } from './referencePath.ts';
 import type { ReferenceSnapshot } from './referenceSnapshot.ts';
 import { detachReferenceSource } from './editAdapter.ts';
-import { validateProject, type ValidatedProject } from './projectEnvelope.ts';
+import { validateProject, type ValidatedProject } from './projectModel.ts';
 
 type StoredReference = ProjectReference & { carried_primers: PrimerIdMap[] };
 function findReference(project: ValidatedProject, sourceId: number) {
@@ -38,13 +39,13 @@ async function checkedSnapshot(input: ReferenceGraphInput, sourceId: number,
   if (structural) {
     // The hypothetical source must not poison A's actual graph if the preview is rejected.
     const actual: ReferenceStructure = { holder: input.holder, references: graph.references.filter(ref => !proposed || ref.sourceId !== sourceId) };
-    throw Object.assign(businessError(structural.code, structural.params, { ...structural.details, pathChain: structural.pathChain }),
+    throw Object.assign(errorFromData({ ...structural, details: { ...structural.details, pathChain: structural.pathChain } }),
       { [referenceStructure]: actual });
   }
   const entry = graph.entries.find(item => item.observation.sourceId === sourceId);
   if (entry?.observation.issue) {
-    const { code, params, details, pathChain } = entry.observation.issue;
-    throw businessError(code, params, { ...details, pathChain });
+    const { issue } = entry.observation;
+    throw errorFromData({ ...issue, details: { ...issue.details, pathChain: issue.pathChain } });
   }
   requireCore(entry?.snapshot, 'REFERENCE_NOT_FOUND', 'No readable reference at this source', { sourceId });
   // Keep just this candidate's reachable files, not unrelated project references.
@@ -168,7 +169,6 @@ async function acceptedBaseline(current: ValidatedProject, sourceId: number, ref
   }
 }
 
-type AttachmentChange = { field: string; id?: Identifier; name?: string; change: 'local-addition' | 'local-edit' | 'local-removal' | 'unattributed' };
 function attachmentOverwrites(current: MoleculeRecord, next: MoleculeRecord, baseline?: MoleculeRecord) {
   const entries: AttachmentChange[] = [];
   const report = (field: string, oldValue: unknown, currentValue: unknown, nextValue: unknown, item: { id?: Identifier; name?: string } = {}) => {
@@ -197,11 +197,7 @@ function attachmentOverwrites(current: MoleculeRecord, next: MoleculeRecord, bas
   return { attribution: baseline ? 'known' as const : 'unavailable' as const, entries, report };
 }
 
-type ReferenceUpdateCandidate = ReturnType<typeof referenceCandidate> & {
-  referenceObservation: ReferenceObservation;
-  referenceDependencies: Awaited<ReturnType<typeof checkedSnapshot>>['files'];
-  referenceWarning?: ReturnType<typeof referenceWarning>;
-  attachmentOverwrites?: Omit<ReturnType<typeof attachmentOverwrites>, 'report'>;
+type ReferenceUpdateCandidate = ReturnType<typeof referenceCandidate> & ReferenceCandidateMetadata & {
   changedInputIds?: number[];
   changedPrimerIds?: number[];
   retainedPrimers?: { primerId: number; affectedSteps: ReturnType<typeof inputImpact> }[];

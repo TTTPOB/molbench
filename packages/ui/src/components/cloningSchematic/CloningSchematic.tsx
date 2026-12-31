@@ -4,13 +4,11 @@ import { recordedStepMapUsage } from '@molbench/core/document/projectGraph';
 import useSettledSize from '../../hooks/useSettledSize';
 import LayoutSkeleton from '../LayoutSkeleton';
 import React from 'react';
-import { useWorkbenchView } from '../WorkbenchViewContext';
-import { useSelector } from 'react-redux';
+import { useProjectSelector, useProjectView } from '../WorkbenchViewContext';
 import { sourceDisplayName } from '../sources/sourceDisplayName';
 import MiniSequenceMap from './MiniSequenceMap';
 import { cloningSchematicModel, type CloningSchematicModel } from './cloningSchematicModel';
 import type { Source, Primer } from '@molbench/protocol/schema';
-import type { ProjectSnapshotData } from '@molbench/core/sequenceProjection';
 import { recordedSpanToDisplay, spanCrossesOrigin } from './schematicSpan';
 import { colored, productHighlightRanges, rangesOf } from './schematicHighlight';
 import './CloningSchematic.css';
@@ -36,9 +34,9 @@ const statusKeys: Record<string, string> = {
 };
 
 function useSchematicModel(sourceId: CloningSchematicModel['product']['sequenceId']) {
-  const confirmed = useSelector((state: { cloning: ProjectSnapshotData }) => state.cloning);
-  const { getConfirmedSequenceData, getMaterialDisplayName } = useWorkbenchView();
-  const primers = useSelector((state: { cloning: ProjectSnapshotData }) => state.cloning.primers || noPrimers, isEqual);
+  const confirmed = useProjectSelector(cloning => cloning);
+  const { getConfirmedSequenceData, getMaterialDisplayName } = useProjectView();
+  const primers = useProjectSelector(cloning => cloning.primers || noPrimers, isEqual);
   const nameOf = React.useCallback((id: SchematicInput['sequenceId']) => {
     if (id === null || id === undefined) return '';
     const primer = primers.find(item => item && item.id === id);
@@ -208,11 +206,11 @@ function useBranchLabels(t: Translate, model: CloningSchematicModel | null) {
 // Recorded inputs flow downward into the product; each branch states its used
 // region, with recorded method and junction facts beneath the material maps.
 function CloningSchematic({ sourceId, className, detailsContext = false, inputAction }: CloningSchematicProps) {
-  const { getConfirmedSequenceData } = useWorkbenchView();
+  const { getConfirmedSequenceData } = useProjectView();
   const model = useSchematicModel(sourceId);
-  const mapUsage = useSelector((state: { cloning: ProjectSnapshotData }) => recordedStepMapUsage(state.cloning, sourceId, getConfirmedSequenceData(sourceId)?.ligation), isEqual);
-  const method = useSelector((state: { cloning: ProjectSnapshotData }) => {
-    const source = state.cloning.sources.find(item => item.id === sourceId);
+  const mapUsage = useProjectSelector(cloning => recordedStepMapUsage(cloning, sourceId, getConfirmedSequenceData(sourceId)?.ligation), isEqual);
+  const method = useProjectSelector(cloning => {
+    const source = cloning.sources.find(item => item.id === sourceId);
     return sourceDisplayName(source?.type, { source, readMolecule: getConfirmedSequenceData });
   });
   return <CloningSchematicView model={model} method={method} className={className} detailsContext={detailsContext}

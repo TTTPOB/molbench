@@ -2,7 +2,7 @@ import { businessError } from '@molbench/protocol/errors';
 import { contentValue, omittedContent, type FetchContent } from '@molbench/protocol/content';
 import { splitSpan } from '@molbench/protocol/coordinates';
 import type { Annotation, Molecule, MoleculeRecord, Span } from '@molbench/protocol/schema';
-import { normalizeSequenceData } from './document/editAdapter.ts';
+import { normalizeSequenceData } from './document/sequenceData.ts';
 import { normalizeEndChemistry } from './endState.ts';
 import { extractRange } from './biologicalChecks.ts';
 import { extractSequenceData, nativeCoordinateConvention, fragmentFeaturePolicy } from './sequenceOperations.ts';

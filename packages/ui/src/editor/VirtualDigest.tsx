@@ -109,7 +109,7 @@ export default function VirtualDigest(props: VirtualDigestProps) {
           const action = {
             'aria-label': label(fragment), 'aria-pressed': selected(fragment),
             onClick: () => props.onSelectFragment(fragment), onMouseEnter: () => setHovered(fragment.id), onMouseLeave: () => setHovered(null),
-            onContextMenu: (event: React.MouseEvent) => { props.onSelectFragment(fragment); props.onFragmentContextMenu?.(fragment, event); },
+            onContextMenu: (event: React.MouseEvent) => { if (!event.shiftKey) props.onFragmentContextMenu?.(fragment, event); },
           };
           return <React.Fragment key={fragment.id}>
             <ButtonBase {...action} tabIndex={-1} data-testid={'digest-band-' + fragment.id} sx={{ position: 'absolute', left, width, height: top - bottom, bottom, overflow: 'hidden' }}>
@@ -123,7 +123,7 @@ export default function VirtualDigest(props: VirtualDigestProps) {
         })}
       </Box>
     </> : <DataTable aria-label={t('digestInfo')}><TableHead><TableRow>{['start', 'end', 'length', 'leftCutter', 'leftOverhang', 'rightCutter', 'rightOverhang'].map(key => <TableCell key={key}>{key === 'start' || key === 'length' ? <TableSortLabel active={sort.key === key} direction={sort.descending ? 'desc' : 'asc'} onClick={() => setSort({ key, descending: sort.key === key && !sort.descending })}>{t(key)}</TableSortLabel> : t(key)}</TableCell>)}</TableRow></TableHead><TableBody>
-      {rows.map(fragment => { const range = toDisplay(fragment.span, context); return <TableRow key={fragment.id} hover selected={selected(fragment)} tabIndex={0} aria-selected={selected(fragment)} onClick={() => props.onSelectFragment(fragment)} onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); props.onSelectFragment(fragment); } }} onContextMenu={event => { props.onSelectFragment(fragment); props.onFragmentContextMenu?.(fragment, event); }} sx={{ cursor: 'pointer' }}><TableCell>{range.start}</TableCell><TableCell>{range.end}</TableCell><TableCell>{fragment.length}</TableCell><TableCell>{cutter(fragment.left)}</TableCell><TableCell>{overhang(fragment.left)}</TableCell><TableCell>{cutter(fragment.right)}</TableCell><TableCell>{overhang(fragment.right)}</TableCell></TableRow>; })}
+      {rows.map(fragment => { const range = toDisplay(fragment.span, context); return <TableRow key={fragment.id} hover selected={selected(fragment)} tabIndex={0} aria-selected={selected(fragment)} onClick={() => props.onSelectFragment(fragment)} onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); props.onSelectFragment(fragment); } }} onContextMenu={event => { if (!event.shiftKey) props.onFragmentContextMenu?.(fragment, event); }} sx={{ cursor: 'pointer' }}><TableCell>{range.start}</TableCell><TableCell>{range.end}</TableCell><TableCell>{fragment.length}</TableCell><TableCell>{cutter(fragment.left)}</TableCell><TableCell>{overhang(fragment.left)}</TableCell><TableCell>{cutter(fragment.right)}</TableCell><TableCell>{overhang(fragment.right)}</TableCell></TableRow>; })}
       {!rows.length && <TableRow><TableCell colSpan={7}>{t('ui:virtualDigest.noFragments')}</TableCell></TableRow>}
     </TableBody></DataTable>}
   </Stack>;

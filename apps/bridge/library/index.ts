@@ -1,5 +1,5 @@
 import { Worker } from 'node:worker_threads';
-import { businessError } from '@molbench/protocol/errors';
+import { businessError, errorFromData } from '@molbench/protocol/errors';
 import { validateLibrarySearchQuery } from '@molbench/core/materialSearch/search';
 import type { ManifestRequest, ManifestReply, LibraryUploadReply, LibrarySearchParams, LibrarySearchResult, RootCoverage } from '@molbench/protocol';
 import type { ReferenceHintQuery, ReferenceHints } from '@molbench/protocol/schema';
@@ -27,7 +27,7 @@ export function createLibraryService({ stateDir }: { stateDir: string }) {
     const request = pending.get(reply.id);
     if (!request) return;
     pending.delete(reply.id);
-    if (reply.error) request.reject(businessError(reply.error.code, reply.error.params, reply.error.details));
+    if (reply.error) request.reject(errorFromData(reply.error));
     else request.resolve(reply.result);
   });
   const call = <Result>(command: LibraryCommand): Promise<Result> => {

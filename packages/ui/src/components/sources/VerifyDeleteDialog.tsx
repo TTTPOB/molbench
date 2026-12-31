@@ -2,9 +2,9 @@ import WorkbenchDialog from '../dialogs/WorkbenchDialog';
 import { useTranslation } from '@molbench/i18n';
 import { Button } from '@mui/material';
 import React from 'react';
-import type { WorkbenchView } from '../WorkbenchViewContext';
+import type { ProjectView } from '../WorkbenchViewContext';
 
-type BranchImpact = ReturnType<WorkbenchView['branchImpact']>;
+type BranchImpact = ReturnType<ProjectView['branchImpact']>;
 type Props = {
   dialogOpen: boolean;
   setDialogOpen: (open: boolean) => void;
@@ -12,10 +12,10 @@ type Props = {
   impact?: Pick<NonNullable<BranchImpact>, 'sourceIds' | 'sequenceIds'>;
   materials?: readonly {
     id: NonNullable<BranchImpact>['sequenceIds'][number];
-    name: NonNullable<ReturnType<WorkbenchView['getMaterialDisplayName']>>;
+    name: NonNullable<ReturnType<ProjectView['getMaterialDisplayName']>>;
     length?: number;
   }[];
-  name?: ReturnType<WorkbenchView['getMaterialDisplayName']>;
+  name?: ReturnType<ProjectView['getMaterialDisplayName']>;
 };
 
 function VerifyDeleteDialog({ dialogOpen, setDialogOpen, onClickDelete, impact, materials = [], name = materials[0]?.name }: Props) {

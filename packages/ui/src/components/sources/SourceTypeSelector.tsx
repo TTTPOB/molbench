@@ -1,12 +1,12 @@
 import { errorDisplayMessage, useTranslation } from '@molbench/i18n';
 import { sourceTaskMethod } from '@molbench/core/operations/taskMethods';
 import React from 'react';
-import { shallowEqual, useSelector } from 'react-redux';
+import { shallowEqual } from 'react-redux';
 import { Alert, InputLabel, ListSubheader, MenuItem, FormControl, Select } from '@mui/material';
 
 import { startingSourceOptions } from './startingSourceOptions';
 import { sourceTypeCategory } from './sourceTypeCategory';
-import { useWorkbenchView } from '../WorkbenchViewContext';
+import { useProjectSelector, useTaskDraftActions } from '../WorkbenchViewContext';
 import { useConfig } from '../../hooks/useConfig';
 import type { ProjectSnapshotData } from '@molbench/core/sequenceProjection';
 import type { SelectChangeEvent } from '@mui/material';
@@ -16,7 +16,7 @@ import type { SelectChangeEvent } from '@mui/material';
 function SourceTypeSelector({ source }: { source: Pick<ProjectSnapshotData['sources'][number], 'type'> & { id?: number; input?: ProjectSnapshotData['sources'][number]['input'] } }) {
   const { t } = useTranslation('ui');
   const { id: sourceId, type: sourceType } = source;
-  const { updateTaskDraft } = useWorkbenchView();
+  const { updateTaskDraft } = useTaskDraftActions();
   const { externalRequestsEnabled } = useConfig();
 
   const category = sourceTypeCategory(sourceType);
@@ -28,8 +28,8 @@ function SourceTypeSelector({ source }: { source: Pick<ProjectSnapshotData['sour
     void updateTaskDraft({ targetSourceId: sourceId, method: sourceTaskMethod(type), parameters: { sourceType: type } })
       .catch(cause => setError(t('ui:method_change_failed', { reason: errorDisplayMessage(cause) })));
   };
-  const inputSequences = useSelector((state: { cloning: ProjectSnapshotData }) => (source.input ?? []).flatMap(ref => state.cloning.sequences.filter(sequence => sequence.id === ref.sequence)), shallowEqual);
-  const sequencesExist = useSelector((state: { cloning: ProjectSnapshotData }) => state.cloning.sequences.length > 0, shallowEqual);
+  const inputSequences = useProjectSelector(cloning => (source.input ?? []).flatMap(ref => cloning.sequences.filter(sequence => sequence.id === ref.sequence)), shallowEqual);
+  const sequencesExist = useProjectSelector(cloning => cloning.sequences.length > 0, shallowEqual);
   const options: React.ReactElement<{ children: string }>[] = [];
   if (inputSequences.length === 0) {
     const starts = startingSourceOptions({ externalRequestsEnabled }, sequencesExist);

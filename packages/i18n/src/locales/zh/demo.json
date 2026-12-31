@@ -1,0 +1,7 @@
+{
+  "errors": {
+    "operationUnavailable": "该沙箱只保留一份内存文档，因此这里不提供 {{operation}}。",
+    "algorithmUnavailable": "该沙箱没有算法服务，因此这里不提供分析类调用。",
+    "runtimeUnavailable": "工作台运行时尚未连接"
+  }
+}

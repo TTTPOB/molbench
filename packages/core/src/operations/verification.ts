@@ -1,5 +1,5 @@
 import type { Attachment, FileReference } from '@molbench/protocol/schema';
-import type { ValidatedProject } from '../document/projectEnvelope.ts';
+import type { ValidatedProject } from '../document/projectModel.ts';
 import { businessError } from '@molbench/protocol/errors';
 import { prepareVerificationImport } from '@molbench/utils/prepareVerificationImport';
 import { parseSequenceBase64 } from '@molbench/utils/sequenceFiles';

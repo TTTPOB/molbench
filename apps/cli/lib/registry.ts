@@ -38,6 +38,7 @@ const CLI_MANAGED_FIELDS = new Set([DOCUMENT_FIELD, 'dryRun', 'allowTruncate', '
 /** Fields a caller may set explicitly; the document is addressed with --doc. */
 export const optionNames = (name: OperationName) => {
   const fields = wireFields(name).filter(field => !CLI_MANAGED_FIELDS.has(field)
+    && !(name === 'convert' && ['file', 'kind'].includes(field))
     && !(name === 'open' && ['file', 'envelope', 'binding', 'name'].includes(field)));
   if (name === 'previewVerificationImport') fields.push('filePaths');
   return fields;
@@ -59,7 +60,7 @@ const groupCommands = (group: string) => commandNames().filter(name => operation
 export const groupedCommands = () => COMMAND_GROUPS.map(group => ({ ...group, commands: groupCommands(group.id) }));
 
 /** Required fields for one command, split from the "at least one of" groups. */
-export const requiredFields = (name: OperationName) => (operationHelp(name)?.required ?? [])
+export const requiredFields = (name: OperationName) => name === 'convert' ? ['path', 'out'] : (operationHelp(name)?.required ?? [])
   .filter(field => name !== 'previewVerificationImport' || field !== 'files');
 export const oneOfFields = (name: OperationName) => name === 'previewVerificationImport' ? [['filePaths', 'files']] : operationHelp(name)?.oneOf ?? [];
 

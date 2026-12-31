@@ -5,6 +5,11 @@ export type LibraryProgressSource = Pick<BrowserRootsClient, 'subscribeProgress'
 const empty: BrowserRootsState['progress'] = {};
 const noop = () => () => {};
 
+export type LibraryMoves = Pick<BrowserRootsClient, 'subscribeProgress' | 'getMoveState' | 'moveEntry' | 'retryMoveRecord'>;
+export function useLibraryMoves(source?: LibraryMoves) {
+  return useSyncExternalStore(source?.subscribeProgress ?? noop, source?.getMoveState ?? (() => undefined));
+}
+
 /** Numeric discovery/indexing updates never invalidate the workspace context. */
 export function useLibraryProgress(source?: LibraryProgressSource, fallback = empty) {
   return useSyncExternalStore(source?.subscribeProgress ?? noop, source?.getProgress ?? (() => fallback));

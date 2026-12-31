@@ -13,10 +13,11 @@ import ViewStreamOutlined from '@mui/icons-material/ViewStreamOutlined';
 import ZoomIn from '@mui/icons-material/ZoomIn';
 import ZoomOut from '@mui/icons-material/ZoomOut';
 import { errorDisplayMessage, useTranslation } from '@molbench/i18n';
-import { alignmentClipboardText, alignmentSelectionRange, layoutAlignmentRows, projectAlignmentLocation,
-  defaultAlignmentDisplay, defaultSequencingDisplay, type SequencingDisplaySettings,
-  type AlignmentAnnotationGlyph, type AlignmentColumnSelection, type AlignmentDifference, type AlignmentRow, type AlignmentTrack } from '@molbench/core/editor/alignmentLayout';
-import type { ColumnRange } from '@molbench/core/editor/alignmentColumns';
+import { alignmentClipboardText, alignmentSelectionRange, layoutAlignmentRows, projectAlignmentLocation, type AlignmentAnnotationGlyph, type AlignmentColumnSelection, type AlignmentRow } from '@molbench/core/editor/alignmentLayout';
+import { defaultAlignmentDisplay, defaultSequencingDisplay, type SequencingDisplaySettings } from '@molbench/core/editor/types';
+import type { AlignmentTrack } from '@molbench/core/editor/alignmentTrack';
+import type { AlignmentDifference } from '@molbench/core/editor/alignmentDifferences';
+import type { ColumnRange } from '@molbench/core/alignmentColumns';
 import { visibleSearchResults } from '@molbench/core/editor/search';
 import { defaultFindState, type FindState } from '@molbench/core/editor/viewTypes';
 import { defineTask, useBackgroundTask } from '../../background/index.ts';

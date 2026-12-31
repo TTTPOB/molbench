@@ -1,23 +1,18 @@
 import type { Source } from '@molbench/protocol/schema';
-import type { ValidatedProject } from '../document/projectEnvelope.ts';
+import type { ValidatedProject } from '../document/projectModel.ts';
 import { businessError } from '@molbench/protocol/errors';
 import { recordMolecule } from '@molbench/utils/sequenceRecord';
 import { lookupMaterialName, uniqueMaterialName } from '@molbench/utils/materialNames';
-import { assertStepInputDependencies } from '../document/projectGraph.ts';
+import { assertStepInputDependencies, getNextUniqueId } from '../document/projectGraph.ts';
+import { molecularTypes, isMolecularMethod, type MolecularMethod } from '../molecularMethods.ts';
+
 // Mature Source form request builders, shared by human tasks and public commands.
-export const molecularTypes = {
-  gibson_assembly: 'GibsonAssemblySource', ligation: 'LigationSource', restriction: 'RestrictionEnzymeDigestionSource',
-  restriction_and_ligation: 'RestrictionAndLigationSource', pcr: 'PCRSource', oligonucleotide_hybridization: 'OligoHybridizationSource',
-  homologous_recombination: 'HomologousRecombinationSource', crispr: 'CRISPRSource', gateway: 'GatewaySource',
-  cre_lox_recombination: 'CreLoxRecombinationSource', recombinase: 'RecombinaseSource',
-  polymerase_extension: 'PolymeraseExtensionSource',
-};
 const assemblyTypes = ['GibsonAssemblySource', 'OverlapExtensionPCRLigationSource', 'InFusionSource', 'InVivoAssemblySource'];
 
 export type MolecularSourceInput<Fragment = Source['input'][number]> = Record<string, unknown> & Pick<Source, 'id' | 'type' | 'output_name'> & Partial<Pick<Source, 'restriction_enzymes' | 'assembly' | 'recombinases' | 'options' | 'add_primer_features'>> & { input?: Fragment[] };
 export type MolecularOptionsInput = Record<string, unknown> & Partial<Pick<Source, 'restriction_enzymes'>>;
 type MolecularInput = {
-  method: keyof typeof molecularTypes; inputIds?: readonly number[]; primerIds?: readonly number[]; targetSourceId?: number;
+  method: MolecularMethod; inputIds?: readonly number[]; primerIds?: readonly number[]; targetSourceId?: number;
   source?: MolecularSourceInput;
   options?: MolecularOptionsInput;
   formValues?: {
@@ -30,9 +25,9 @@ type MolecularInput = {
 };
 export function buildRequest(project: ValidatedProject, { method, inputIds, primerIds, options = {}, formValues = {}, targetSourceId, source: supplied = {} }: MolecularInput) {
   const strategy = project.strategy;
-  if (!Object.hasOwn(molecularTypes, method)) throw businessError('INVALID_MOLECULAR_METHOD');
+  if (!isMolecularMethod(method)) throw businessError('INVALID_MOLECULAR_METHOD');
   const currentSource = targetSourceId === undefined ? supplied : strategy.sources.find(source => source.id === targetSourceId);
-  if (!currentSource) throw businessError('STEP_NOT_FOUND', { v0: targetSourceId });
+  if (!currentSource) throw businessError('STEP_NOT_FOUND', { v0: targetSourceId ?? '?' });
   const retainedSource: Source = { input: [], restriction_enzymes: [], assembly: [], recombinases: [], options: [], ...currentSource, ...(supplied.type !== undefined ? { type: supplied.type } : {}), ...(supplied.output_name !== undefined ? { output_name: supplied.output_name } : {}) };
   const type = retainedSource.type || molecularTypes[method];
   inputIds ??= retainedSource.input.map(ref => ref.sequence).filter((id): id is number => strategy.sequences.some(sequence => sequence.id === id));
@@ -49,7 +44,7 @@ export function buildRequest(project: ValidatedProject, { method, inputIds, prim
   if (!oligo && !sequences.length) throw businessError('INPUT_IDS_REQUIRED');
   if (['restriction', 'pcr', 'polymerase_extension'].includes(method) && sequences.length !== 1) throw businessError('SINGLE_INPUT_REQUIRED', { v0: method });
   const usedIds = [...strategy.sources, ...strategy.sequences, ...strategy.primers].map(item => item.id);
-  const id = targetSourceId ?? supplied.id ?? Math.max(0, ...usedIds) + 1;
+  const id = targetSourceId ?? supplied.id ?? getNextUniqueId(strategy);
   if (!Number.isSafeInteger(id) || id <= 0 || targetSourceId === undefined && usedIds.includes(id)) throw businessError('INVALID_SOURCE_ID', { v0: id });
   const source: Source = { restriction_enzymes: [], assembly: [], recombinases: [], options: [], ...supplied, id, input: inputIds.map(sequence => ({ sequence })), ...(retainedSource.output_name !== undefined ? { output_name: retainedSource.output_name } : {}) };
   let requestPrimers: ValidatedProject['strategy']['primers'] | undefined;
@@ -133,8 +128,8 @@ export function buildRequest(project: ValidatedProject, { method, inputIds, prim
   }
   if (!oligo && !retainedSource.output_name?.trim()) {
     const previous = strategy.sequences.find(sequence => sequence.id === targetSourceId && sequence.type !== 'TemplateSequence');
-    const names = strategy.sequences.map(sequence => lookupMaterialName(sequence.id, sequence.molecular_content ?? {}, project).name ?? '');
-    const inputName = lookupMaterialName(inputIds[0], sequences[0], project).name || 'DNA';
+    const names = strategy.sequences.map(sequence => lookupMaterialName(sequence.id, sequence.molecular_content ?? {}, project) ?? '');
+    const inputName = lookupMaterialName(inputIds[0], sequences[0], project) || 'DNA';
     const enzymes = options.restriction_enzymes ?? f.enzymes ?? source.restriction_enzymes;
     const enzymeNames = enzymes?.length ? enzymes : [source.left_edge?.enzyme, source.right_edge?.enzyme].filter(Boolean);
     const operationName = method === 'pcr' ? 'PCR'

@@ -3,12 +3,17 @@ import { Alert, Box, Button, Snackbar, Typography } from '@mui/material';
 import { t, errorDisplayMessage, useTranslation } from '@molbench/i18n';
 import { businessErrorData } from '@molbench/protocol/errors';
 import type { Source } from '@molbench/protocol/schema';
-import type { LocalFilePickerProps } from './LocalFilePicker.tsx';
 import LoadingState from './LoadingState';
 import useLatestCallback from '../hooks/useLatestCallback';
 import { pickDirectory, setBrowserFileDirectory, getBrowserFileDirectory } from '@molbench/utils/browserFileAccess';
 
-type FileSelection = Pick<LocalFilePickerProps, 'accept' | 'onFiles'> & { sourceId: Source['id']; name?: Source['output_name'] };
+// Uploads have no native handle; directory selections keep their original handle.
+export type FilePickerEntry = { file: File; handle: FileSystemFileHandle | null };
+export interface FileSelectionInput {
+  accept?: string;
+  onFiles: (files: File[], entries: FilePickerEntry[]) => void | Promise<void>;
+}
+type FileSelection = FileSelectionInput & { sourceId: Source['id']; name?: Source['output_name'] };
 type FolderSelection = { expectedRootId?: string };
 type BrowserFiles = {
   directory: ReturnType<typeof getBrowserFileDirectory>;

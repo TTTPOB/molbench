@@ -3,11 +3,11 @@ import { encodeDeepLink } from '@molbench/protocol/deepLinks';
 import { toDisplay } from '@molbench/protocol/coordinates';
 import { t } from '@molbench/i18n';
 import { locateLibraryFile } from '../library/browserRoots.ts';
-import type { WorkbenchView } from '@molbench/ui/components/WorkbenchViewContext';
+import type { SelectionActions } from '@molbench/ui/components/WorkbenchViewContext';
 import type { WorkbenchDocumentRuntime } from '../session/createRuntime.ts';
 
 export async function prepareSelectionLink(owner: WorkbenchDocumentRuntime,
-  { sequenceId, span, context, view }: Parameters<NonNullable<WorkbenchView['prepareSelectionLink']>>[0]) {
+  { sequenceId, span, context, view }: Parameters<NonNullable<SelectionActions['prepareSelectionLink']>>[0]) {
   if (!owner.binding) return { reason: t(owner.unsavedContent ? 'collab:deepLinks.unsaved' : 'collab:deepLinks.uploaded') };
   const location = owner.binding.owner === 'cli' ? owner.binding.rootLocation
     : owner.handle ? await locateLibraryFile(owner.handle, { durable: true }) : null;

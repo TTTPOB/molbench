@@ -1,5 +1,5 @@
 import { t } from '@molbench/i18n';
-import { businessError } from '@molbench/protocol/errors';
+import { businessError, displayId } from '@molbench/protocol/errors';
 import { annotationViewDefaults } from '@molbench/core/editor/viewTypes';
 
 import type { Annotation, Molecule } from '@molbench/protocol/schema';
@@ -33,7 +33,7 @@ export function annotationViewSettingsSnapshot(source: EditorSource | null | und
 export function applyAnnotationViewSettings(source: EditorSource | null | undefined, display: AnnotationDisplay, change: Readonly<Record<string, unknown>>, updateDisplay: (patch: Partial<AnnotationDisplay>) => AnnotationDisplay) {
   if (!source) throw businessError('ANNOTATION_VISIBILITY_NO_SEQUENCE');
   if (!Number.isSafeInteger(change.sequenceId)) throw businessError('ANNOTATION_VISIBILITY_SEQUENCE_REQUIRED');
-  if (change.sequenceId !== source.sequenceId) throw businessError('ANNOTATION_VISIBILITY_WRONG_SEQUENCE', { v1: source.sequenceId, v2: change.sequenceId });
+  if (change.sequenceId !== source.sequenceId) throw businessError('ANNOTATION_VISIBILITY_WRONG_SEQUENCE', { v1: source.sequenceId, v2: displayId(change.sequenceId) });
   const invalid: (field: string) => never = field => { throw businessError('ANNOTATION_VISIBILITY_INVALID', { v1: field }); };
   const types = change.hiddenFeatureTypes;
   if (types !== undefined) {

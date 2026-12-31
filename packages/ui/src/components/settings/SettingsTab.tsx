@@ -1,7 +1,7 @@
 import { useTranslation } from '@molbench/i18n';
 import React from 'react';
 import { Button, Stack, TextField, InputAdornment, IconButton, Box, Tooltip, Typography } from '@mui/material';
-import { useWorkbenchView } from '../WorkbenchViewContext';
+import { useProjectChanges, useProjectView } from '../WorkbenchViewContext';
 import { sourceCountFieldSx } from '../sources/sourceFieldStyles';
 import InfoIcon from '@mui/icons-material/Info';
 
@@ -49,7 +49,8 @@ const pendingForms = new WeakMap<object, Form>();
 
 function SettingsTab({ settings, owner }: Props) {
     const { t } = useTranslation('ui');
-    const { commitProjectChange, getHasDraft } = useWorkbenchView();
+    const { commitProjectChange } = useProjectChanges();
+    const { getHasDraft } = useProjectView();
     const [pending, setPending] = React.useState<Form | null>(() => owner ? pendingForms.get(owner) ?? null : null);
     const updateForm = (next: Form | null) => {
         if (owner) {

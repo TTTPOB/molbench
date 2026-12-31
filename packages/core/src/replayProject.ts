@@ -1,7 +1,9 @@
+import { deletionImpact as normalizeDeletionImpact } from '@molbench/protocol/deletionImpact';
+import { sequenceSummary } from './sequenceSummary.ts';
 import type { Molecule, Source, ReplayRecipe, FileReference } from '@molbench/protocol/schema';
-import type { ValidatedProject } from './document/projectEnvelope.ts';
+import { type ValidatedProject, validateProject } from './document/projectModel.ts';
 import type { createApi } from './runtime/api.ts';
-import { readMaterialRecord } from './operations/materials.ts';
+import { readMaterialRecord } from './document/materialRecord.ts';
 import { readAlgorithmResponse } from './runtime/api.ts';
 import { readAlgorithmError } from '@molbench/utils/error2String';
 import { dnaNonEmpty } from '@molbench/utils/sequenceValidation';
@@ -10,11 +12,10 @@ import { MOLECULE_ANNOTATION_COLLECTIONS } from '@molbench/protocol/schema';
 import { annotationList } from './document/sequenceDataAnnotations.ts';
 import { businessError, businessErrorData, algorithmPolicyError } from '@molbench/protocol/errors';
 import { copy, CoreError, requireCore } from './document/shared.ts';
-import { validateProject } from './document/projectEnvelope.ts';
-import { withDisambiguatedAnnotationIds } from './document/editAdapter.ts';
-import { replayMethods } from './document/replayProvenance.ts';
+import { withDisambiguatedAnnotationIds } from './document/sequenceData.ts';
+import { isMolecularMethod } from './molecularMethods.ts';
 import { markPendingConsumers, pendingScope, cleanupRecomputeBasis, finishRebuild } from './document/projectTarget.ts';
-import { projectBaseSequenceData } from './sequenceProjection.ts';
+import { projectBaseSequenceData, projectMolecule } from './sequenceProjection.ts';
 import { recomputeAnnotationImpact } from './recomputeAnnotationImpact.ts';
 import { locateProduct } from './productIdentity.ts';
 import { normalizeEndChemistry, endGeometry } from './endState.ts';
@@ -142,7 +143,7 @@ async function runRecipe({ project, baselineProject, id, recipe, execute, decode
   const oldOutput = project.strategy.sequences.find(sequence => sequence.id === id);
   requireCore(original, 'REPLAY_SOURCE_MISSING', `Step ${id} has no source`);
   requireCore(oldOutput, 'REPLAY_OUTPUT_MISSING', `Step ${id} has no previously confirmed output`);
-  requireCore(recipe?.schemaVersion === 1 && typeof recipe.method === 'string' && replayMethods.has(recipe.method), 'REPLAY_PROVENANCE_MISSING',
+  requireCore(recipe?.schemaVersion === 1 && isMolecularMethod(recipe.method), 'REPLAY_PROVENANCE_MISSING',
     `Step ${id} has no supported executable recipe; original method and parameters cannot be guessed`);
   requireCore(recipe.sourceType === original.type && isEqual(recipe.inputIds, (original.input || []).map(ref => ref.sequence)),
     'REPLAY_PROVENANCE_MISMATCH', `Step ${id} no longer matches its confirmed input recipe`);
@@ -404,4 +405,51 @@ export async function prepareRecompute({ project, execute = executeReplayRequest
   } catch (error) {
     return failure(error, { failedSourceId: activeId, steps });
   }
+}
+
+function evidenceEntries(refs: ReturnType<typeof droppedEvidence>) {
+  return refs.flatMap(ref => {
+    const id = ref.attachmentId ?? ref.fileName;
+    return id ? [{
+      what: 'attachmentReference', ids: [id], names: [ref.fileName], count: 1,
+      where: { sequenceId: ref.sequenceId }, retained: true
+    }] : [];
+  });
+}
+
+export function replayPreview(result: Awaited<ReturnType<typeof replayProject>>) {
+  if (result.status !== 'ready') return { summary: result, preview: null };
+  const { project, ...summary } = result;
+  const { sequence } = projectMolecule(project, summary.outputId);
+  const deletionImpact = normalizeDeletionImpact(evidenceEntries(summary.droppedAttachmentRefs));
+  const previewId = crypto.randomUUID();
+  const candidate = {
+    candidateId: 'replay-' + previewId, kind: 'project' as const, project, outputId: summary.outputId, sequence,
+    label: { code: 'NEW_VARIANT_BRANCH', params: {} }, ...sequenceSummary(sequence, recordMolecule(sequence)),
+    replay: summary, warnings: summary.warnings, ...(deletionImpact ? { deletionImpact } : {})
+  };
+  return { summary, preview: { previewId, method: 'replay_project', label: { code: 'REPLAY_REPLACEMENT_VARIANT', params: {} }, candidates: [candidate] } };
+}
+
+export function recomputePreview(result: Extract<Awaited<ReturnType<typeof prepareRecompute>>, { status: 'ready' }>) {
+  const { project, target, droppedAttachmentRefs, warnings, ...recompute } = result;
+  const { steps, pending, annotationOverwrites, annotationRestorations, annotationOverwriteCount, annotationRestorationCount } = recompute;
+  const deletionImpact = normalizeDeletionImpact([
+    ...annotationOverwrites.map(entry => ({
+      what: 'annotation', ids: entry.ids, names: entry.names, count: entry.count, where: { sourceId: entry.sourceId }
+    })),
+    ...evidenceEntries(droppedAttachmentRefs),
+  ]);
+  const candidate = {
+    candidateId: 'recompute-' + crypto.randomUUID(), kind: 'project' as const, project,
+    label: { code: 'RECOMPUTE_TARGET_CHAIN', params: {} }, steps, pending, outputIds: steps.map(step => step.outputId),
+    ...(deletionImpact ? { deletionImpact } : {}),
+    outputId: target.sequenceId, droppedAttachmentRefs, annotationOverwrites, annotationRestorations,
+    warnings: [
+      ...warnings,
+      ...(annotationOverwriteCount ? [{ code: 'recompute_annotation_overwrite', count: annotationOverwriteCount }] : []),
+      ...(annotationRestorationCount ? [{ code: 'recompute_annotation_restore', count: annotationRestorationCount }] : []),
+    ]
+  };
+  return { method: 'recompute', candidates: [candidate], recompute };
 }

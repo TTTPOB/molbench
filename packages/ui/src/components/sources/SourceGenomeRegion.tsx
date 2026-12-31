@@ -1,6 +1,7 @@
+import { DirectionField } from '../form/DirectionField';
 import { useTaskParameter } from './sourceParameters';
 import { sourceNumberFieldSx } from './sourceFieldStyles';
-import { t, useTranslation } from '@molbench/i18n';
+import { useTranslation } from '@molbench/i18n';
 import React from 'react';
 import type { NewSourceDraft } from '@molbench/core/operations/materialRequests';
 import { InputLabel, MenuItem, TextField, FormControl, Select, Alert, Box, FormHelperText, FormLabel, Button } from '@mui/material';
@@ -11,24 +12,22 @@ import SubmitButtonBackendAPI from '../form/SubmitButtonBackendAPI';
 import GetRequestMultiSelect from '../form/GetRequestMultiSelect';
 import useHttpClient from '../../hooks/useHttpClient';
 
-import { NcbiResponseShapeError } from '@molbench/utils/ncbiResponses';
 import type { NcbiTaxon, NcbiGeneReport, NcbiRows } from '@molbench/utils/ncbiResponses';
 import error2String from '@molbench/utils/error2String';
 import LoadingState from '../LoadingState';
 import type { ProjectSnapshotData } from '@molbench/core/sequenceProjection';
-import type { WorkbenchView } from '../WorkbenchViewContext';
+import type { MaterialInput } from './sourcePreview';
 import type RequestStatusWrapper from '../form/RequestStatusWrapper';
 import type { SelectChangeEvent } from '@mui/material';
 
 type SourceProps = {
   source: Pick<ProjectSnapshotData['sources'][number], 'id'> | NewSourceDraft;
   requestStatus: Partial<React.ComponentProps<typeof RequestStatusWrapper>['requestStatus']>;
-  previewMaterial: (...args: Parameters<WorkbenchView['previewMaterial']>) => unknown;
+  previewMaterial: (command: MaterialInput) => unknown;
 };
 type Species = NcbiTaxon | NcbiRows['assembly'][number]['organism'];
 type GeneProps = { gene: NcbiGeneReport | null; setGene: (gene: NcbiGeneReport | null) => void; assemblyId: string;
   upstreamBasesRef: React.RefObject<HTMLInputElement | null>; downstreamBasesRef: React.RefObject<HTMLInputElement | null> };
-const formatNcbiError = (cause: unknown) => cause instanceof NcbiResponseShapeError ? t('ui:ncbiResponseLoadFailed') : error2String(cause);
 
 function getGeneCoordsInfo(gene: NcbiGeneReport) {
   const { range: geneRange, accession_version: accessionVersion } = gene.annotation.genomic_regions[0].gene_range;
@@ -66,9 +65,9 @@ function SpeciesPicker({ setSpecies, setAssemblyId }: { setSpecies: (value: Ncbi
     getOptionLabel: (option: NcbiTaxon) => option.sci_name + ' - ' + option.tax_id,
     isOptionEqualToValue: (option: NcbiTaxon, value: NcbiTaxon) => option.tax_id === value.tax_id,
   }), [httpClient, setSpecies, setAssemblyId]);
-  return <><PostRequestSelect {...settings} formatError={formatNcbiError} textLabel={t('ui:species_taxon_id')} fullWidth />
+  return <><PostRequestSelect {...settings} formatError={error2String} textLabel={t('ui:species_taxon_id')} fullWidth />
     {loading && <LoadingState label={t('ui:loading')} />}
-    {failure && <Alert severity="error" action={<Button onClick={() => setAttempt(value => value + 1)}>{t('ui:retry')}</Button>}>{formatNcbiError(failure.cause)}</Alert>}
+    {failure && <Alert severity="error" action={<Button onClick={() => setAttempt(value => value + 1)}>{t('ui:retry')}</Button>}>{error2String(failure.cause)}</Alert>}
   </>;
 }
 
@@ -81,7 +80,7 @@ function SequenceAccessionPicker({ assemblyAccession, setSequenceAccession }: { 
       <GetRequestMultiSelect
         requestFunction={() => getSequenceReports(httpClient, assemblyAccession)}
         resourceKey={assemblyAccession}
-        formatError={formatNcbiError}
+        formatError={error2String}
         label={t('ui:chromosome')}
         messages={{ loadingMessage: t('ui:loading_chromosomes'), errorMessage: t('ui:could_not_load_chromosomes') }}
         onChange={(value, options) => { const selected = options.find(o => `${o.chr_name} - ${o.refseq_accession}` === value); if (selected) setSequenceAccession(selected.refseq_accession); }}
@@ -205,7 +204,7 @@ function AssemblyIdSelector({ setAssemblyId, setHasAnnotation = () => {}, onAsse
 
   return (
     <>
-      <TextFieldValidate formatError={formatNcbiError} onChange={onChange} getterFunction={input => getInfoFromAssemblyId(httpClient, input)} label={t('ui:assembly_id')} defaultHelperText={t('ui:example_id_gca_000002945_3')} />
+      <TextFieldValidate formatError={error2String} onChange={onChange} getterFunction={input => getInfoFromAssemblyId(httpClient, input)} label={t('ui:assembly_id')} defaultHelperText={t('ui:example_id_gca_000002945_3')} />
       {newerAssembly && (
         <Alert severity="warning">
           {!exactMatch ? t('ui:using_assembly_id') : t('ui:newer_assembly_exists')}
@@ -217,7 +216,7 @@ function AssemblyIdSelector({ setAssemblyId, setHasAnnotation = () => {}, onAsse
         <Alert severity="warning">{t('ui:equivalent_assembly')}<a href={`https://www.ncbi.nlm.nih.gov/datasets/genome/${pairedAccessionWithAnnotation}`} target="_blank" rel="noopener noreferrer">{pairedAccessionWithAnnotation}</a>{t('ui:has_annotation')}</Alert>
       )}
       {pairedAccessionFailure && (
-        <Alert severity="warning">{t('ui:could_not_check_whether_an_equivalent_assembly_has_annotation_try_deleting_and_retypi')}{' '}{formatNcbiError(pairedAccessionFailure.cause)}</Alert>
+        <Alert severity="warning">{t('ui:could_not_check_whether_an_equivalent_assembly_has_annotation_try_deleting_and_retypi')}{' '}{error2String(pairedAccessionFailure.cause)}</Alert>
       )}
       {species && <KnownSpeciesField species={species} />}
     </>
@@ -328,7 +327,7 @@ function SourceGenomeRegionCustomCoordinates({ source, requestStatus, previewMat
       {(selectionMode === 'custom_sequence_accession') && (
         (
           <>
-            <TextFieldValidate formatError={formatNcbiError} onChange={onSequenceAccessionChange} getterFunction={input => getInfoFromSequenceAccession(httpClient, input)} label={t('ui:sequence_accession')} defaultHelperText={t('ui:example_id_nc_003424_3')} />
+            <TextFieldValidate formatError={error2String} onChange={onSequenceAccessionChange} getterFunction={input => getInfoFromSequenceAccession(httpClient, input)} label={t('ui:sequence_accession')} defaultHelperText={t('ui:example_id_nc_003424_3')} />
             {species && <KnownSpeciesField species={species} />}
           </>
         )
@@ -372,17 +371,10 @@ function SourceGenomeRegionCustomCoordinates({ source, requestStatus, previewMat
               />
             </FormControl>
             <FormControl fullWidth>
-              <InputLabel error={formError.strand !== null} id={`selection-mode-${sourceId}-strand-label`}>{t('ui:strand')}</InputLabel>
-              <Select
-                labelId={`selection-mode-${sourceId}-strand-label`}
-                label={t('ui:strand')}
-                value={coords.strand}
-                onChange={(event) => setCoords((prev) => ({ ...prev, strand: event.target.value }))}
-                error={formError.strand !== null}
-              >
-                <MenuItem value="plus">{t('ui:plus')}</MenuItem>
-                <MenuItem value="minus">{t('ui:minus')}</MenuItem>
-              </Select>
+              <DirectionField label={t('ui:strand')} value={String(coords.strand)} onChange={strand => setCoords(prev => ({ ...prev, strand }))} options={[
+                { value: 'plus', label: t('ui:plus'), icon: 'forward' },
+                { value: 'minus', label: t('ui:minus'), icon: 'reverse' },
+              ]} />
               <FormHelperText error={formError.strand !== null}>{formError.strand}</FormHelperText>
             </FormControl>
           </Box>
@@ -410,7 +402,7 @@ function SourceGenomeRegionSelectGene({ gene, upstreamBasesRef, downstreamBasesR
 
   return (
     <>
-      <PostRequestSelect formatError={formatNcbiError} {...genePostRequestSettings} textLabel={t('ui:gene')} fullWidth />
+      <PostRequestSelect formatError={error2String} {...genePostRequestSettings} textLabel={t('ui:gene')} fullWidth />
       {gene && (
         <>
           <FormControl fullWidth>

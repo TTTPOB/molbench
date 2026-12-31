@@ -1,12 +1,15 @@
+import { sequenceSummary } from './sequenceSummary.ts';
+import { recordMolecule } from '@molbench/utils/sequenceRecord';
 import type { FileReference, SourceInput } from '@molbench/protocol/schema';
-import type { ValidatedProject } from './document/projectEnvelope.ts';
+import type { ValidatedProject } from './document/projectModel.ts';
 import type { MolecularSourceInput } from './operations/molecularRequests.ts';
 import { readAlgorithmResponse, type createApi } from './runtime/api.ts';
 import { businessError, algorithmPolicyError } from '@molbench/protocol/errors';
 import { readAlgorithmError } from '@molbench/utils/error2String';
 import { moleculeRecord } from '@molbench/utils/sequenceRecord';
 import { metadataLossNotices } from '@molbench/utils/metadataLosses';
-import { buildRequest, molecularTypes } from './operations/molecularRequests.ts';
+import { buildRequest } from './operations/molecularRequests.ts';
+import { isMolecularMethod } from './molecularMethods.ts';
 import { preparePrimerLibraryChange } from './operations/primerLibrary.ts';
 import { applyOperationCandidate } from './document/editAdapter.ts';
 import { retainReplayRecipe } from './document/replayProvenance.ts';
@@ -35,7 +38,6 @@ function normalizeFragment(ref: number | SourceInput, index: number): SourceInpu
 
 
 // Parse the public transport shape only; all request construction is shared with forms.
-const isMolecularMethod = (value: unknown): value is keyof typeof molecularTypes => typeof value === 'string' && Object.hasOwn(molecularTypes, value);
 export function parseOperationCommand(command: OperationCommand) {
   if (!isObject(command) || !isMolecularMethod(command.method)) throw businessError('INVALID_OPERATION_TOOL');
   if ((['source', 'options', 'formValues'] as const).some(key => command[key] !== undefined && !isObject(command[key]))) throw businessError('INVALID_OPERATION_OBJECTS');
@@ -110,7 +112,7 @@ export async function computeOperationCandidates({ project, command, apiBase = '
   });
   if (!response.ok) {
     const { detail, body } = await readAlgorithmError(response, built.method);
-    throw algorithmPolicyError(detail) || businessError('ALGORITHM_HTTP_FAILED', { method: built.method, status: response.status, detail: detail ?? body });
+    throw algorithmPolicyError(detail) || businessError('ALGORITHM_HTTP_FAILED', { method: built.method, status: response.status, detail: detail ?? body ?? null });
   }
   const result = await readAlgorithmResponse(response, built.method);
   if (!Array.isArray(result.sequences) || !Array.isArray(result.sources) || !result.sources.length || result.sources.length !== result.sequences.length) throw businessError('ALGORITHM_CANDIDATES_UNPAIRED');
@@ -136,4 +138,8 @@ export async function computeOperationCandidates({ project, command, apiBase = '
   return { candidates, raw: result, request: { method: built.method, requestData, params: built.params }, method: built.method,
     params: built.params, inputs: built.requestData.source.input, label: command.label ?? { code: 'NATIVE_OPERATION_LABEL', params: { type: built.type } },
     warnings };
+}
+
+export function operationPreviewCandidate<C extends Awaited<ReturnType<typeof computeOperationCandidates>>['candidates'][number]>(candidate: C, previewId: string, warnings: unknown[]) {
+  return { ...candidate, candidateId: `${previewId}:${candidate.candidateId}`, ...sequenceSummary(candidate.sequence, recordMolecule(candidate.sequence)), order: candidate.source.input, junctions: candidate.source.input, warnings };
 }

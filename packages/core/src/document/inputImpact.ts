@@ -1,4 +1,4 @@
-import type { ValidatedProject } from './projectEnvelope.ts';
+import type { ValidatedProject } from './projectModel.ts';
 import { downstreamIds } from './projectTarget.ts';
 import { businessError } from '@molbench/protocol/errors';
 

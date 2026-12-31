@@ -1,4 +1,4 @@
-import { useCallback, useReducer } from 'react';
+import { useCallback, useMemo, useReducer } from 'react';
 import type { createCollabController, Candidate, Preview } from '@molbench/core/document/controller';
 import type { WorkbenchDocumentRuntime } from '../session/createRuntime.ts';
 import { resolveTarget } from '@molbench/core/document/projectTarget';
@@ -31,9 +31,9 @@ export function useOperationPresentation(owner: Pick<WorkbenchDocumentRuntime, '
     if (committedEntryId) owner?.operationPresentation.dismiss(committedEntryId);
     refresh();
   }, [owner, committedEntryId]);
-  return {
-    preview: shown?.kind === 'preview' ? candidateDisplayPreview(shown.preview) : committed?.presentation,
-    replayResult: shown?.kind === 'replay' ? shown.replay : null,
-    committed, dismissCommitted,
-  };
+  const livePreview = shown?.kind === 'preview' ? shown.preview : undefined;
+  const preview = livePreview ? candidateDisplayPreview(livePreview) : committed?.presentation;
+  const replayResult = shown?.kind === 'replay' ? shown.replay : null;
+  return useMemo(() => ({ livePreview, preview, replayResult, committed, dismissCommitted }),
+    [livePreview, preview, replayResult, committed, dismissCommitted]);
 }

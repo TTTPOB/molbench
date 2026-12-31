@@ -62,14 +62,15 @@ async function executeCommand({ operation, params: input = {}, doc, all = false,
   const params = { ...input };
   if (name === 'inspectWorkspace' && (doc !== undefined || params.documentKey !== undefined)) {
     throw new CliError('CLI_WORKSPACE_DOCUMENT_TARGET', { params: {
-      documentKey: doc ?? params.documentKey, topLevel: 'activeDocument',
+      documentKey: String(doc ?? params.documentKey), topLevel: 'activeDocument',
       fetch: { operation: name, params: { content: 'full' } }, path: 'result.workspace.openedDocuments',
     } });
   }
   if (overwriteChanged && name !== 'save' && !(name === 'closeDocument' && params.save === true)) throw new CliError('CLI_OVERWRITE_SAVE_ONLY');
   if (all && name !== 'inspectSequence') throw new CliError('CLI_ALL_SEQUENCE_ONLY');
   if (dryRun && !isDeletionCommand(name)) throw dryRunUnsupported();
-  const destination = prepareFileCommand(name, params, { cwd, env: options.env });
+  const fileContext = { cwd, env: options.env };
+  const destination = prepareFileCommand(name, params, fileContext);
   const client = new BridgeClient({ url: target.bridge, sessionId: target.sessionId, ...(options.fetch ? { fetch: options.fetch } : {}) });
   const state = await client.state();
   const workspaceCandidate = name === 'commitCandidate' && isWorkspaceCandidate(state, params.candidateId);
@@ -78,13 +79,13 @@ async function executeCommand({ operation, params: input = {}, doc, all = false,
   const resolved = resolveDocument({ state, explicit: doc ?? params.documentKey, stored: closingView && !doc ? null : readStoredDocument(cwd, target), needsExplicit: needsExplicitDocument(name) && !workspaceCandidate && !closingView });
   if (resolved.error) throw new CliError(resolved.error.code);
   const view = closingView ? state.views.find(view => view.viewKey === params.viewKey) : null;
-  if (view && doc && resolved.documentKey !== view.documentKey) throw new CliError('DOCUMENT_VIEW_MISMATCH', { params: { documentKey: doc, viewKey: params.viewKey } });
+  if (view && doc && resolved.documentKey !== view.documentKey) throw new CliError('DOCUMENT_VIEW_MISMATCH', { params: { documentKey: doc, viewKey: String(params.viewKey) } });
   const documentKey = policyFor(name).documentFree || workspaceCandidate ? undefined : closingView ? view?.documentKey : resolved.documentKey;
   if (documentKey !== undefined && (!closingView || doc)) params.documentKey = documentKey;
   validateCommandCoordinates(params, state, name);
   if (name === 'closeDocument' && !closingView) {
     const root = state.views.find(view => view.documentKey === documentKey && (view.kind === 'project' || view.kind === 'molecule'));
-    if (!root) throw new CliError('DOCUMENT_SESSIONS_NO_DOCUMENT', { params: { documentKey } });
+    if (!root) throw new CliError('DOCUMENT_SESSIONS_NO_DOCUMENT', { params: { documentKey: documentKey == null ? null : String(documentKey) } });
     params.viewKey = root.viewKey;
   }
   if (all) {
@@ -107,7 +108,7 @@ async function executeCommand({ operation, params: input = {}, doc, all = false,
       commandState = await client.state();
       delete params.save;
     }
-    if (policyFor(name).readsProjectReferences) await prepareProjectReferenceCommand(name, params, commandState, client, options);
+    if (policyFor(name).readsProjectReferences) await prepareProjectReferenceCommand(name, params, commandState, client, fileContext);
     const response = await client.command(name, params, { state: commandState });
     let result: unknown = response.result;
     if (name === 'open' && result && typeof result === 'object' && 'documentKey' in result) {
@@ -117,7 +118,7 @@ async function executeCommand({ operation, params: input = {}, doc, all = false,
       if (document?.kind === 'project' && openedReferenceEdges(document).length) {
         const inspect = { documentKey: document.documentKey };
         try {
-          await prepareProjectReferenceCommand('inspectProjectReferences', inspect, opened, client, options);
+          await prepareProjectReferenceCommand('inspectProjectReferences', inspect, opened, client, fileContext);
           const checked = await client.command('inspectProjectReferences', inspect, { state: opened });
           return receipt({ ...result, referenceObservations: checked.result }, checked);
         } catch (cause) {

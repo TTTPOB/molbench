@@ -1,6 +1,6 @@
 import { watchWorker } from '@molbench/ui/background';
 import type { DirectoryManifest, DirectoryScanRequest } from './directoryManifest.ts';
-import type { DirectoryScanReply, DirectoryWorkerRequest } from './directoryScan.worker.ts';
+import type { DirectoryScanReply, DirectoryWorkerRequest } from './directoryScanMessages.ts';
 
 type Scan = (request: DirectoryScanRequest, signal: AbortSignal, progress: (visited: number) => void) => Promise<DirectoryManifest>;
 let platformScan: Scan | undefined;

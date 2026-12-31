@@ -7,7 +7,7 @@ import type { Location } from '@molbench/protocol/schema';
 import { splitSpan, toDisplay, rangeLength } from '@molbench/protocol/coordinates';
 import { formatSelectionRange } from '@molbench/utils/selectionPresentation';
 import { cutMarkStyle, type RowIndex, type RowModel } from '@molbench/core/editor/rowLayout';
-import type { SearchHit } from '@molbench/core/editor/search';
+import type { SearchHit } from '@molbench/core/sequenceSearch';
 import type { MapHighlight } from '@molbench/core/editor/types';
 import { cutLineColor } from '@molbench/core/editor/cutsitePaint';
 import { useTranslation } from '@molbench/i18n';
@@ -105,7 +105,7 @@ function SelectionMarks({index,rows,selection,length,circular,isProtein,actor,la
   </g>;
 }
 
-const CutsiteMarks=React.memo(function CutsiteMarks({index,rows,hoveredCutsite,activeCutsite,onCutsiteHover,onAnnotationSelect}:{onAnnotationSelect?:(intent:CanonicalAnnotationIntent)=>void;index:RowIndex;rows:RowModel[];hoveredCutsite?:string|null;activeCutsite?:string|null;onCutsiteHover?:(id:string|null)=>void}) {
+export const CutsiteMarks=React.memo(function CutsiteMarks({index,rows,hoveredCutsite,activeCutsite,onCutsiteHover,onAnnotationSelect,onAnnotationContextMenu,standalone}:{standalone?:boolean;onAnnotationContextMenu?:(intent:CanonicalAnnotationIntent,event:React.MouseEvent)=>void;onAnnotationSelect?:(intent:CanonicalAnnotationIntent)=>void;index:RowIndex;rows:RowModel[];hoveredCutsite?:string|null;activeCutsite?:string|null;onCutsiteHover?:(id:string|null)=>void}) {
   const emphasized=(id:string|number|undefined)=>String(id)===hoveredCutsite||String(id)===activeCutsite;
   return <>
     {rows.map(row=><g key={row.number} transform={'translate('+index.left+','+row.top+')'}>
@@ -118,8 +118,14 @@ const CutsiteMarks=React.memo(function CutsiteMarks({index,rows,hoveredCutsite,a
       const id=String(geometry.site.annotation.id),active=id===hoveredCutsite||id===activeCutsite,color=cutLineColor(geometry.site.color);
       return <g key={id+':'+row.number} transform={'translate('+index.left+','+row.top+')'}>
         {geometry.labelGuides.map((path,i)=><path key={'guide'+i} d={path} fill="none" stroke="#202b33" strokeWidth={active?2:1} opacity={active?1:.1}/>)}
-        {geometry.marks.map((mark,i)=><path key={'hit'+i} data-cut-hit={mark.boundary} d={mark.hit} fill="none" stroke="transparent" strokeWidth={cutMarkStyle.width+2*cutMarkStyle.edge} style={{pointerEvents:'stroke'}} onPointerEnter={()=>onCutsiteHover?.(id)} onPointerLeave={()=>onCutsiteHover?.(null)} onPointerDown={event=>{
-          if('recorded'in geometry.site)return;
+        {!standalone&&geometry.marks.map((mark,i)=><path key={'hit'+i} data-cut-hit={mark.boundary} d={mark.hit} fill="none" stroke="transparent" strokeWidth={cutMarkStyle.width+2*cutMarkStyle.edge} style={{pointerEvents:'stroke'}} onPointerEnter={()=>onCutsiteHover?.(id)} onPointerLeave={()=>onCutsiteHover?.(null)} onContextMenu={event=>{
+          if(event.shiftKey||!onAnnotationContextMenu)return;
+          const site=geometry.site,location='recorded'in site?site.annotation.location:site.recognition;
+          if(!location)return;
+          event.preventDefault();event.stopPropagation();
+          onAnnotationContextMenu({location,ref:{collection:'cutsites',annotation:site.annotation,partIndex:0},additive:false},event);
+        }} onPointerDown={event=>{
+          if(event.button!==0||'recorded'in geometry.site)return;
           const matrix=event.currentTarget.getScreenCTM();
           if(index.display.sequence!==false&&matrix){
             const y=new DOMPoint(event.clientX,event.clientY).matrixTransform(matrix.inverse()).y;
@@ -149,11 +155,11 @@ export const RowHighlights=React.memo(function RowHighlights({index,rows,highlig
   </svg>;
 });
 
-export default function RowOverlay({fragment,agentFragment,onAnnotationSelect,index,rows,selection,length,circular,isProtein=false,searchHits,hoveredCutsite,activeCutsite,handles,agentSelection,onCutsiteHover}:{onAnnotationSelect?:(intent:CanonicalAnnotationIntent)=>void;fragment?:FragmentSelection;agentFragment?:FragmentSelection;onCutsiteHover?:(id:string|null)=>void;agentSelection?:Location|null;handles:boolean;index:RowIndex;rows:RowModel[];selection:Location|null;length:number;circular:boolean;isProtein?:boolean;searchHits?:readonly SearchHit[];hoveredCutsite?:string|null;activeCutsite?:string|null}) {
+export default function RowOverlay({fragment,agentFragment,onAnnotationSelect,onAnnotationContextMenu,index,rows,selection,length,circular,isProtein=false,searchHits,hoveredCutsite,activeCutsite,handles,agentSelection,onCutsiteHover}:{onAnnotationContextMenu?:(intent:CanonicalAnnotationIntent,event:React.MouseEvent)=>void;onAnnotationSelect?:(intent:CanonicalAnnotationIntent)=>void;fragment?:FragmentSelection;agentFragment?:FragmentSelection;onCutsiteHover?:(id:string|null)=>void;agentSelection?:Location|null;handles:boolean;index:RowIndex;rows:RowModel[];selection:Location|null;length:number;circular:boolean;isProtein?:boolean;searchHits?:readonly SearchHit[];hoveredCutsite?:string|null;activeCutsite?:string|null}) {
   const {t}=useTranslation();
   return <svg aria-hidden="true" data-row-overlay="true" width={index.width} height={index.height} style={{position:'absolute',inset:0,pointerEvents:'none'}}>
     {searchHits?.flatMap((hit,i)=>rows.flatMap(row=>splitSpan(hit.span,{length,circular}).flatMap(span=>{const start=Math.max(span.start,row.sourceSpan.start),end=Math.min(span.end,row.sourceSpan.end);return start<end?[<rect key={i+':'+row.number+':'+start} data-search-match={i} data-search-strand={hit.strand} x={index.left+(start-row.sourceSpan.start)*index.metrics.charWidth} y={row.top+(hit.strand===-1&&index.display.reverseSequence?row.reverseY:row.sequenceY)-10} width={(end-start)*index.metrics.charWidth} height={20} fill="#ffc928" fillOpacity={.45}/ >]:[];})))}
-    <CutsiteMarks onAnnotationSelect={onAnnotationSelect} index={index} rows={rows} hoveredCutsite={hoveredCutsite} activeCutsite={activeCutsite} onCutsiteHover={onCutsiteHover}/>
+    <CutsiteMarks onAnnotationContextMenu={onAnnotationContextMenu} onAnnotationSelect={onAnnotationSelect} index={index} rows={rows} hoveredCutsite={hoveredCutsite} activeCutsite={activeCutsite} onCutsiteHover={onCutsiteHover}/>
     <SelectionMarks handles={handles} fragment={fragment} index={index} rows={rows} selection={activeCutsite?null:selection} length={length} circular={circular} isProtein={isProtein} actor="human"/>
     <SelectionMarks fragment={agentFragment} index={index} rows={rows} selection={agentSelection??null} length={length} circular={circular} isProtein={isProtein} actor="agent"
       label={agentSelection?t('collab:sessionViewport.'+(agentSelection.parts[0]?.boundary?'agentCaret':'agentSelection')):undefined}/>

@@ -1,4 +1,4 @@
-import { t } from '@molbench/i18n/runtime';
+import { localizedError } from '@molbench/i18n/runtime';
 import { dnaNonEmpty } from './sequenceValidation.ts';
 import { readSubmittedTextFile } from './browserFileReaders.ts';
 
@@ -13,7 +13,7 @@ async function readDelimitedRows(fileUploaded: File, requiredHeaders: readonly s
   } else if (fileUploaded.name.endsWith('.tsv')) {
     delimiter = /\t/;
   } else {
-    throw Object.assign(new Error(t('ui:inputErrors.delimitedFormat')), { code: "INVALID_DELIMITED_FILE_FORMAT" });
+    throw localizedError('INVALID_DELIMITED_FILE_FORMAT');
   }
   // Remove empty lines
   const sourceLines = allLines.map((line, index) => ({ line, sourceLine: index + 1 })).filter(({ line }) => line.trim() !== '');
@@ -21,11 +21,11 @@ async function readDelimitedRows(fileUploaded: File, requiredHeaders: readonly s
 
   // If any line contains , and ;, throw an error
   if (fileUploaded.name.endsWith('.csv') && fileContent.includes(',') && fileContent.includes(';')) {
-    throw Object.assign(new Error(t('ui:inputErrors.mixedDelimiters')), { code: "MIXED_FILE_DELIMITERS" });
+    throw localizedError('MIXED_FILE_DELIMITERS');
   }
 
   if (lines.length === 0) {
-    throw Object.assign(new Error(t('ui:inputErrors.emptyFile')), { code: "EMPTY_FILE" });
+    throw localizedError('EMPTY_FILE');
   }
 
   let headers = lines[0].split(delimiter).map((header) => header.trim());
@@ -38,12 +38,12 @@ async function readDelimitedRows(fileUploaded: File, requiredHeaders: readonly s
   );
 
   if (missingHeaders.length > 0) {
-    throw Object.assign(new Error(t('ui:inputErrors.headersMissing', { headers: missingHeaders.join(', ') })), { code: "FILE_HEADERS_MISSING" });
+    throw localizedError('FILE_HEADERS_MISSING', { headers: missingHeaders.join(', ') });
   }
 
   // All lines should have the same number of tabs
   if (lines.some((line) => line.split(delimiter).length !== headers.length)) {
-    throw Object.assign(new Error(t('ui:inputErrors.columnsDiffer')), { code: "INCONSISTENT_FILE_COLUMNS" });
+    throw localizedError('INCONSISTENT_FILE_COLUMNS');
   }
   return sourceLines.slice(1).map(({ line, sourceLine }) => {
     const values = line.split(delimiter);

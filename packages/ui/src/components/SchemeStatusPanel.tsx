@@ -1,19 +1,19 @@
 import React from 'react';
-import { useSelector, shallowEqual } from 'react-redux';
+import { shallowEqual } from 'react-redux';
 import { Button, IconButton, Menu, MenuItem, Tooltip } from '@mui/material';
 import ArrowDropDown from '@mui/icons-material/ArrowDropDown';
 import Close from '@mui/icons-material/Close';
 import Check from '@mui/icons-material/Check';
 import { useTranslation } from '@molbench/i18n';
-import { useWorkbenchView } from './WorkbenchViewContext';
-import type { CloningProjectionState } from '../state/cloning';
+import { useProjectSelector, useProjectChanges, useProjectView } from './WorkbenchViewContext';
 import './SchemeStatusPanel.css';
 
 export default function SchemeStatusPanel({ onClose, onLocate }: { onClose: () => void; onLocate: ((id: number) => void) | undefined }) {
   const { t } = useTranslation('collab');
-  const { getScheme, getTargetName, getHasDraft, onDesignateTarget, onRecompute, getMaterialDisplayName } = useWorkbenchView();
+  const { getScheme, getTargetName, getHasDraft, getMaterialDisplayName } = useProjectView();
+  const { onDesignateTarget, onRecompute } = useProjectChanges();
   const scheme = getScheme(), targetName = getTargetName(), hasDraft = getHasDraft();
-  useSelector((state: { cloning: CloningProjectionState }) => state.cloning, shallowEqual);
+  useProjectSelector(cloning => cloning, shallowEqual);
   const [anchor, setAnchor] = React.useState<HTMLElement | null>(null);
   if (!scheme) return null;
   const { target, pending = [], recomputable = [], unfinished = [], unconnected = [], terminals = [] } = scheme;

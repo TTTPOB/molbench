@@ -4,10 +4,14 @@ import type { ViewportSelection } from '@molbench/protocol/session';
 import type { Boundary, Location } from '@molbench/protocol/schema';
 import type { ViewNavigation } from './viewTypes.ts';
 import { locationEnvelope } from '@molbench/utils/coordinates';
-import type { AnnotationRef } from './types.ts';
-import type { TranslationKind } from './translations.ts';
+import type { AnnotationRef, TranslationKind } from './types.ts';
 
 export type CanonicalAnnotationIntent = { readonly cleavage?: FragmentEndpoint; readonly location: Location; readonly ref: AnnotationRef; readonly translationKind?: TranslationKind; readonly additive: boolean };
+
+/** Range extension and annotation focus must agree. Ctrl/Meta choose cutsite geometry only. */
+export function extendsAnnotationSelection(event: { readonly shiftKey: boolean }): boolean {
+  return event.shiftKey;
+}
 
 export type SelectionGeometry = Pick<ViewportSelection, 'location' | 'boundary' | 'activeEnd' | 'cleavage'>;
 const clamp = (value: number, length: number) => Math.max(0, Math.min(length, value));

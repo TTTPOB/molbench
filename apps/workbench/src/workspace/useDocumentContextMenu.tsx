@@ -6,8 +6,9 @@ import { readFileHandle } from '../files/fileBindings.ts';
 import { locateLibraryFile } from '../library/browserRoots.ts';
 import type { BrowserRootsState } from '../library/browserRoots.ts';
 import type { WorkbenchRuntimeReference, WorkbenchWorkspaceRuntime } from '../session/createRuntime.ts';
+import { resolveView } from '../session/viewIdentity.ts';
 
-type Position = { left: number; top: number };
+type Position = { left: number; top: number; trigger?: HTMLElement };
 type MenuTarget = { position: Position; key: string };
 export function contextMenuEvents(open: (position: Position) => void) {
   return {
@@ -15,7 +16,7 @@ export function contextMenuEvents(open: (position: Position) => void) {
     onKeyDown(event: React.KeyboardEvent<HTMLElement>) {
       if (event.key !== 'ContextMenu' && !(event.shiftKey && event.key === 'F10')) return;
       event.preventDefault(); event.stopPropagation();
-      const rect = event.currentTarget.getBoundingClientRect(); open({ left: rect.left, top: rect.bottom });
+      const rect = event.currentTarget.getBoundingClientRect(); open({ left: rect.left, top: rect.bottom, trigger: event.target instanceof HTMLElement ? event.target : event.currentTarget });
     },
   };
 }
@@ -34,7 +35,8 @@ export default function useDocumentContextMenu({ runtime, roots, busy, run, onMa
   const [location, setLocation] = useState<Awaited<ReturnType<typeof locateLibraryFile>>>();
   const [handle, setHandle] = useState<FileSystemFileHandle | null>(null);
   const [locationError, setLocationError] = useState('');
-  const owner = menu && runtime.workspace?.documentSession(menu.key);
+  const selected = menu && runtime.workspace && resolveView(runtime.workspace, menu.key);
+  const owner = selected?.owner;
   const binding = owner && owner.binding;
   const cliBinding = binding?.owner === 'cli' ? binding : null;
   const cliLocation = cliBinding?.rootLocation;
@@ -65,16 +67,15 @@ export default function useDocumentContextMenu({ runtime, roots, busy, run, onMa
     return renderContextMenuItem(key, reason, () => choose(action), hint);
   };
   const target = (workspace: WorkbenchWorkspaceRuntime) => {
-    const document = menu && workspace.documentSession(menu.key);
+    const document = menu && resolveView(workspace, menu.key)?.owner;
     if (!document) throw new Error(t('collab:workbenchDocuments.closedDocument'));
     return document;
   };
-  const view = menu && runtime.workspace?.documents.find(entry => entry.key === menu.key);
-  const materialId = view?.kind === 'project-node' ? view.sequenceId : undefined;
+  const materialId = selected?.materialView ? selected.view.sequenceId : undefined;
   const documentItems = menu && [
-    view && materialId != null && renderContextMenuItem('collab:scheme.materialActions', busyReason, () => {
+    selected && materialId != null && renderContextMenuItem('collab:scheme.materialActions', busyReason, () => {
       setMenu(null);
-      onMaterialMenu(menu.position, view.sessionKey, materialId);
+      onMaterialMenu(menu.position, selected.documentKey, materialId);
     }),
     item('collab:projectFiles.save', saveReason, async workspace => target(workspace).save()),
     item('collab:projectFiles.saveAs', saveReason, async workspace => target(workspace).save(true)),

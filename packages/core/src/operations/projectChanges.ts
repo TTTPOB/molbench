@@ -1,9 +1,8 @@
 import type { Project, Source, PrimerSettings } from '@molbench/protocol/schema';
-import type { ValidatedProject } from '../document/projectEnvelope.ts';
+import { type ValidatedProject, validateProject, validateSourceCuts } from '../document/projectModel.ts';
 import { businessError } from '@molbench/protocol/errors';
 import { readDto } from '@molbench/protocol/messageCodec';
 import { assertStepInputDependencies, getNextUniqueId } from '../document/projectGraph.ts';
-import { validateProject, validateSourceCuts } from '../document/projectEnvelope.ts';
 import { remapCopiedBranch } from '../document/remapCopiedBranch.ts';
 import { designateTarget, clearDeletedSchemeRefs, downstreamIds, markPendingConsumers, pendingIds, acceptCurrentVersion, markKeptCurrentVersion, isCompletedNode } from '../document/projectTarget.ts';
 import { retainedInputUnchanged } from './keepInputs.ts';

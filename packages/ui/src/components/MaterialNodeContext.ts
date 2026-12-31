@@ -2,7 +2,7 @@ import { createContext } from 'react';
 import type { MouseEvent, ReactNode } from 'react';
 import type { ReferenceObservation } from '@molbench/core/document/index';
 
-import type { ValidatedProject } from '@molbench/core/document/projectEnvelope';
+import type { ValidatedProject } from '@molbench/core/document/projectModel';
 type Source = ValidatedProject['strategy']['sources'][number];
 
 interface MaterialNodeActions {

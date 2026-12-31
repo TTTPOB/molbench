@@ -1481,6 +1481,8 @@ message Envelope {
   repeated string null_fields = 101;
   HistoryHeader historyHeader = 7;
   RecoveryState recovery = 8; // Browser session snapshots only, not disk-save receipts.
+  // File-only: keep the retained baseline intact without activating its cancelled overlay on open.
+  bool baselineDraftDismissed = 9;
 }
 
 

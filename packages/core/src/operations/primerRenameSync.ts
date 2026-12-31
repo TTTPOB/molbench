@@ -1,9 +1,9 @@
 import type { Annotation, PrimerBinding, MoleculeRecord } from '@molbench/protocol/schema';
-import type { ValidatedProject } from '../document/projectEnvelope.ts';
-import type { NormalizedSequenceData } from '../document/editAdapter.ts';
+import type { ValidatedProject } from '../document/projectModel.ts';
+import { type NormalizedSequenceData, normalizeSequenceData } from '../document/sequenceData.ts';
 import { MOLECULE_ANNOTATION_COLLECTIONS } from '@molbench/protocol/schema';
 import { copy } from '../document/shared.ts';
-import { normalizeSequenceData, writeInPlaceSequenceData } from '../document/editAdapter.ts';
+import { writeInPlaceSequenceData } from '../document/editAdapter.ts';
 import { projectBaseSequenceData } from '../sequenceProjection.ts';
 
 const annotationsOf = (data: NormalizedSequenceData) => MOLECULE_ANNOTATION_COLLECTIONS.flatMap(collection =>

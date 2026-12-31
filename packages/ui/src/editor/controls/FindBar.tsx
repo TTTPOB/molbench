@@ -24,6 +24,7 @@ export interface FindBarProps {
   sequenceSearch?: RequestedFacts<unknown>;
   onClose: () => void;
   onFocusConsumed: () => void;
+  mainFind?: 'query' | 'hit';
   preserveWhitespace?: boolean;
   allowEnzymeSearch?: boolean;
   enzymeSearchStatus?: { loading?: boolean; error?: string; retry?: () => void };
@@ -33,7 +34,7 @@ export interface FindBarProps {
 }
 
 // The host owns matches, canonical selection and visibility. This control never reads a store.
-export default function FindBar({ state, onChange, onMatchNumber, onPendingNavigation, sequenceSearch, onClose, onFocusConsumed, annotationMatches = [], onAnnotationSelect, context, preserveWhitespace = false, allowEnzymeSearch = false, enzymeSearchStatus }: FindBarProps) {
+export default function FindBar({ mainFind, state, onChange, onMatchNumber, onPendingNavigation, sequenceSearch, onClose, onFocusConsumed, annotationMatches = [], onAnnotationSelect, context, preserveWhitespace = false, allowEnzymeSearch = false, enzymeSearchStatus }: FindBarProps) {
   const { t } = useTranslation();
   const input = useRef<HTMLInputElement | HTMLTextAreaElement>(null);
   const [optionsOpen, setOptionsOpen] = useState(false);
@@ -88,21 +89,27 @@ export default function FindBar({ state, onChange, onMatchNumber, onPendingNavig
   </Box>;
   return <Box role="search" aria-label={t('ove:sequenceSearch')} sx={{ p: 1, borderTop: '1px solid', borderColor: 'divider', bgcolor: 'background.paper', minWidth: 0 }}
     onKeyDownCapture={event => {
-      if (!isInline || !optionsOpen || event.key !== 'Escape' || event.nativeEvent.isComposing) return;
-      event.preventDefault();
-      event.stopPropagation();
-      setOptionsOpen(false);
-      optionsButton.current?.focus();
+      if (event.key !== 'Escape' || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
+      if (isInline && optionsOpen) {
+        event.preventDefault();
+        event.stopPropagation();
+        setOptionsOpen(false);
+        optionsButton.current?.focus();
+      } else if (mainFind) {
+        event.preventDefault();
+        event.stopPropagation();
+        onClose();
+      }
     }}>
     <Stack direction={isInline ? 'column' : { xs: 'column', sm: 'row' }} spacing={1}>
       <Stack spacing={.5} sx={{ flex: 1, minWidth: 0 }}>
-        <TextField label={t('ove:sequenceSearch')} inputRef={input} fullWidth multiline={!isInline} minRows={isInline ? undefined : 4}
+        <TextField label={t('ove:sequenceSearch')} inputRef={input} inputProps={{ 'data-main-find': mainFind }} fullWidth multiline={!isInline} minRows={isInline ? undefined : 4}
           value={state.searchText} onChange={event => onChange({ searchText: preserveWhitespace ? event.target.value : event.target.value.replace(/\s/g, '') })}
           onKeyDown={event => {
-            if (event.nativeEvent.isComposing) return;
+            if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
             if (event.key === 'Enter') { event.preventDefault(); event.stopPropagation(); navigate(event.shiftKey ? -1 : 1); }
             else if (event.key === 'Escape') { event.stopPropagation(); onClose(); }
-            else if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'f') { event.preventDefault(); event.stopPropagation(); input.current?.select(); }
+            else if (!mainFind && (event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'f') { event.preventDefault(); event.stopPropagation(); input.current?.select(); }
           }} />
         {failed ? <LoadingState variant="inline" layout="inline" error={t('ove:sequenceSearchFailed')} onRetry={sequenceSearch.retry} />
           : enzymeSearchStatus?.error ? <LoadingState variant="inline" layout="inline" error={enzymeSearchStatus.error} onRetry={enzymeSearchStatus.retry} />

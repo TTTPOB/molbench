@@ -2,7 +2,7 @@ import React from 'react';
 import { endGeometry } from '@molbench/core/endState';
 import { formatSequenceForOverhangDisplay } from '@molbench/utils/sequenceDisplay';
 
-import type { ValidatedProject } from '@molbench/core/document/projectEnvelope';
+import type { ValidatedProject } from '@molbench/core/document/projectModel';
 import type { Candidate } from '@molbench/core/document/controller';
 
 type MaterialRecord = ValidatedProject['strategy']['sequences'][number];

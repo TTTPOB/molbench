@@ -1,20 +1,19 @@
 import { useMemo } from 'react';
-import { shallowEqual, useSelector } from 'react-redux';
+import { shallowEqual } from 'react-redux';
 import { grey } from '@mui/material/colors';
 import type { SourceColorRun } from '@molbench/core/editor/types';
 import { legibleOnWhite } from '@molbench/core/editor/cutsitePaint';
 import { splitSpan } from '@molbench/protocol/coordinates';
-import type { CloningProjectionState } from '../state/cloning';
 import { cloningSchematicModel, productSourceRanges } from '../components/cloningSchematic/cloningSchematicModel';
 import { colorOf } from '../components/cloningSchematic/schematicHighlight';
-import { useWorkbenchView, type WorkbenchView } from '../components/WorkbenchViewContext';
+import { useProjectSelector, useProjectView, type EditorSourceView } from '../components/WorkbenchViewContext';
 
 // Source colours paint letters and the thin backbone, so every colour must read as
 // text on white. Input hues keep the schematic palette, darkened only where needed.
 // The added region is the lightest grey that still passes; overlap stays near-black.
 const specialColors = { overlap: grey[800], added: grey[600] };
 const inputColor = (index: number) => legibleOnWhite(colorOf(index));
-type Input = NonNullable<ReturnType<WorkbenchView['getCurrentEditorSource']>>;
+type Input = NonNullable<ReturnType<EditorSourceView['getCurrentEditorSource']>>;
 type LegendEntry = { color: string } & (
   | { kind: 'input'; index: number; name: string }
   | { kind: 'overlap' | 'added' }
@@ -26,14 +25,14 @@ export type SourceColoring =
 /** One recorded-step analysis for every Main pane. Selection and view state are not inputs. */
 export function useSourceColoring(current: Input | null): SourceColoring {
   const id = current?.sequenceId;
-  const { source, product, molecules, primers, pending } = useSelector(({ cloning }: { cloning: CloningProjectionState }) => ({
+  const { source, product, molecules, primers, pending } = useProjectSelector(cloning => ({
     source: cloning.sources.find(step => step.id === id),
     product: id === undefined ? undefined : cloning.moleculesById[id],
     molecules: cloning.moleculesById,
     primers: cloning.primers,
     pending: id !== undefined && cloning.pendingRecompute?.includes(id),
   }), shallowEqual);
-  const { getMaterialDisplayName } = useWorkbenchView();
+  const { getMaterialDisplayName } = useProjectView();
   const sequence = current?.molecule.sequence, circular = !!current?.molecule.circular;
   return useMemo<SourceColoring>(() => {
     if (!source?.input.length) return { status: 'startingMaterial' };

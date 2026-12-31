@@ -1,7 +1,6 @@
 import { fragmentGeometry, type FragmentSelection } from '@molbench/protocol/fragmentSelection';
 import { reverseComplementFragment } from '@molbench/core/editor/fragmentSelection';
-import { CoreError } from '@molbench/core/document/shared';
-import { t } from '@molbench/i18n';
+import { localizedError } from '@molbench/i18n';
 import { splitSpan, validateSpan, rangeLength } from '@molbench/protocol/coordinates';
 import { reverseComplementSpan } from '@molbench/utils/canonicalSequenceEdits';
 import type { Annotation, Annotations, Span, Location } from '@molbench/protocol/schema';
@@ -24,7 +23,7 @@ export function localSequenceExportProjection<Paint extends PrimerPaint>(templat
   const length = template.sequence.length;
   const context = { length, circular: !!template.circular };
   validateSpan(span, context);
-  if (![1, -1].includes(strand)) throw new CoreError('EXPORT_RANGE_INVALID', t('collab:business.EXPORT_RANGE_INVALID'));
+  if (![1, -1].includes(strand)) throw localizedError('EXPORT_RANGE_INVALID');
   const queryPrimers = Object.values(primerDisplayProjection || {}).flatMap(projection => {
     if (!projection.queryAnnotation) return [];
     const { onQueryLocate, ...annotation } = projection.queryAnnotation;

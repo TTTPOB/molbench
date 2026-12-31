@@ -1,12 +1,13 @@
 
 
 import { businessError } from '@molbench/protocol/errors';
-import { createTimeline, serializeProjectArchive, PROJECT_ARCHIVE_MIME } from './document/index.ts';
+import { createTimeline } from './document/timeline.ts';
+import { serializeProjectArchive, PROJECT_ARCHIVE_MIME, PROJECT_ARCHIVE_EXTENSION, MOLECULE_ARCHIVE_EXTENSION } from './document/projectArchive.ts';
 import { pendingIds, resolveTarget, upstreamIds } from './document/projectTarget.ts';
 import { recordMolecule } from '@molbench/utils/sequenceRecord';
 import type { Command } from '@molbench/protocol';
 import type { createCollabController } from './document/controller.ts';
-import type { ValidatedProject } from './document/projectEnvelope.ts';
+import type { ValidatedProject } from './document/projectModel.ts';
 import { projectForNewDocument } from './document/projectConstruction.ts';
 
 type ReplayExportOptions = {
@@ -57,7 +58,7 @@ export async function replayNativeFile(controller: ReturnType<typeof createColla
     history: createTimeline(project, { limit: original.history.limit }) };
   const stem = name || (sequence ? recordMolecule(sequence).name : candidate.project.name) || 'replayed';
   if (/[\\/]/.test(stem)) throw businessError('REPLAY_EXPORT_FILE_NAME');
-  const extension = kind === 'project' ? '.mbproj' : '.mbmol';
+  const extension = kind === 'project' ? PROJECT_ARCHIVE_EXTENSION : MOLECULE_ARCHIVE_EXTENSION;
   return { name: stem.replace(/\.(mbproj|mbmol)$/i, '') + extension, type: PROJECT_ARCHIVE_MIME,
     bytes: await serializeProjectArchive(envelope, { kind, ...(kind === 'molecule' && rootMoleculeId != null ? { rootMoleculeId } : {}) }) };
 }

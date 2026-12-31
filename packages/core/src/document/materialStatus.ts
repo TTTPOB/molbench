@@ -1,6 +1,7 @@
 import isEqual from 'lodash-es/isEqual.js';
 import type { Molecule } from '@molbench/protocol/schema';
-import type { ValidatedDraft, ValidatedState } from './projectEnvelope.ts';
+import type { ValidatedDraft } from './draftModel.ts';
+import type { ValidatedState } from './historyModel.ts';
 import { projectBaseSequenceData } from '../sequenceProjection.ts';
 
 export function withDraftMolecule(data: Molecule, { baseSequenceData: before, sequenceData: after }: ValidatedDraft): Molecule {

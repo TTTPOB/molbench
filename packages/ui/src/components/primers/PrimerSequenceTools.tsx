@@ -1,3 +1,4 @@
+import { ReverseComplementIcon } from '../OperationTypeIcon';
 import React from 'react';
 import { Alert, Button, Paper, Popper, Tooltip } from '@mui/material';
 import { useTranslation } from '@molbench/i18n';
@@ -83,7 +84,7 @@ export default function PrimerSequenceTools({ inputRef, value, disabled = false 
       }} sx={{ display: 'flex', flexWrap: 'wrap', maxWidth: 'calc(100vw - 16px)', p: .25, border: 1, borderColor: 'divider', borderRadius: 1 }}>
         <Tooltip title={t('primerSelection.uppercaseHelp')}><Button size="small" type="button" aria-label={t('primerSelection.uppercase')} onClick={() => transform(text => text.toUpperCase())}>{t('primerSelection.uppercase')}</Button></Tooltip>
         <Tooltip title={t('primerSelection.lowercaseHelp')}><Button size="small" type="button" aria-label={t('primerSelection.lowercase')} onClick={() => transform(text => text.toLowerCase())}>{t('primerSelection.lowercase')}</Button></Tooltip>
-        <Tooltip title={t('primerSelection.reverseComplementHelp')}><span><Button size="small" type="button" aria-label={t('primerSelection.reverseComplement')} disabled={!selection || !dnaNonEmpty.test(value.slice(selection.start, selection.end))} onClick={() => transform(getReverseComplementSequenceString)}>{t('primerSelection.reverseComplement')}</Button></span></Tooltip>
+        <Tooltip title={t('primerSelection.reverseComplementHelp')}><span><Button startIcon={<ReverseComplementIcon />} size="small" type="button" aria-label={t('primerSelection.reverseComplement')} disabled={!selection || !dnaNonEmpty.test(value.slice(selection.start, selection.end))} onClick={() => transform(getReverseComplementSequenceString)}>{t('primerSelection.reverseComplement')}</Button></span></Tooltip>
       </Paper>
     </Popper>
   </>;

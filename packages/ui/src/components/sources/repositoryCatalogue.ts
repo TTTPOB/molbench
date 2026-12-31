@@ -1,3 +1,4 @@
+import { businessError } from '@molbench/protocol/errors';
 // Third-party catalogue shapes observed at their JSON I/O boundary, not project DTOs.
 // 2026-10-28: SnapGene 2818 rows; iGEM 536; SEVA 234; OpenDNA 384.
 type FieldKind = 'string' | 'number' | 'nullableString';
@@ -14,7 +15,6 @@ export const catalogueFields = {
 
 export type CatalogueRows = { [Kind in keyof typeof catalogueFields]: Row<typeof catalogueFields[Kind]>[] };
 export type SnapgeneCatalogue = Record<string, { name: string; plasmids: CatalogueRows['snapgene'] }>;
-export class RepositoryCatalogueShapeError extends Error {}
 
 function record(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -42,5 +42,5 @@ export function readRepositoryCatalogue(kind: keyof typeof catalogueFields, valu
     case 'seva': if (rows(value, catalogueFields.seva)) return value; break;
     case 'opendna': if (rows(value, catalogueFields.opendna)) return value; break;
   }
-  throw new RepositoryCatalogueShapeError();
+  throw businessError('REPOSITORY_CATALOGUE_INVALID');
 }

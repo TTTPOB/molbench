@@ -12,7 +12,7 @@
     "@molbench/config": "workspace:*",
     "@molbench/core": "workspace:*",
     "@molbench/protocol": "workspace:*",
-    "@molbench/utils": "workspace:*",
-    "esbuild": "^0.28.2"
+    "@molbench/ui": "workspace:*",
+    "@molbench/utils": "workspace:*"
   }
 }

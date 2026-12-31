@@ -4,12 +4,12 @@ import { businessErrorData } from '@molbench/protocol/errors';
 import { errorDisplayMessage } from '@molbench/i18n';
 import React from 'react';
 import { fromDisplay, toDisplay, validateSpan } from '@molbench/protocol/coordinates';
-import useLatestCallback from '@molbench/ui/hooks/useLatestCallback';
 import { Alert, Box, Button, FormControl, InputLabel, MenuItem, Select, Stack, TextField, Typography, useMediaQuery } from '@mui/material';
 import useBackendRoute from '@molbench/ui/hooks/useBackendRoute';
 import useHttpClient from '@molbench/ui/hooks/useHttpClient';
 import { compareMaterials, compareMaterialCds, comparisonCdsOptions, comparisonLocation, comparisonAaWindow } from '@molbench/core/materialComparison';
 import ToolPanel from '@molbench/ui/components/ToolPanel';
+import { SequenceDirectionField } from '@molbench/ui/components/form/DirectionField';
 import MaterialComparisonViewer from './MaterialComparisonViewer.tsx';
 
 const kindNames = (): Record<string, string> => ({ dna: t('collab:documentSessions.independentDna'), material: t('collab:shared.readOnlyMaterial'), node: t('collab:materialComparison.source.node'), version: t('collab:materialComparison.source.version'), draft: t('collab:materialComparison.source.draft'), parent: t('collab:materialComparison.source.parent') });
@@ -19,7 +19,7 @@ type CdsComparison = Awaited<ReturnType<typeof compareMaterialCds>>;
 type Source = Parameters<typeof comparisonCdsOptions>[0] & { key: string; kind?: string };
 type Side = Parameters<typeof comparisonLocation>[1];
 type Group = Comparison['differenceGroups'][number];
-type Props = { titleProvidedBy?: string; sources?: Source[]; sourcePrefixes?: ReadonlyMap<string, string>; initialLeftKey?: string; initialRightKey?: string;
+type Props = { comparison: ComparisonOwner; titleProvidedBy?: string; sourcePrefixes?: ReadonlyMap<string, string>;
   onBackToSearch?: () => void;
   onLocate?: (location: NonNullable<ReturnType<typeof comparisonLocation>>) => unknown;
   onClose?: () => void; };
@@ -32,20 +32,61 @@ const mappingLabel = (mappings: Comparison['leftMappings'], source: Comparison['
   ? t('collab:materialComparison.mapping', { v1: source.strand * mappings[0].strand === 1 ? t('collab:materialComparison.forwardOriginal') : t('collab:materialComparison.reverseOriginal'), v2: mappings[0].rotation })
   : mappings.length ? t('collab:materialComparison.multipleMappings', { v1: mappings.length }) : t('collab:materialComparison.fullMappingUnknown');
 
-/** Owns ephemeral comparison only. The host owns navigation and draft gates. */
-export default function MaterialComparisonPanel({ titleProvidedBy, sources = [], sourcePrefixes, initialLeftKey, initialRightKey, onBackToSearch, onLocate, onClose }: Props) {
+export type MaterialComparisonSource = Source;
+type SourceResolver = (leftKey: string, rightKey: string) => Source[];
+const sideInput = (key = '') => ({ key, basis: '', mode: 'full', start: '', end: '', strand: 1, cds: '' });
+type SideInput = ReturnType<typeof sideInput>;
+type Outcome = {
+  result: Comparison | null;
+  cdsResult: CdsComparison | null;
+  pending: symbol | null;
+  error: ReturnType<typeof businessErrorData> | string;
+  selectedGroup: Group | null;
+  selectedComparison: Comparison | null;
+};
+const emptyOutcome: Outcome = { result: null, cdsResult: null, pending: null, error: '', selectedGroup: null, selectedComparison: null };
+
+function useResolvedSide(input: SideInput, sources: Source[]) {
+  const source = sources.find(s => s.key === input.key);
+  const data = source?.sequenceData;
+  const basis = React.useMemo(() => data ? analysisInputKey(data) : '', [data]);
+  if (!source && input.key) return { source, input: sideInput() };
+  return { source, input: basis === input.basis ? input : { ...input, basis, cds: '' } };
+}
+
+/** One workspace comparison. Only its chosen inputs, not the menu or the active view, own a response. */
+export function useMaterialComparison(resolveSources: SourceResolver, currentKey: string | undefined, open: boolean) {
+  const [state, setState] = React.useState(() => ({ ...emptyOutcome, initialized: open,
+    left: sideInput(), right: sideInput(open ? currentKey : '') }));
+  const firstOpen = open && !state.initialized;
+  const rightInput = firstOpen ? sideInput(currentKey) : state.right;
+  const sources = open || state.left.key || rightInput.key ? resolveSources(state.left.key, rightInput.key) : [];
+  const left = useResolvedSide(state.left, sources), right = useResolvedSide(rightInput, sources);
+  // Reconcile before rendering children, including when the panel is closed during an edit.
+  if (firstOpen || left.input !== state.left || right.input !== state.right) {
+    setState({ ...emptyOutcome, initialized: true, left: left.input, right: right.input });
+  }
+  const selectPair = (leftKey: string, rightKey = '') => {
+    setState(previous => previous.left.key === leftKey && previous.right.key === rightKey ? previous : {
+      ...emptyOutcome, initialized: true, left: sideInput(leftKey), right: sideInput(rightKey),
+    });
+  };
+  return { sources, left: left.source, right: right.source, state, setState, selectPair };
+}
+
+type ComparisonOwner = ReturnType<typeof useMaterialComparison>;
+export default function MaterialComparisonPanel({ titleProvidedBy, comparison, sourcePrefixes, onBackToSearch, onLocate, onClose }: Props) {
   useTranslation('collab');
   const backendRoute = useBackendRoute(), httpClient = useHttpClient();
-  const [leftKey, setLeftKey] = React.useState(initialLeftKey ?? '');
-  const [rightKey, setRightKey] = React.useState(initialRightKey ?? '');
-  const [ranges, setRanges] = React.useState({ left: { mode: 'full', start: '', end: '' }, right: { mode: 'full', start: '', end: '' } });
-  const [strands, setStrands] = React.useState({ left: 1, right: 1 });
-  const [result, setResult] = React.useState<Comparison | null>(null), [cdsResult, setCdsResult] = React.useState<CdsComparison | null>(null);
-  const [leftCds, setLeftCds] = React.useState(''), [rightCds, setRightCds] = React.useState('');
-  const [pending, setPending] = React.useState(false), [error, setError] = React.useState<ReturnType<typeof businessErrorData> | string>('');
-  const [selectedColumn, setSelectedColumn] = React.useState<number | null>(null), [selectedGroup, setSelectedGroup] = React.useState<Group | null>(null);
-  const [selectedComparison, setSelectedComparison] = React.useState<Comparison | CdsComparison | null>(null);
-  const generation = React.useRef(0);
+  const { sources, left, right, state, setState } = comparison;
+  const { result, cdsResult, error, selectedGroup, selectedComparison } = state;
+  const pending = !!state.pending;
+  const selectedColumn = selectedGroup?.span.start ?? null;
+  const leftCds = state.left.cds, rightCds = state.right.cds;
+  const changeInput = (side: Side, patch: Partial<SideInput>) => {
+    const input = patch.key === undefined ? { ...state[side], ...patch } : sideInput(patch.key);
+    setState({ ...state, ...emptyOutcome, [side]: input, result: patch.cds === undefined ? null : result });
+  };
   const resultHeading = React.useRef<HTMLHeadingElement>(null);
   const cdsResultHeading = React.useRef<HTMLHeadingElement>(null);
   // Reveal each newly completed comparison once, not on unrelated renders or user scrolling.
@@ -55,68 +96,54 @@ export default function MaterialComparisonPanel({ titleProvidedBy, sources = [],
   React.useLayoutEffect(() => {
     if (cdsResult) cdsResultHeading.current?.scrollIntoView?.({ block: 'start', inline: 'nearest' });
   }, [cdsResult]);
-  const sourceBasis = analysisInputKey(sources);
-  const left = sources.find(s => s.key === leftKey), right = sources.find(s => s.key === rightKey);
   const leftOptions = left ? comparisonCdsOptions(left) : [], rightOptions = right ? comparisonCdsOptions(right) : [];
-  // Source content/selection changes invalidate work, not an equivalent sources array identity.
-  const resetComparison = useLatestCallback(() => {
-    generation.current++;
-    setResult(null); setCdsResult(null); setSelectedGroup(null); setSelectedColumn(null); setPending(false); setError('');
-    if (!sources.some(s => s.key === leftKey)) setLeftKey('');
-    if (!sources.some(s => s.key === rightKey)) setRightKey('');
-    const requestGeneration = generation;
-    return () => { requestGeneration.current++; };
-  });
-  React.useEffect(() => resetComparison(), [sourceBasis, leftKey, rightKey, ranges, strands, resetComparison]);
-  React.useEffect(() => { setCdsResult(null); setLeftCds(''); setRightCds(''); }, [sourceBasis, leftKey, rightKey]);
   const align: Parameters<typeof compareMaterials>[0]['align'] = async request => (await httpClient.post<Awaited<ReturnType<Parameters<typeof compareMaterials>[0]['align']>>>(backendRoute('align_sanger'), request)).data;
   const input = (side: Side) => {
-    const source = side === 'left' ? left : right, range = ranges[side];
+    const source = side === 'left' ? left : right, range = state[side];
     if (!source) throw new Error(t('collab:materialComparison.selectMaterials'));
     const context = { length: source.sequenceData.sequence.length, circular: !!source.sequenceData.circular };
-    const value = { ...source, strand: strands[side] };
+    const value = { ...source, strand: range.strand };
     if (range.mode === 'full') delete value.span;
     else value.span = validateSpan(fromDisplay({ start: Number(range.start), end: Number(range.end) }, context), context);
     return value;
   };
   const run = async (cds = false) => {
-    const token = ++generation.current;
-    setPending(true); setError(''); setSelectedGroup(null); setSelectedColumn(null);
-    if (cds) setCdsResult(null); else { setResult(null); setCdsResult(null); }
+    const token = Symbol();
+    setState({ ...state, ...emptyOutcome, pending: token, result: cds ? result : null });
+    const finish = (outcome: Partial<Outcome>) => setState(current => current.pending === token
+      ? { ...current, ...outcome, pending: null } : current);
     try {
       if (cds) {
         const a = leftOptions.find(o => o.key === leftCds), b = rightOptions.find(o => o.key === rightCds);
         if (!left || !right || !a || !b) throw new Error(t('collab:materialComparison.selectMaterials'));
         const comparison = await compareMaterialCds({ left, right, leftFeature: a.feature, rightFeature: b.feature, align });
-        if (generation.current === token) setCdsResult(comparison);
+        finish({ cdsResult: comparison });
       } else {
         const comparison = await compareMaterials({ left: input('left'), right: input('right'), align });
-        if (generation.current === token) setResult(comparison);
+        finish({ result: comparison });
       }
-    } catch (e) { if (generation.current === token) setError(businessErrorData(e)); }
-    finally { if (generation.current === token) setPending(false); }
+    } catch (e) { finish({ error: businessErrorData(e) }); }
   };
   const navigate = async (comparison: Comparison, side: Side, group: Group) => {
     const location = comparisonLocation(comparison, side, group);
     if (!location || !onLocate) return;
     try { await onLocate(location); }
-    catch (e) { setError(businessErrorData(e)); }
+    catch (e) { setState(current => current.result === comparison || current.cdsResult === comparison ? { ...current, error: businessErrorData(e) } : current); }
   };
-  const chooseGroup = (group: Group, comparison: Comparison) => { setSelectedColumn(group.span.start); setSelectedGroup(group); setSelectedComparison(comparison); };
-  const sourceControls = (side: Side, key: string, setKey: React.Dispatch<React.SetStateAction<string>>) => <Box sx={{ minWidth: 0, display: 'grid', gridRow: 'span 3', gridTemplateRows: 'subgrid', rowGap: 0 }}>
+  const chooseGroup = (group: Group, comparison: Comparison) => setState({ ...state, selectedGroup: group, selectedComparison: comparison });
+  const sourceControls = (side: Side, key: string) => <Box sx={{ minWidth: 0, display: 'grid', gridRow: 'span 3', gridTemplateRows: 'subgrid', rowGap: 0 }}>
     <FormControl fullWidth size="small"><InputLabel id={`${side}-comparison-label`}>{side === 'left' ? t('collab:materialComparison.leftMaterial') : t('collab:materialComparison.rightMaterial')}</InputLabel>
       <Select displayEmpty renderValue={key ? undefined : () => t('collab:materialComparison.select')} autoFocus={side === 'left' && !key} sx={{ '& .MuiSelect-select': { whiteSpace: 'normal', overflowWrap: 'anywhere', height: 'auto' } }}
-        labelId={`${side}-comparison-label`} label={side === 'left' ? t('collab:materialComparison.leftMaterial') : t('collab:materialComparison.rightMaterial')} value={key} onChange={e => setKey(e.target.value)} disabled={pending}>
+        labelId={`${side}-comparison-label`} label={side === 'left' ? t('collab:materialComparison.leftMaterial') : t('collab:materialComparison.rightMaterial')} value={key} onChange={e => changeInput(side, { key: e.target.value })} disabled={pending}>
         {sources.map(s => <MenuItem key={s.key} value={s.key} sx={{ whiteSpace: 'normal', overflowWrap: 'anywhere' }}>{sourcePrefixes?.get(s.key)}{s.label || s.sequenceData.name || s.key} · {kindNames()[s.kind || ''] || s.kind || 'DNA'} ({s.sequenceData.sequence.length}&nbsp;bp)</MenuItem>)}
       </Select></FormControl>
     <Stack direction="row" flexWrap="wrap" gap={0.5} sx={{ mt: 1 }}>
-      <TextField select size="small" label={t('collab:materialComparison.range', { v1: side === 'left' ? t('collab:materialComparison.left') : t('collab:materialComparison.right') })} value={ranges[side].mode} disabled={pending} onChange={e => setRanges(r => ({ ...r, [side]: { ...r[side], mode: e.target.value } }))} sx={{ flex: '1 1 120px', minWidth: 0, '& .MuiSelect-select': { whiteSpace: 'normal', overflowWrap: 'anywhere', height: 'auto' } }}>
+      <TextField select size="small" label={t('collab:materialComparison.range', { v1: side === 'left' ? t('collab:materialComparison.left') : t('collab:materialComparison.right') })} value={state[side].mode} disabled={pending} onChange={e => changeInput(side, { mode: e.target.value })} sx={{ flex: '1 1 120px', minWidth: 0, '& .MuiSelect-select': { whiteSpace: 'normal', overflowWrap: 'anywhere', height: 'auto' } }}>
         <MenuItem value="full">{t('collab:materialComparison.fullDna')}</MenuItem><MenuItem value="range">{t('collab:materialComparison.specifiedRange')}</MenuItem></TextField>
-      <TextField select size="small" label={t('collab:materialComparison.direction', { v1: side === 'left' ? t('collab:materialComparison.left') : t('collab:materialComparison.right') })} value={strands[side]} disabled={pending} onChange={e => setStrands(s => ({ ...s, [side]: Number(e.target.value) }))} sx={{ flex: '1 1 120px', minWidth: 0, '& .MuiSelect-select': { whiteSpace: 'normal', overflowWrap: 'anywhere', height: 'auto' } }}>
-        <MenuItem value={1}>{t('collab:shared.forward5to3')}</MenuItem><MenuItem value={-1}>{t('collab:shared.reverseComplement5to3')}</MenuItem></TextField>
+      <SequenceDirectionField showEnds label={t('collab:materialComparison.direction', { v1: side === 'left' ? t('collab:materialComparison.left') : t('collab:materialComparison.right') })} value={state[side].strand} disabled={pending} onChange={strand => changeInput(side, { strand })} />
     </Stack>
-    {ranges[side].mode === 'range' && <Stack direction="row" gap={0.5} sx={{ mt: 1 }}>{(['start', 'end'] satisfies ('start' | 'end')[]).map(field => <TextField key={field} size="small" type="number" label={t('collab:materialComparison.coordinate', { v1: side === 'left' ? t('collab:materialComparison.left') : t('collab:materialComparison.right'), v2: field === 'start' ? t('collab:materialComparison.start') : t('collab:materialComparison.end') })} value={ranges[side][field]} disabled={pending}
-      onChange={e => setRanges(r => ({ ...r, [side]: { ...r[side], [field]: e.target.value } }))} />)}</Stack>}
+    {state[side].mode === 'range' && <Stack direction="row" gap={0.5} sx={{ mt: 1 }}>{(['start', 'end'] satisfies ('start' | 'end')[]).map(field => <TextField key={field} size="small" type="number" label={t('collab:materialComparison.coordinate', { v1: side === 'left' ? t('collab:materialComparison.left') : t('collab:materialComparison.right'), v2: field === 'start' ? t('collab:materialComparison.start') : t('collab:materialComparison.end') })} value={state[side][field]} disabled={pending}
+      onChange={e => changeInput(side, { [field]: e.target.value })} />)}</Stack>}
   </Box>;
   const differenceList = (comparison: Comparison) => <Box sx={{ maxHeight: 190, overflow: 'auto', mt: 1 }}>
     {comparison.differenceGroups.length === 0 ? <Alert severity="info">{t('collab:materialComparison.noDifferences', { v1: comparison.equivalent ? t('collab:materialComparison.equivalentRotation') : '' })}</Alert>
@@ -136,7 +163,7 @@ export default function MaterialComparisonPanel({ titleProvidedBy, sources = [],
     compact="vertical" actions={!bottomDrawer && actions}>
     <Stack gap={1.5} sx={{ minWidth: 0 }}>
       <Box sx={{ display: 'grid', gap: 1, gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 212px), 1fr))' }}>
-        {sourceControls('left', leftKey, setLeftKey)}{sourceControls('right', rightKey, setRightKey)}
+        {sourceControls('left', state.left.key)}{sourceControls('right', state.right.key)}
       </Box>
       {bottomDrawer && <Stack direction="row" justifyContent="flex-end" gap={1} flexWrap="wrap">{actions}</Stack>}
       <Typography variant="body2" color="text.secondary">{t('collab:materialComparison.alignmentHint')}</Typography>
@@ -152,7 +179,7 @@ export default function MaterialComparisonPanel({ titleProvidedBy, sources = [],
       {left && right && <Box sx={{ borderTop: 1, borderColor: 'divider', pt: 1 }}>
         <Typography component="h4" variant="subtitle2">{t('collab:materialComparison.cdsTitle')}</Typography>
         <Typography variant="body2">{t('collab:materialComparison.cdsHint')}</Typography>
-        <Stack direction="column" gap={1} sx={{ my: 1 }}>{([['left', leftCds, setLeftCds, leftOptions], ['right', rightCds, setRightCds, rightOptions]] satisfies [Side, string, React.Dispatch<React.SetStateAction<string>>, ReturnType<typeof comparisonCdsOptions>][]).map(([side, key, setter, options]) => <TextField key={side} select fullWidth size="small" label={t('collab:materialComparison.correspondingCds', { v1: side === 'left' ? t('collab:materialComparison.left') : t('collab:materialComparison.right') })} value={key} disabled={pending} onChange={e => { setter(e.target.value); setCdsResult(null); }}>
+        <Stack direction="column" gap={1} sx={{ my: 1 }}>{([['left', leftCds, leftOptions], ['right', rightCds, rightOptions]] satisfies [Side, string, ReturnType<typeof comparisonCdsOptions>][]).map(([side, key, options]) => <TextField key={side} select fullWidth size="small" label={t('collab:materialComparison.correspondingCds', { v1: side === 'left' ? t('collab:materialComparison.left') : t('collab:materialComparison.right') })} value={key} disabled={pending} onChange={e => changeInput(side, { cds: e.target.value })}>
           <MenuItem value="">{t('collab:materialComparison.select')}</MenuItem>{options.map(option => <MenuItem key={option.key} value={option.key}>{option.label}</MenuItem>)}
         </TextField>)}</Stack>
         {(!leftOptions.length || !rightOptions.length) && <Typography variant="body2" color="text.secondary">{t('collab:materialComparison.missingCds')}</Typography>}

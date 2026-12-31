@@ -1,9 +1,10 @@
+import { sequenceSummary } from '../sequenceSummary.ts';
+import { recordMolecule } from '@molbench/utils/sequenceRecord';
 import type { Primer, Span } from '@molbench/protocol/schema';
 import { equal } from '../document/shared.ts';
 import { businessError } from '@molbench/protocol/errors';
 import { validateSpanShape } from '@molbench/protocol/coordinates';
-import type { ValidatedProject } from '../document/projectEnvelope.ts';
-import { validateProject } from '../document/projectEnvelope.ts';
+import { type ValidatedProject, validateProject } from '../document/projectModel.ts';
 import { applyOperationCandidate } from '../document/editAdapter.ts';
 import { retainReplayRecipe } from '../document/replayProvenance.ts';
 import { computeOperationCandidates } from '../executeOperation.ts';
@@ -173,4 +174,11 @@ export async function prepareOperationTask({ project: original, command, request
     };
   });
   return { status: 'ready' as const, candidates, warnings: allWarnings, method: computed.method, label: computed.label, inputs: computed.inputs };
+}
+
+type ReadyOperationTask = Extract<Awaited<ReturnType<typeof prepareOperationTask>>, { status: 'ready' }>;
+export function operationTaskPreviewCandidate(candidate: ReadyOperationTask['candidates'][number]) {
+  return { candidateId: crypto.randomUUID(), kind: 'project' as const, project: candidate.project, outputId: candidate.outputId,
+    outputIds: candidate.outputIds, steps: candidate.steps, sequence: candidate.sequence, source: candidate.source,
+    label: candidate.label, warnings: candidate.warnings, ...sequenceSummary(candidate.sequence, recordMolecule(candidate.sequence)) };
 }

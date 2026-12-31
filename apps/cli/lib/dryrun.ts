@@ -1,4 +1,4 @@
-import { CliError, EXIT } from './errors.ts';
+import { CliError, EXIT, systemCode } from './errors.ts';
 import { dryRunMode, isDeletionCommand } from './registry.ts';
 
 import type { OperationName } from '@molbench/protocol/operations';
@@ -44,8 +44,8 @@ export async function runDryRun({ name, params, state, client, documentKey }: { 
     await client.command('discardPreview', { documentKey }, {});
   } catch (cause) {
     if (!(cause instanceof Error)) throw cause;
-    const error: Error & { code?: unknown } = cause;
-    throw new CliError('CLI_DRY_RUN_NOT_DISCARDED', { params: { documentKey, reason: error.code }, exitCode: EXIT.command });
+
+    throw new CliError('CLI_DRY_RUN_NOT_DISCARDED', { params: { documentKey: String(documentKey), reason: systemCode(cause) }, exitCode: EXIT.command });
 
   }
   return summarize(name, previewName, documentKey, result);

@@ -10,16 +10,17 @@ import Redo from '@mui/icons-material/Redo';
 import OperationTypeIcon, { historyOperationType } from '@molbench/ui/components/OperationTypeIcon';
 
 import ToolPanel from '@molbench/ui/components/ToolPanel';
-import type { ValidatedProject } from '@molbench/core/document/projectEnvelope';
+import type { ValidatedProject } from '@molbench/core/document/projectModel';
 import { historyEntryTitle } from '../operations/candidateLabels.ts';
-import type { Draft, Entry, History, Molecule } from '@molbench/protocol/schema';
+import { sameContent } from '@molbench/core/document/shared';
+import { MOLECULE_ANNOTATION_COLLECTIONS, type Draft, type Entry, type History, type Molecule } from '@molbench/protocol/schema';
 
 export function historyDisplayRows(entries: History['entries'], project?: ValidatedProject, translate = t) {
   return entries.map((entry, index) => ({ ...entry, index, label: historyEntryTitle(entry, project, translate), at: entry.timestamp, isDraft: !!entry.hasDraft }));
 }
 
 type HistoryRow = ReturnType<typeof historyDisplayRows>[number] & { targetName?: Molecule['name']; groupLabel?: string };
-type DraftView = Partial<Pick<Draft, 'targetId' | 'primerChanges'>> & {
+type DraftView = Partial<Pick<Draft, 'targetId' | 'primerChanges' | 'baseSequenceData' | 'sequenceData'>> & {
   targetName?: Molecule['name']; inPlace?: boolean; createsSequence?: boolean; hasDownstream?: boolean; hasChanges?: boolean;
 };
 type DraftAction = () => void | Promise<unknown>;
@@ -31,7 +32,7 @@ type PanelProps = Omit<DraftControlProps, 'draft' | 'onEditPrimer'> & {
 } & ({ showDraftControls: false; draft?: DraftView | boolean | null } | { showDraftControls?: true; draft?: DraftView | null });
 type NavigationProps = {
   history: { canUndo: boolean; canRedo: boolean; requiresDraftResolution?: boolean };
-  disabled?: boolean; onStep: (delta: -1 | 1) => void;
+  disabled?: boolean; historyPending?: () => boolean; onStep: (delta: -1 | 1) => void;
 };
 
 const formatTime = (at: Entry['timestamp']) => {
@@ -45,12 +46,13 @@ const errorText = errorDisplayMessage;
 // Descriptors are projected by historyDisplayRows; supplied string titles stay saved user data.
 const entryLabel = (entry: HistoryRow, position: number) => entry.label ?? historyEntryTitle(entry) ?? t('collab:history.step', { v1: position + 1 });
 
-export function HistoryNavigation({ history, disabled = false, onStep }: NavigationProps) {
+export function HistoryNavigation({ history, disabled = false, historyPending, onStep }: NavigationProps) {
   useTranslation('collab');
   const reasonId = useId();
   const enabled = (id: string) => !disabled && (id === 'undo' ? history.canUndo : history.canRedo);
   useCommandShortcuts(historyShortcuts, id => {
-    if (!enabled(id)) return;
+    // A queued Undo can create the first Redo before the toolbar has its receipt.
+    if (disabled || (!enabled(id) && !historyPending?.())) return;
     onStep(id === 'undo' ? -1 : 1);
   }, acceptsSequenceShortcut, enabled);
   const showReason = history?.requiresDraftResolution && !history.canRedo;
@@ -164,6 +166,42 @@ export default function HistoryPanel(props: PanelProps) {
   </ToolPanel>;
 }
 
+// Compare the current draft with its original baseline, not the last step or a truncated event log.
+function annotationChanges(before: Molecule, after: Molecule) {
+  let added = 0, removed = 0, modified = 0;
+  for (const key of MOLECULE_ANNOTATION_COLLECTIONS) {
+    if (before[key] === after[key]) continue;
+    const original = new Map(Object.values(before[key] ?? {}).map(item => [String(item.id), item]));
+    for (const item of Object.values(after[key] ?? {})) {
+      const id = String(item.id), previous = original.get(id);
+      if (!previous) added++;
+      else if (!sameContent(previous, item)) modified++;
+      original.delete(id);
+    }
+    removed += original.size;
+  }
+  return { added, removed, modified };
+}
+
+function MoleculeDraftSummary({ draft }: { draft: DraftView }) {
+  const { baseSequenceData: before, sequenceData: after } = draft;
+  const annotations = useMemo(() => before && after && annotationChanges(before, after), [before, after]);
+  if (!draft.hasChanges) return t('collab:history.noChanges');
+  const changes: string[] = [];
+  if (before && after) {
+    if (before.sequence !== after.sequence) changes.push(t('collab:history.draftSequence'));
+    if (!!before.circular !== !!after.circular) changes.push(after.circular ? t('collab:history.draftCircular') : t('collab:history.draftLinear'));
+    if (before.overhang_crick_3prime !== after.overhang_crick_3prime || before.overhang_watson_3prime !== after.overhang_watson_3prime
+      || !sameContent(before.endChemistry, after.endChemistry)) changes.push(t('collab:history.draftEnds'));
+    if (before.name !== after.name) changes.push(t('collab:history.draftRename'));
+  }
+  if (annotations?.added) changes.push(t('collab:history.draftAdded', { count: annotations.added }));
+  if (annotations?.removed) changes.push(t('collab:history.draftRemoved', { count: annotations.removed }));
+  if (annotations?.modified) changes.push(t('collab:history.draftModified', { count: annotations.modified }));
+  if (draft.primerChanges?.length) changes.push(t('collab:history.draftPrimers', { count: draft.primerChanges.length }));
+  return changes.length ? t('collab:history.draftSummary', { changes: changes.join(t('collab:shared.listSeparator')) }) : t('collab:history.draftPending');
+}
+
 /** Shared draft actions can sit beside the editor without duplication in history. */
 export function DraftControls({ draft, disabled = false, onConfirm, onCancel, onError, onEditPrimer }: DraftControlProps) {
   useTranslation('collab');
@@ -190,7 +228,8 @@ export function DraftControls({ draft, disabled = false, onConfirm, onCancel, on
     returnFocus.current = (active instanceof HTMLElement || active instanceof SVGElement) && active.closest('[data-editor-interaction-root]') ? active : null;
   }}>
     <Stack spacing={0.5}>
-      <Typography variant="body2">{t('collab:history.draftHint', { v1: draft.targetName ? `「${draft.targetName}」` : '', v2: draft.targetId != null ? ` #${draft.targetId}` : '', v3: !draft.hasChanges ? t('collab:history.noChanges') : '' })}</Typography>
+      <Typography variant="body2">{draft.inPlace ? <MoleculeDraftSummary draft={draft} />
+        : t('collab:history.draftHint', { v1: draft.targetName ? `「${draft.targetName}」` : '', v2: draft.targetId != null ? ` #${draft.targetId}` : '', v3: !draft.hasChanges ? t('collab:history.noChanges') : '' })}</Typography>
       <Stack direction="row" spacing={1}>
         <Tooltip title={draft.hasChanges ? confirmationHint : ''}><span>
         <Button size="small" variant="contained" data-testid="history-confirm" disabled={disabled || pending || !draft.hasChanges} onClick={() => invoke(onConfirm, 'confirm')}>{draft.inPlace ? t('collab:documentSessions.confirm') : draft.createsSequence ? t('collab:history.confirmDerived') : t('collab:history.confirmPrimers')}</Button>

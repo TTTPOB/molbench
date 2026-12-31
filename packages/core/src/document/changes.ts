@@ -1,7 +1,6 @@
 import type { Change, Op, PathSegment } from '@molbench/protocol/schema';
 import { assertChangePayloads } from '@molbench/protocol/messageCodec';
-import type { Refine } from './projectEnvelope.ts';
-import { CoreError } from './shared.ts';
+import { CoreError, integer, objectRecord, type Refine } from './shared.ts';
 
 type OpenValues<Operation> = Operation extends { o: 'set' } ? Refine<Operation, { v: unknown }> : Operation extends { o: 'lsp' } ? Refine<Operation, { ins: unknown[] }> : Operation;
 type DeltaOp = OpenValues<Op>;
@@ -10,8 +9,6 @@ declare const deltaSource: unique symbol;
 export type Delta<Value> = RawDelta & { readonly [deltaSource]: (value: Value) => Value };
 type DeltaOps<Value> = DeltaOp[] & Pick<Delta<Value>, typeof deltaSource>;
 type ChangeRoot = Parameters<typeof assertChangePayloads>[1];
-const integer = (value: unknown): value is number => Number.isInteger(value);
-const record = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object';
 
 // One change format for every stored history step, manual-edit projection and
 // inverse: a flat op list. Paths are JSON arrays of object keys / array indexes.
@@ -167,7 +164,7 @@ function requireString(node: unknown, op: Record<string, unknown>): asserts node
 }
 
 function applyOp(root: unknown, op: unknown): unknown {
-  if (!record(op)) invalid('Change op must be an object', { op });
+  if (!objectRecord(op)) invalid('Change op must be an object', { op });
   requirePath(op);
   switch (op.o) {
     case 'set':

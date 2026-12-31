@@ -1,8 +1,9 @@
-import { businessError, businessErrorData } from '@molbench/protocol/errors';
+import { businessError, businessErrorData, decodeBusinessError } from '@molbench/protocol/errors';
+import type { ReferenceChain, ReferenceIssue, ReferenceObservation } from './referenceObservation.ts';
 import type { Molecule, ProjectReference, ProjectReferenceKind, ReferenceHintQuery, ReferenceHints } from '@molbench/protocol/schema';
 import { annotationOnlyChange } from './editAdapter.ts';
-import { CoreError, sameContent } from './shared.ts';
-import type { ValidatedProject } from './projectEnvelope.ts';
+import { sameContent } from './shared.ts';
+import type { ValidatedProject } from './projectModel.ts';
 import { parseProjectArchive } from './projectArchive.ts';
 import { referenceSnapshot, type ReferenceArchiveBytes, type ReferenceSnapshot } from './referenceSnapshot.ts';
 import { MATERIAL_FINGERPRINT_VERSION } from './materialFingerprint.ts';
@@ -24,25 +25,6 @@ export type ReferenceEdge = { sourceId: number; reference: ReferenceLocator & { 
   'material_digest' | 'digest_version' | 'accepted_target_id'>> };
 type Edge = ReferenceEdge & { molecule?: Molecule };
 
-type ReferenceChain = 'verified' | 'changed' | 'incomplete' | 'invalid';
-type ReferenceIssue = ReturnType<typeof businessErrorData> & { status: 'missing' | 'inaccessible' | 'invalid'; pathChain: ReferenceLocation[] };
-export type ReferenceObservation = {
-  sourceId: number;
-  locator: ReferenceLocator;
-  location?: ReferenceLocation;
-  kind: ProjectReferenceKind;
-  direct: 'matches' | 'changed' | null;
-  changeReason?: 'target-replaced' | 'material-changed';
-  materialLayer?: 'sequence' | 'attachments';
-  chain: ReferenceChain;
-  accepted: { targetId?: number; digest?: string; digestVersion?: number };
-  relocationCandidates?: ReferenceLocation[];
-  locationUpdated?: boolean;
-  observed?: { targetId: number; digest: string; digestVersion: number };
-  issue?: ReferenceIssue;
-  chainIssue?: ReferenceIssue;
-};
-
 type Entry = { observation: ReferenceObservation; snapshot?: ReferenceSnapshot; longest: ReferenceLocation[]; reusable: boolean; identities: Set<string> };
 const rank: Record<ReferenceChain, number> = { verified: 0, changed: 1, incomplete: 2, invalid: 3 };
 export const projectReferenceEdges = (project: ValidatedProject) => project.strategy.sources.flatMap(source => source.project_reference
@@ -50,8 +32,7 @@ export const projectReferenceEdges = (project: ValidatedProject) => project.stra
 const referencesOf = (project: ValidatedProject): Edge[] => projectReferenceEdges(project).map(edge => ({ ...edge,
   molecule: project.strategy.sequences.find(record => record.id === edge.sourceId)?.molecular_content }));
 export const isStructuralReferenceError = (code: string) => code === 'REFERENCE_CYCLE' || code === 'REFERENCE_DEPTH_LIMIT';
-const knownFailure = (error: unknown): boolean => error instanceof CoreError
-  || (error instanceof Error && 'code' in error && typeof error.code === 'string' && 'params' in error);
+const knownFailure = (error: unknown) => error instanceof Error && decodeBusinessError(error) !== null;
 const issue = (status: ReferenceIssue['status'], pathChain: ReferenceLocation[], error: unknown): ReferenceIssue =>
   ({ ...businessErrorData(error), status, pathChain });
 const prefixIssue = (holder: ReferenceLocation, problem: ReferenceIssue) => ({ ...problem, pathChain: [holder, ...problem.pathChain] });
@@ -177,13 +158,12 @@ async function walkReferenceGraph({ holder, read, identify, hints, followDirect 
     }
     observation.location = location;
     branchIdentities.add(key);
-    const rejectGraph = (code: string, params?: Record<string, unknown>) => {
-      const failure = businessError(code, params);
+    const rejectGraph = (failure: import('@molbench/protocol/errors').BusinessError) => {
       structural.push(issue('invalid', [...ancestry, location], failure));
       return stop(issue('invalid', [location], failure), [location], false);
     };
-    if (active.has(key)) return rejectGraph('REFERENCE_CYCLE');
-    if (depth > MAX_REFERENCE_DEPTH) return rejectGraph('REFERENCE_DEPTH_LIMIT', { limit: MAX_REFERENCE_DEPTH });
+    if (active.has(key)) return rejectGraph(businessError('REFERENCE_CYCLE'));
+    if (depth > MAX_REFERENCE_DEPTH) return rejectGraph(businessError('REFERENCE_DEPTH_LIMIT', { limit: MAX_REFERENCE_DEPTH }));
 
     loaded ??= await load(location, key);
     if (loaded.problem) return stop({ ...loaded.problem, pathChain: [location] }, [location]);

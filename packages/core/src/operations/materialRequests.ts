@@ -1,10 +1,12 @@
+import { getNextUniqueId } from '../document/projectGraph.ts';
 import type { Source } from '@molbench/protocol/schema';
 import type { AlgorithmRequest } from '@molbench/utils/sequenceFiles';
 import { readDto } from '@molbench/protocol/messageCodec';
-import { validateSourceCuts, type ValidatedProject } from '../document/projectEnvelope.ts';
+import { validateSourceCuts, type ValidatedProject } from '../document/projectModel.ts';
 import { readAlgorithmResponse } from '../runtime/api.ts';
 import { readAlgorithmError } from '@molbench/utils/error2String';
-import { molecule } from '../builders/index.ts';
+import { molecule, project as buildProject } from '../builders/index.ts';
+import { createTimeline } from '../document/timeline.ts';
 import { moleculeRecord, recordMolecule } from '@molbench/utils/sequenceRecord';
 import type { SequencedMolecule } from '@molbench/utils/sequenceValidation';
 import { metadataLossNotices } from '@molbench/utils/metadataLosses';
@@ -54,9 +56,9 @@ export function buildMaterialRequest(project: ValidatedProject, { method, target
   if (!object(supplied)) throw businessError('INVALID_REQUEST', {}, { field: 'source' });
   if (!object(f)) throw businessError('INVALID_REQUEST', {}, { field: 'formValues' });
   const currentSource = targetSourceId === undefined ? supplied : project.strategy.sources.find(s => s.id === targetSourceId);
-  if (!currentSource) throw businessError('STEP_NOT_FOUND', { v0: targetSourceId });
+  if (!currentSource) throw businessError('STEP_NOT_FOUND', { v0: targetSourceId ?? '?' });
   const retainedSource = readDto('Source', { input: [], restriction_enzymes: [], assembly: [], recombinases: [], options: [], ...currentSource, ...(supplied.output_name !== undefined ? { output_name: supplied.output_name } : {}) }, 'source');
-  const sourceId = targetSourceId ?? Math.max(0, ...[project.strategy.sources, project.strategy.sequences, project.strategy.primers].flatMap(entries => entries.map(x => x.id))) + 1;
+  const sourceId = targetSourceId ?? getNextUniqueId(project.strategy);
   const params: Record<string, unknown> = {};
   const finish = <Endpoint extends string, Data, Descriptor>(endpoint: Endpoint, requestData: Data, descriptor: Descriptor, requestParams = params, origin?: ReturnType<typeof fileDescriptor>) => ({
     method: endpoint, requestData, params: requestParams, retainedSource, sourceId, targetSourceId, family: method,
@@ -142,7 +144,7 @@ export function buildMaterialRequest(project: ValidatedProject, { method, target
       if (!primers.every((primer): primer is NonNullable<typeof primer> => Boolean(primer))) throw businessError('COLLECTION_PRIMER_NOT_FOUND');
       const requestData = { source: { id: sourceId, ...selected }, primers };
       return finish(classNameToEndPointMap.OligoHybridizationSource, requestData, requestData);
-    } else throw businessError('UNSUPPORTED_COLLECTION_MATERIAL', { v0: selected.type });
+    } else throw businessError('UNSUPPORTED_COLLECTION_MATERIAL', { v0: selected.type ?? '?' });
   } else throw businessError('UNKNOWN_MATERIAL_METHOD', { v0: method });
 }
 
@@ -161,7 +163,11 @@ export async function requestMaterial(built: ReturnType<typeof buildMaterialRequ
   const requestData = built.requestData;
   const multipart = requestData instanceof FormData;
   const response = await request(`/api/${built.method}${query.size ? `?${query}` : ''}`, { method: 'POST',
-    ...(multipart ? {} : { headers: { 'Content-Type': 'application/json' } }), body: multipart ? requestData : JSON.stringify(requestData) });
+    ...(multipart ? {} : { headers: { 'Content-Type': 'application/json' } }), body: multipart ? requestData : JSON.stringify(requestData) })
+    .catch(cause => {
+      if (built.origin) throw businessError('SEQUENCE_READ_UNAVAILABLE', { name: built.origin.name }, { cause });
+      throw cause;
+    });
   const fileParams = built.origin ? { fileName: built.origin.name } : {};
   const details = { method: built.method, ...(built.origin ? { origin: built.origin } : {}) };
   if (!response.ok) {
@@ -172,6 +178,28 @@ export async function requestMaterial(built: ReturnType<typeof buildMaterialRequ
   const sources = raw.sources, sequences = raw.sequences;
   const parsed: Omit<typeof raw, 'sequences'> & { sequences: SequencedMolecule[] } = { ...raw, sources, sequences };
   return { raw: parsed, warning: response.headers?.get?.('x-warning') || '' };
+}
+
+export async function readMaterialFile(file: unknown, options?: Parameters<typeof requestMaterial>[1]) {
+  const { raw, warning } = await requestMaterial(buildMaterialFileRequest(file), options);
+  return { ...raw, warning };
+}
+
+/** Import complete records as independent roots, never as a synthetic operation. */
+export function materialFileEnvelope(result: Awaited<ReturnType<typeof readMaterialFile>>, kind: 'project' | 'molecule', record?: number) {
+  const count = result.sequences.length;
+  if ((kind === 'molecule' && count !== 1 && record === undefined)
+    || (record !== undefined && (!Number.isSafeInteger(record) || record < 1 || record > count))) {
+    throw businessError('CONVERT_RECORD_REQUIRED', { count });
+  }
+  const indices = record === undefined ? result.sequences.keys() : [record - 1];
+  const materials = Array.from(indices, (index, i) => ({
+    molecule: moleculeRecord(result.sequences[index], { id: i + 1 }),
+    source: { ...result.sources[index], id: i + 1, input: [] },
+  }));
+  const project = buildProject({ materials });
+  const document = kind === 'molecule' ? { kind, rootMoleculeId: 1 } : { kind };
+  return { schemaVersion: 1 as const, document, project, history: createTimeline(project), attachments: [] };
 }
 
 export async function acquireMaterial(project: ValidatedProject, command: MaterialInput, options?: Parameters<typeof requestMaterial>[1]) {

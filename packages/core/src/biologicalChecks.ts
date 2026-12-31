@@ -1,18 +1,17 @@
-import { concreteDnaNonEmpty } from '@molbench/utils/sequenceValidation';
+import { concreteDnaNonEmpty, type SequencedMolecule } from '@molbench/utils/sequenceValidation';
 import { cdsTranslationPolicy, translatedCodon } from '@molbench/utils/translation';
 import { PRIMER_BINDING_STATUS, PRIMER_BINDING_PROVENANCE } from '@molbench/protocol/primerBindingRecords';
 import { businessError } from '@molbench/protocol/errors';
 import { fromOve, splitSpan, validateSpan, validateLocation, normalizeLocation } from '@molbench/protocol/coordinates';
 import { t } from '@molbench/i18n/runtime';
 import { getReverseComplementSequenceString } from '@molbench/utils/sequenceManipulation';
-import { findSequenceMatches } from '@molbench/core/editor/search';
+import { findSequenceMatches } from '@teselagen/sequence-utils';
 import { recordMolecule } from '@molbench/utils/sequenceRecord';
 import { annotationList } from './document/sequenceDataAnnotations.ts';
 import { recordedPCR, recordedPCRBindingLength } from './document/projectGraph.ts';
-import type { Annotation, Molecule, Primer, PrimerCheck, Span } from '@molbench/protocol/schema';
-import type { ValidatedProject } from './document/projectEnvelope.ts';
+import type { Annotation, Primer, PrimerCheck, Span } from '@molbench/protocol/schema';
+import type { ValidatedProject } from './document/projectModel.ts';
 
-type SequencedMolecule = Molecule & { sequence: string };
 type SequencedPrimer = Primer & { sequence: string };
 type SequenceId = PrimerCheck['templateId'];
 type BiologyProject = Partial<Pick<ValidatedProject, 'replayRecipes' | 'pendingRecompute'>> & {
@@ -107,7 +106,7 @@ export function cdsState(data: Pick<SequencedMolecule, 'sequence' | 'circular'>,
     translation += translatedCodon(coding.slice(index, index + 3), index === 0, policy).value;
   }
   const translated = translation;
-  const state = { bases, strand, codonStart, translationTable, assumptions: { codonStart: rawStart === undefined ? 'GenBank default 1' : 'qualifier', translationTable: rawTable === undefined ? 'GenBank default standard table 1' : 'qualifier' }, translation: translated, startCodon, startCodonValid, partialCodonBases: coding === null ? null : coding.length % 3, internalStopPositions: translated === null ? null : Array.from(translated).flatMap((aa, i) => aa === '*' && i < translated.length - 1 ? [i + 1] : []), limitation: supported ? t('collab:business.CDS_TRANSLATION_SCOPE') : t('collab:business.CDS_TRANSLATION_UNSUPPORTED') };
+  const state = { bases, strand, codonStart, translationTable, assumptions: { codonStart: rawStart === undefined ? 'GenBank default 1' : 'qualifier', translationTable: rawTable === undefined ? 'GenBank default standard table 1' : 'qualifier' }, translation: translated, startCodon, startCodonValid, partialCodonBases: coding === null ? null : coding.length % 3, internalStopPositions: translated === null ? null : Array.from(translated).flatMap((aa, i) => aa === '*' && i < translated.length - 1 ? [i + 1] : []), limitation: codonStart === null ? t('collab:editChecks.invalidCodonStart') : supported ? t('collab:business.CDS_TRANSLATION_SCOPE') : t('collab:business.CDS_TRANSLATION_UNSUPPORTED') };
   // An unparseable explicit qualifier is unsupported, never a second default.
   if (codonStart === null) {
     return { ...state, codonStart, translation: null };
@@ -178,7 +177,7 @@ export function analyzeEditBiology(before: SequencedMolecule, after: SequencedMo
   const sameTemplate = before.sequence === after.sequence && !!before.circular === !!after.circular;
   const cdsInputs = (feature: Annotation) => {
     const { rawStart, rawTable } = cdsTranslationPolicy(feature);
-    return JSON.stringify([feature.location, rawStart, rawTable]);
+    return JSON.stringify({ location: feature.location, rawStart, rawTable });
   };
   const existingCds = oldFeatures.flatMap((feature, index) => {
     if (feature.type !== 'CDS') return [];
@@ -188,7 +187,7 @@ export function analyzeEditBiology(before: SequencedMolecule, after: SequencedMo
     const newState = current?.type !== 'CDS' ? null : sameTemplate && cdsInputs(feature) === cdsInputs(current)
       ? { ...oldState, assumptions: { ...oldState.assumptions }, internalStopPositions: oldState.internalStopPositions?.slice() ?? null }
       : cdsState(after, current);
-    const delta = newState && newState.codonStart !== null && oldState.codonStart !== null && [1, 2, 3].includes(newState.codonStart) && [1, 2, 3].includes(oldState.codonStart) ? (newState.bases.length - newState.codonStart + 1) - (oldState.bases.length - oldState.codonStart + 1) : null;
+    const delta = newState && newState.codonStart !== null && oldState.codonStart !== null ? (newState.bases.length - newState.codonStart + 1) - (oldState.bases.length - oldState.codonStart + 1) : null;
     return [{ featureId: feature.id ?? null, name: feature.name || 'CDS', before: oldState, after: newState, lengthDelta: delta, frameScope: 'terminal-CDS-length-only', localPhase: { status: 'not-assessed', explanation: t('collab:business.CDS_LOCAL_PHASE_NOT_ASSESSED') }, frame: newState ? (newState.translation === null || oldState.translation === null || delta === null ? 'unknown' : delta % 3 ? 'shifted' : 'in-frame') : 'removed', translationChanged: newState ? (newState.translation === null || oldState.translation === null ? null : newState.translation !== oldState.translation) : true, additionalInternalStops: newState?.internalStopPositions && oldState.internalStopPositions ? Math.max(0, newState.internalStopPositions.length - oldState.internalStopPositions.length) : null }];
   });
   const addedCds = newFeatures.flatMap((feature, index) => feature.type === 'CDS' && !oldFeatures.some((item, i) => featureKey(item, i) === featureKey(feature, index))
@@ -217,9 +216,13 @@ export function analyzeEditBiology(before: SequencedMolecule, after: SequencedMo
   }
   return { cds, primerBinding, downstream, featurePolicy };
 }
+export function cdsCheckStatus(item: ReturnType<typeof analyzeEditBiology>['cds'][number]) {
+  if (item.frame === 'shifted' || (item.additionalInternalStops ?? 0) > 0 || item.after?.startCodonValid === false) return 'fail';
+  return item.after?.translation === null ? 'unavailable' : 'checked';
+}
 export function editCheckRows(checks: ReturnType<typeof analyzeEditBiology>) {
   return [
-    ...checks.cds.map(item => ({ status: item.frame === 'shifted' || (item.additionalInternalStops !== null && item.additionalInternalStops > 0) || item.after?.startCodonValid === false ? 'fail' : 'checked', label: t('collab:business.CDS_EDIT_SUMMARY', { v0: item.name, v1: item.frame, v2: item.lengthDelta ?? '?', v3: item.before?.translation ?? 'unknown', v4: item.after?.translation ?? 'removed/unknown', v5: JSON.stringify(item.before?.internalStopPositions), v6: JSON.stringify(item.after?.internalStopPositions), v7: item.after?.startCodon ?? '?', v8: item.after?.startCodonValid ?? 'partial/unknown', v9: item.after?.translationTable ?? '?', v10: item.after?.codonStart ?? '?', v11: item.after?.limitation || 'annotation removed' }) })),
+    ...checks.cds.map(item => ({ status: cdsCheckStatus(item), label: t('collab:business.CDS_EDIT_SUMMARY', { v0: item.name, v1: item.frame, v2: item.lengthDelta ?? '?', v3: item.before?.translation ?? 'unknown', v4: item.after?.translation ?? 'removed/unknown', v5: JSON.stringify(item.before?.internalStopPositions), v6: JSON.stringify(item.after?.internalStopPositions), v7: item.after?.startCodon ?? '?', v8: item.after?.startCodonValid ?? 'partial/unknown', v9: item.after?.translationTable ?? '?', v10: item.after?.codonStart ?? '?', v11: item.after?.limitation || 'annotation removed' }) })),
     ...checks.primerBinding.map(item => ({ status: 'checked', label: t('collab:business.PRIMER_EDIT_SUMMARY', { v0: item.name, v1: item.status, v2: item.annealingSequence === null ? t('collab:business.PRIMER_SEGMENTS_UNKNOWN') : t('collab:business.PRIMER_KNOWN_SEGMENTS', { v0: item.annealingSequence, v1: item.tail === '' ? t('collab:business.KNOWN_EMPTY_TAIL') : item.tail }), v3: JSON.stringify(item.beforeLocations), v4: JSON.stringify(item.afterLocations), v5: '' }) })),
     ...checks.downstream.map(item => ({ status: 'checked', label: t('collab:business.DOWNSTREAM_EDIT_SUMMARY', { v0: item.outputId, v1: item.primerChecks.map(check => `${check.name}=${check.status}`).join(', ') || t('collab:business.NO_DIRECT_PRIMER_REFERENCES') }) })),
   ];

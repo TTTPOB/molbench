@@ -1,11 +1,10 @@
 import type { Molecule } from '@molbench/protocol/schema';
-import type { ValidatedProject } from './projectEnvelope.ts';
+import type { ValidatedProject } from './projectModel.ts';
 type TargetProject = Pick<ValidatedProject, 'target' | 'pendingRecompute' | 'keptCurrentVersion' | 'replayRecipes' | 'attachmentRefs' | 'keepInputBaselines'> & {
   strategy: Pick<ValidatedProject['strategy'], 'sources' | 'sequences' | 'primers' | 'files'>;
 };
-const integer = (value: unknown): value is number => Number.isInteger(value);
 
-import { copy, requireCore, sameContent } from './shared.ts';
+import { copy, integer, requireCore, sameContent } from './shared.ts';
 import { endGeometry, normalizeEndChemistry } from '../endState.ts';
 import { supersededMaterialIds } from '@molbench/utils/projectMaterials';
 

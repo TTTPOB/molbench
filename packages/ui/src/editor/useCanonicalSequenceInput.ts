@@ -1,10 +1,10 @@
 import { useRef, useState } from 'react';
+import { resolveSequenceSelection, selectedSequenceSpan } from './sequenceSelectionCommands';
 import type { ChangeEvent, ClipboardEvent, KeyboardEvent, TextareaHTMLAttributes } from 'react';
 import type { EditorSource } from '@molbench/core/editor/viewTypes';
 import type { EditEvent, Molecule, Span } from '@molbench/protocol/schema';
-import { contiguousSpan } from '@molbench/protocol/coordinates';
 import { errorDisplayMessage, useTranslation } from '@molbench/i18n';
-import { useWorkbenchView } from '../components/WorkbenchViewContext';
+import { useDocumentViewport, useEditorChanges, useSelectionActions } from '../components/WorkbenchViewContext';
 import useAnnotatedCopy, { readAnnotatedClipboard } from '../hooks/useAnnotatedCopy';
 
 export interface CanonicalSequenceInputOptions {
@@ -15,23 +15,20 @@ export interface CanonicalSequenceInputOptions {
 }
 
 /** The input buffer is transient; all accepted edits use the document's existing transaction gate. */
-export default function useCanonicalSequenceInput({ source, readOnly: viewportReadOnly, copyOptions, onNavigateKeyDown }: CanonicalSequenceInputOptions) {
-  const context = useWorkbenchView();
-  const inputHandler = () => viewportReadOnly ? context.getContinuingEditorInput(source.sequenceId) : context.getRecordEditorInput();
-  const readOnly = viewportReadOnly && !inputHandler();
+export default function useCanonicalSequenceInput({ source, readOnly, copyOptions, onNavigateKeyDown }: CanonicalSequenceInputOptions) {
+  const { getEditorAccess, getRecordEditorInput, onEditorRedo, onEditorUndo } = useEditorChanges();
+  const { getDocumentViewState } = useDocumentViewport();
+  const { onCanonicalSelectionChange } = useSelectionActions();
   const { t } = useTranslation();
+  const { annotationBlock, contentBlock } = getEditorAccess();
+  const contentReadOnly = readOnly || !!contentBlock;
   const [value, setValue] = useState('');
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const composing = useRef(false);
   const inputVersion = useRef(0);
-  const getSelection = () => context.getDocumentViewState()?.read('selection');
-  const selectionSpan = (): Span | null => {
-    const selection = getSelection();
-    const sequence = source.molecule.sequence;
-    return selection?.sequenceId === source.sequenceId && selection.location && typeof sequence === 'string'
-      ? contiguousSpan(selection.location, { length: sequence.length, circular: !!source.molecule.circular }) : null;
-  };
+  const getSelection = () => getDocumentViewState()?.read('selection');
+  const selectionSpan = () => selectedSequenceSpan(getSelection() ?? null, source).span;
   const selectedFragment = () => {
     const selection = getSelection();
     return selection?.sequenceId === source.sequenceId ? selection.fragment : undefined;
@@ -44,7 +41,8 @@ export default function useCanonicalSequenceInput({ source, readOnly: viewportRe
   const clipboard = useAnnotatedCopy(() => ({ molecule: source.molecule, span: selectionSpan(), fragment: selectedFragment(), copyOptions }), { keyboard: true });
   const fail = (cause: unknown) => setError(errorDisplayMessage(cause));
   const replace = async (insert: string | Molecule, explicitSpan?: Span) => {
-    const recordEditorInput = inputHandler();
+    const recordEditorInput = getRecordEditorInput();
+    if (contentBlock) { setError(t(contentBlock)); return false; }
     if (readOnly || !recordEditorInput || rejectFragmentEdit()) return false;
     const sequence = source.molecule.sequence;
     if (typeof sequence !== 'string') return false;
@@ -66,7 +64,7 @@ export default function useCanonicalSequenceInput({ source, readOnly: viewportRe
       if (insertedLength === undefined) return false;
       const start = span ? (span.end > sequence.length ? 0 : span.start) : boundary?.position;
       if (start === undefined) return false;
-      context.onCanonicalSelectionChange?.({ sequenceId: source.sequenceId, location: null, boundary: { position: start + insertedLength } }, 'user');
+      onCanonicalSelectionChange({ sequenceId: source.sequenceId, location: null, boundary: { position: start + insertedLength } }, 'user');
       setValue('');
       if (typeof insert !== 'string' && sequence.length > 0 && (insert.overhang_crick_3prime || insert.overhang_watson_3prime)) {
         setNotice(t('ove:fragmentClipboard.insertedWithoutOverhangs'));
@@ -75,12 +73,13 @@ export default function useCanonicalSequenceInput({ source, readOnly: viewportRe
     } catch (cause) { fail(cause); return false; }
   };
   const onChange = (event: ChangeEvent<HTMLTextAreaElement>) => {
-    if (!readOnly && !rejectFragmentEdit()) setValue(event.currentTarget.value);
+    if (!contentReadOnly && !rejectFragmentEdit()) setValue(event.currentTarget.value);
   };
   const onPaste = (event: ClipboardEvent<HTMLTextAreaElement>) => {
     event.stopPropagation();
     if (value) return;
     event.preventDefault();
+    if (contentBlock) { setError(t(contentBlock)); return; }
     if (readOnly || rejectFragmentEdit()) return;
     try {
       const insert = readAnnotatedClipboard(event.clipboardData);
@@ -88,11 +87,11 @@ export default function useCanonicalSequenceInput({ source, readOnly: viewportRe
     } catch (cause) { fail(cause); }
   };
   const remove = async (forward: boolean, deleteSequence: boolean) => {
-    if (readOnly) { setError(t('ove:sequenceReadOnly')); return; }
+    if (readOnly || annotationBlock) { setError(t(annotationBlock ?? 'ove:sequenceReadOnly')); return; }
     if (rejectFragmentEdit()) return;
-    const owner = context.getDocumentViewState();
+    const owner = getDocumentViewState();
     try {
-      if (owner?.read('focus')) { if (!viewportReadOnly) await owner.deleteFocusedAnnotations(deleteSequence); return; }
+      if (owner?.read('focus')) { await owner.deleteFocusedAnnotations(deleteSequence); return; }
       const span = selectionSpan();
       if (span) { await replace('', span); return; }
       const selection = getSelection();
@@ -108,7 +107,11 @@ export default function useCanonicalSequenceInput({ source, readOnly: viewportRe
   };
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     const key = event.key.toLowerCase();
-    if (event.nativeEvent.isComposing || event.keyCode === 229 || composing.current) return;
+    if (event.defaultPrevented || event.currentTarget.closest('[inert], [aria-hidden="true"]')) return;
+    if (event.nativeEvent.isComposing || event.keyCode === 229 || composing.current || event.getModifierState('AltGraph')) {
+      event.stopPropagation();
+      return;
+    }
     if (key === 'escape' && event.currentTarget.value) {
       event.preventDefault(); event.stopPropagation();
       composing.current = false; setValue(''); setError(''); event.currentTarget.focus({ preventScroll: true }); return;
@@ -123,14 +126,14 @@ export default function useCanonicalSequenceInput({ source, readOnly: viewportRe
     if (value) { event.stopPropagation(); return; }
     if ((event.ctrlKey || event.metaKey) && !event.altKey && (key === 'z' || key === 'y')) {
       event.preventDefault(); event.stopPropagation();
-      // Native input and its history stay editable on the owning canvas during promotion.
       if (!readOnly) {
-        try { void Promise.resolve(key === 'y' || event.shiftKey ? context.onEditorRedo?.() : context.onEditorUndo?.()).catch(fail); } catch (cause) { fail(cause); }
+        try { void Promise.resolve(key === 'y' || event.shiftKey ? onEditorRedo() : onEditorUndo()).catch(fail); } catch (cause) { fail(cause); }
       }
-    } else if ((event.ctrlKey || event.metaKey) && !event.altKey && key === 'a') {
+    } else if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && key === 'a') {
       event.preventDefault(); event.stopPropagation();
-      const length = source.molecule.sequence?.length;
-      if (length) context.onCanonicalSelectionChange?.({ sequenceId: source.sequenceId, location: { operator: 'join', parts: [{ span: { start: 0, end: length }, strand: 0 }] }, boundary: null, activeEnd: 'end' }, 'user');
+      const result = resolveSequenceSelection('selectAll', source, getSelection() ?? null);
+      if (result.reason !== false) setError(result.reason);
+      else onCanonicalSelectionChange(result.selection, 'user');
     } else if (key === 'delete' || key === 'backspace') {
       if (event.ctrlKey || event.metaKey || event.altKey) return;
       event.preventDefault(); event.stopPropagation();
@@ -138,12 +141,13 @@ export default function useCanonicalSequenceInput({ source, readOnly: viewportRe
     } else onNavigateKeyDown?.(event);
   };
   const inputProps: TextareaHTMLAttributes<HTMLTextAreaElement> & { 'data-collab-sequence-input': string } = {
-    'data-collab-sequence-input': '', value, readOnly, spellCheck: false, autoComplete: 'off', autoCapitalize: 'off',
+    'data-collab-sequence-input': '', value, readOnly: contentReadOnly, spellCheck: false, autoComplete: 'off', autoCapitalize: 'off',
     onChange, onPaste, onCopy: event => { event.stopPropagation(); if (!value) clipboard.onCopy(event); },
     onCut: event => {
       event.stopPropagation();
       if (value) return;
       if (rejectFragmentEdit()) { event.preventDefault(); return; }
+      if (contentBlock) { event.preventDefault(); setError(t(contentBlock)); return; }
       clipboard.onCut(event); if (!readOnly && selectionSpan()) void replace('');
     },
     onKeyDown, onCompositionStart: () => { composing.current = true; },

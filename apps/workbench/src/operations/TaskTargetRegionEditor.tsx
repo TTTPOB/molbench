@@ -1,12 +1,13 @@
 import React from 'react';
-import { Alert, Button, MenuItem, Stack, TextField, Typography } from '@mui/material';
+import { Alert, Button, Stack, TextField, Typography } from '@mui/material';
 import { errorDisplayMessage, useTranslation } from '@molbench/i18n';
 import { contiguousSpan, toDisplay } from '@molbench/protocol/coordinates';
 import { businessError } from '@molbench/protocol/errors';
 import { dna } from '@molbench/utils/sequenceValidation';
-import type { TaskDraft } from '@molbench/core/document/controller';
+import type { TaskDraft } from '@molbench/core/document/taskDraft';
 import type { ViewSelection } from '@molbench/core/editor/viewTypes';
-import { useWorkbenchView } from '@molbench/ui/components/WorkbenchViewContext';
+import { useEditorSourceView, useProjectView, useTaskDraftActions } from '@molbench/ui/components/WorkbenchViewContext';
+import { SequenceDirectionField } from '@molbench/ui/components/form/DirectionField';
 import { useEditorSelection } from '@molbench/ui/editor/useEditorSelection';
 import ButtonWithDisabledReason from '@molbench/ui/components/form/ButtonWithDisabledReason';
 import { useTemplateSelectionReason } from '@molbench/ui/components/sources/useTemplateSelectionReason';
@@ -32,7 +33,9 @@ interface Props {
 /** Display coordinates use the same canonical conversion as the existing primer form. */
 export default function TaskTargetRegionEditor({ sequenceId, design: confirmedDesign, onChange }: Props) {
   const { t } = useTranslation('ui');
-  const view = useWorkbenchView();
+  const { getConfirmedSequenceData } = useProjectView();
+  const { openTaskTemplate } = useTaskDraftActions();
+  const { getCurrentEditorSource } = useEditorSourceView();
   const fieldId = React.useId();
   const [design, setDesign] = React.useState(confirmedDesign);
   const pending = React.useRef(0);
@@ -44,14 +47,14 @@ export default function TaskTargetRegionEditor({ sequenceId, design: confirmedDe
     setDesign(input); pending.current += 1;
     void onChange(input).catch(cause => { setDesign(authoritative.current); setError(errorDisplayMessage(cause)); }).finally(() => { pending.current -= 1; });
   };
-  const molecule = view.getConfirmedSequenceData(sequenceId);
+  const molecule = getConfirmedSequenceData(sequenceId);
   const [error, setError] = React.useState('');
   const [selecting, setSelecting] = React.useState(false);
   const returnTo = React.useRef<number | undefined>(undefined);
   const finishSelection = async (use: boolean) => {
     if (use && selectedSpan) publish({ ...design, span: selectedSpan });
     setSelecting(false);
-    if (returnTo.current !== undefined) await view.openTaskTemplate(returnTo.current);
+    if (returnTo.current !== undefined) await openTaskTemplate(returnTo.current);
   };
   const selectedSpan = useEditorSelection(selection => selection?.sequenceId === sequenceId && selection.location?.parts.length === 1 ? selection.location.parts[0].span : undefined);
   const selectionReason = useTemplateSelectionReason(sequenceId, true);
@@ -75,12 +78,10 @@ export default function TaskTargetRegionEditor({ sequenceId, design: confirmedDe
       <ButtonWithDisabledReason variant="text" disabledReason={selectionReason} onClick={() => { void finishSelection(true).catch(cause => setError(errorDisplayMessage(cause))); }}>{t('use_selection_in_template_diagram')}</ButtonWithDisabledReason>
       <Button onClick={() => { void finishSelection(false).catch(cause => setError(errorDisplayMessage(cause))); }}>{t('ui:cancel')}</Button>
     </Stack> : <Button sx={{ alignSelf: 'flex-start' }} onClick={() => {
-      returnTo.current = view.getCurrentEditorSource()?.sequenceId;
-      void view.openTaskTemplate(sequenceId).then(() => setSelecting(true)).catch(cause => setError(errorDisplayMessage(cause)));
+      returnTo.current = getCurrentEditorSource()?.sequenceId;
+      void openTaskTemplate(sequenceId).then(() => setSelecting(true)).catch(cause => setError(errorDisplayMessage(cause)));
     }}>{t('view_template_and_select_roi')}</Button>}
-    <TextField sx={{ width: '18rem', maxWidth: '100%' }} select size="small" label={t('template_direction', { number: 1 })} value={design.strand ?? 1} onChange={event => publish({ ...design, strand: Number(event.target.value) as 1 | -1 })}>
-      <MenuItem value={1}>{t('forward')}</MenuItem><MenuItem value={-1}>{t('reverse_complement')}</MenuItem>
-    </TextField>
+    <SequenceDirectionField label={t('template_direction', { number: 1 })} value={design.strand ?? 1} onChange={strand => publish({ ...design, strand })} />
     {[0, 1].map(index => {
       const value = design.spacers?.[index] ?? '';
       const invalid = !dna.test(value);

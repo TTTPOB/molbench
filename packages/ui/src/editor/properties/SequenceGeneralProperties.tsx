@@ -47,7 +47,7 @@ export default function SequenceGeneralProperties({ molecule, readOnly, onRename
     </Box>
     <Typography variant="body2">{t('ove:length')}: {molecule.sequence?.length}</Typography>
     <Typography variant="body2">{t(readOnly ? 'ove:readOnly' : 'ove:editable')}</Typography>
-    <Box><Typography variant="subtitle2">{t('ove:description')}</Typography><Typography variant="body2" sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{molecule.description}</Typography>
+    <Box><Typography variant="subtitle2">{t('ui:materialDescription')}</Typography><Typography variant="body2" sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{molecule.description}</Typography>
       <Button disabled={readOnly || busy} onClick={() => { setDescription(molecule.description ?? ''); setError(''); setEditingDescription(true); }}>{t('ui:edit_description')}</Button>
     </Box>
     <WorkbenchDialog open={editingDescription} title={t('ui:sequenceProperties.editDescription')} closeDisabled={busy} onClose={closeDescription}

@@ -1,34 +1,13 @@
-import type { Annotation, Chromatogram, Location, Molecule } from '@molbench/protocol/schema';
-import type { ClassifiedTranslation } from './translations.ts';
+import type { Annotation, Location } from '@molbench/protocol/schema';
 import { splitSpan } from '@molbench/protocol/coordinates';
-import { comparisonAlignedBoundary, comparisonAlignedRanges, comparisonSourceOrdinal, type comparisonMappings } from '../materialComparison.ts';
-import { annotationList } from '../document/sequenceDataAnnotations.ts';
-import { createAlignmentColumnMap, projectAlignmentBoundary, projectAlignmentRange, type AlignmentColumnMap, type ColumnRange } from './alignmentColumns.ts';
+import { comparisonAlignedBoundary, comparisonAlignedRanges, comparisonSourceOrdinal } from '../materialComparison.ts';
+import { projectAlignmentBoundary, projectAlignmentRange, type ColumnRange } from '../alignmentColumns.ts';
+import type { AlignmentAnnotationCollection, AlignmentTrack } from './alignmentTrack.ts';
 import { packAnnotationItems } from './primerGeometry/packAnnotationItems.ts';
 import { layoutMapPrimerSide } from './primerGeometry/mapPrimerLayout.ts';
 import { fitPrimerText, layoutPrimerLabelHorizontal } from './primerGeometry/primerLayout.ts';
-import type { Metrics, TranslationSliver } from './types.ts';
+import { defaultAlignmentDisplay, type AlignmentDisplay, type ClassifiedTranslation, type Metrics, type TranslationSliver } from './types.ts';
 
-export type AlignmentAnnotationCollection = 'features' | 'parts' | 'primers';
-export type AlignmentTrace = Pick<Chromatogram, 'baseTraces' | 'qualNums'>;
-export type AlignmentTrack = {
-  readonly id: string;
-  readonly name: string;
-  readonly map: AlignmentColumnMap;
-  /** Real oriented, ungapped DNA; never used as a fabricated Molecule or Analysis. */
-  readonly sequence: string;
-  readonly circular: boolean;
-  /** Source facts keep their true molecule coordinates; only this projection changes the display origin. */
-  readonly sourceMapping?: ReturnType<typeof comparisonMappings>[number];
-  readonly annotations: readonly { collection: AlignmentAnnotationCollection; annotation: Annotation }[];
-  readonly molecularWeight?: number;
-  readonly translations?: readonly ClassifiedTranslation[];
-  readonly trace?: AlignmentTrace;
-  readonly differences?: readonly AlignmentDifference[];
-  readonly sourceStatus?: 'mapped' | 'ambiguous' | 'unmapped' | 'stale';
-  readonly traceUnavailable?: 'ambiguous' | 'unmapped';
-};
-export type AlignmentDifference = ColumnRange & { type: 'mismatch' | 'ambiguous' | 'insertion' | 'deletion' | 'gap' };
 export type AlignmentColumnSelection = { anchorColumn: number; focusColumn: number };
 export type AlignmentPart = ColumnRange & { partIndex: number; arrowDirection: -1 | 0 | 1 };
 export type AlignmentAnnotationGlyph = {
@@ -39,19 +18,6 @@ export type AlignmentTranslationGlyph = {
   annotation: Annotation; kind: ClassifiedTranslation['kind']; y: number;
   residues: readonly { index: number; sliver: TranslationSliver; parts: readonly AlignmentPart[] }[];
 };
-export interface AlignmentDisplay {
-  hiddenTrackIds?: readonly string[]; nameColumnWidth?: number;
-  features: boolean; parts: boolean; labels: boolean; sequence: boolean; axis: boolean;
-  reverseSequence: boolean; dnaColors: boolean; translations: boolean; cdsFeatureTranslations: boolean; chromatogram: boolean;
-}
-export const defaultAlignmentDisplay: AlignmentDisplay = {
-  features: true, parts: true, labels: true, sequence: true, axis: true, reverseSequence: false, dnaColors: false,
-  translations: true, cdsFeatureTranslations: false, chromatogram: true,
-};
-export interface SequencingDisplaySettings extends AlignmentDisplay { showChromQualScores: boolean }
-export const defaultSequencingDisplay: SequencingDisplaySettings = Object.freeze({
-  ...defaultAlignmentDisplay, labels: true, showChromQualScores: true,
-});
 export type AlignmentLabelGroup = { left: number; top: number; width: number; height: number; items: readonly AlignmentAnnotationGlyph[] };
 /** Coordinate numbers are painted at this size, centred on axisY; they must stay clear of the letter tops below. */
 export const alignmentAxisFontSize = 11;
@@ -65,19 +31,6 @@ export type AlignmentRow = {
 export type AlignmentRowIndex = {
   rows: readonly AlignmentRow[]; columnCount: number; metrics: Metrics; width: number; height: number;
 };
-
-export function createAlignmentTrack(input: {
-  id: string; name: string; aligned: string;
-  source: Pick<Molecule, 'circular' | 'features' | 'parts' | 'primers'>;
-  molecularWeight?: number;
-}): AlignmentTrack {
-  const map = createAlignmentColumnMap(input.aligned);
-  return { id: input.id, name: input.name, map,
-    sequence: map.columnByOrdinal.map(column => map.columns[column].base).join(''),
-    circular: !!input.source.circular, molecularWeight: input.molecularWeight,
-    annotations: (['features', 'parts', 'primers'] as const).flatMap(collection =>
-      annotationList(input.source[collection] ?? []).map(annotation => ({ collection, annotation }))) };
-}
 
 /** Only this boundary translates biological locations into display-column ranges. */
 export function projectAlignmentLocation(track: AlignmentTrack, location: Location): AlignmentPart[] {

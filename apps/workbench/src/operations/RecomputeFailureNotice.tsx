@@ -6,7 +6,7 @@ import materialDisplayName from '@molbench/ui/hooks/materialDisplayName';
 import { recordMolecule } from '@molbench/utils/sequenceRecord';
 import { isReplayFailureDetails } from '@molbench/core/replayProject';
 import type { prepareRecompute } from '@molbench/core/replayProject';
-import type { ValidatedProject } from '@molbench/core/document/projectEnvelope';
+import type { ValidatedProject } from '@molbench/core/document/projectModel';
 
 type Failure = Extract<Awaited<ReturnType<typeof prepareRecompute>>, { error: unknown }>;
 type NoticeResult = Partial<Pick<Failure, 'error'>> & { status?: Awaited<ReturnType<typeof prepareRecompute>>['status']; kind?: string; failedSourceId?: number };

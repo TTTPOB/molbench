@@ -6,9 +6,9 @@ import SettingsOutlined from '@mui/icons-material/SettingsOutlined';
 import { errorDisplayMessage, useTranslation } from '@molbench/i18n';
 import type { Annotation } from '@molbench/protocol/schema';
 import type { RowDisplay } from '@molbench/core/editor/types';
-import { useWorkbenchView } from '../../components/WorkbenchViewContext';
+import { useDocumentViewport, useEditorChanges } from '../../components/WorkbenchViewContext';
 import { useSequenceAnalysis } from '../SequenceAnalysisContext';
-import type { MapDisplay } from '../maps/oveDrawingAdapter';
+import type { MapDisplay } from '../maps/mapAnalysis';
 import { CharacterSpacing, LabelIntensity, LabelSize } from './DisplayFields';
 import { annotationPropertyId } from '../properties/annotationPropertyData';
 import AnalysisDisplayControls from './AnalysisDisplayControls';
@@ -20,7 +20,8 @@ const settingsTriggerSx = { width: 34, height: 34, borderRadius: 1, color: 'text
 /** The shared frame and document port own settings and facts; only popup state lives here. */
 export default function MainVisibilityControls({ readOnly }: { readOnly: boolean }) {
   const { t } = useTranslation();
-  const frame = useSequenceAnalysis(), view = useWorkbenchView(), owner = view.getDocumentViewState();
+  const frame = useSequenceAnalysis(), owner = useDocumentViewport().getDocumentViewState();
+  const { setAnnotationsHidden } = useEditorChanges();
   const [anchor, setAnchor] = useState<HTMLElement | null>(null), [busy, setBusy] = useState(false), [error, setError] = useState('');
   const origin = useRef<HTMLElement | null>(null);
   const captureFocus = () => { origin.current = document.activeElement instanceof HTMLElement ? document.activeElement : null; };
@@ -44,8 +45,8 @@ export default function MainVisibilityControls({ readOnly }: { readOnly: boolean
       ...(partLengthsToHide === undefined ? {} : { partLengthsToHide }), ...(annotationLabelVisibility === undefined ? {} : { annotationLabelVisibility }),
     }, 'user');
   };
-  const persistentChoices = (entries: readonly Annotation[], name: string) => <AnnotationVisibilityChoices entries={entries} context={context}
-    hiddenIds={entries.filter(annotation => annotation.molbench_hidden === true).map(annotationPropertyId)} disabled={readOnly || busy || !view.setAnnotationsHidden}
+  const persistentChoices = (collection: 'features' | 'primers' | 'parts', entries: readonly Annotation[], name: string) => <AnnotationVisibilityChoices entries={entries} context={context}
+    hiddenIds={entries.filter(annotation => annotation.molbench_hidden === true).map(annotationPropertyId)} disabled={readOnly || busy || !setAnnotationsHidden}
     label={t('editorControls:hideIndividually', { kind: name })} onChange={hidden => {
       const changes = entries.filter(annotation => hidden.includes(annotationPropertyId(annotation)) !== (annotation.molbench_hidden === true));
       if (!changes.length) return;
@@ -54,7 +55,7 @@ export default function MainVisibilityControls({ readOnly }: { readOnly: boolean
         try {
           for (const next of [true, false]) {
             const ids = changes.filter(annotation => hidden.includes(annotationPropertyId(annotation)) === next).flatMap(annotation => annotation.id == null ? [] : [annotation.id]);
-            if (ids.length) await view.setAnnotationsHidden?.(ids, next);
+            if (ids.length) await setAnnotationsHidden?.(frame.source, ids.map(id => ({ collection, id })), next);
           }
         } catch (cause) { setError(errorDisplayMessage(cause)); }
         finally { setBusy(false); }
@@ -78,7 +79,7 @@ export default function MainVisibilityControls({ readOnly }: { readOnly: boolean
           <IconButton aria-label={t('ove:hideVisibilityOptions')} onClick={() => setAnchor(null)}><Close /></IconButton></Stack>
         {error && <Alert severity="error" onClose={() => setError('')}>{error}</Alert>}
         <AnalysisDisplayControls sections={['aminoAcids', 'featureFilters', 'primerFilters', 'sequenceDisplay']} primaryLayerToggles={false} initiallyExpanded={[]} isProtein={frame.source.molecule.isProtein === true} display={rowDisplay} frames={frame.frames} orfSettings={frame.orfSettings} features={analysis.content.features} primers={analysis.content.primers} context={context}
-          onDisplayChange={changeDisplay} individualControls={(kind, entries) => persistentChoices(entries, t(kind === 'feature' ? 'editorControls:feature' : 'editorControls:primer'))}
+          onDisplayChange={changeDisplay} individualControls={(kind, entries) => persistentChoices(kind === 'feature' ? 'features' : 'primers', entries, t(kind === 'feature' ? 'editorControls:feature' : 'editorControls:primer'))}
           onFramesChange={frames => owner.write('display', { frameTranslations: Object.fromEntries([1, 2, 3, -1, -2, -3].map(value => [value, frames.includes(value)])) }, 'user')}
           onOrfSettingsChange={patch => owner.write('display', { ...(patch.minimumSize === undefined ? {} : { minimumOrfSize: patch.minimumSize }), ...(patch.additionalStartCodons === undefined ? {} : { useAdditionalOrfStartCodons: patch.additionalStartCodons }) }, 'user')} />
         {section(t('ove:parts'), <Stack spacing={1}>
@@ -90,7 +91,7 @@ export default function MainVisibilityControls({ readOnly }: { readOnly: boolean
             <TextField size="small" type="number" label={t('editorControls:maximumLength', { kind: t('editorControls:part') })} value={partsFilter.max} inputProps={{ min: 0, step: 1 }}
               onChange={event => { const max = Number(event.target.value); if (Number.isInteger(max) && max >= 0) changeDisplay({ partLengthsToHide: { enabled: true, min: Math.min(max, partsFilter.min), max } }); }} />
           </Stack>
-          {persistentChoices(analysis.content.parts, t('editorControls:part'))}
+          {persistentChoices('parts', analysis.content.parts, t('editorControls:part'))}
         </Stack>)}
         {section(t('ove:sequence'), <Stack spacing={1}>
           <CharacterSpacing value={typeof display.charWidth === 'number' ? display.charWidth : undefined} onChange={charWidth => owner.write('display', { charWidth }, 'user')} />

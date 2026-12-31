@@ -25,7 +25,7 @@ MolBench is a local, file-driven molecular cloning workbench designed for a huma
 
 ### Prerequisites
 
-- **Node.js >= 22.18** with Corepack enabled (Yarn 4.9.1 is pinned in `package.json`)
+- **Node.js >= 22.18** with Corepack enabled (Yarn 4.18.0 is pinned in `package.json`)
 - **Python >= 3.11 (< 4)** and [**uv**](https://docs.astral.sh/uv/)
 - *(Optional, Linux x86_64)* **MARS** for circular Sanger trace alignment (linear alignment works out of the box via Biopython)
 
@@ -142,7 +142,7 @@ Documentation is still catching up with rapid dogfood-stage development. For loc
 
 MolBench owes significant inspiration and its algorithmic starting point to [**OpenCloning**](https://github.com/manulera/OpenCloning_frontend), along with [**Open Vector Editor (OVE)**](https://github.com/TeselaGen/tg-oss), [**pydna**](https://github.com/pydna-group/pydna), and [**Primer3 / primer3-py**](https://github.com/libnano/primer3-py).
 
-- **Original code and inherited OpenCloning / OVE code:** MIT ([LICENSE](LICENSE), [services/algorithm-api/LICENSE](services/algorithm-api/LICENSE), [packages/ove/LICENSE](packages/ove/LICENSE)).
+- **Original code and inherited OpenCloning / OVE code:** MIT ([LICENSE](LICENSE), [services/algorithm-api/LICENSE](services/algorithm-api/LICENSE), [packages/ui/src/editor/maps/circular/LICENSE](packages/ui/src/editor/maps/circular/LICENSE)).
 - **Browser workbench and standalone CLI bundles:** Permissive dependencies (MIT / Apache-2.0 / BSD / ISC) plus `elkjs` under **EPL-2.0**—no GPL dependencies are bundled into the browser or CLI distributions. See [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt).
 - **Local Python algorithm service (`services/algorithm-api`):** Vendors `pydna` (**BSD-3-Clause**, [vendor/pydna/LICENSE.txt](vendor/pydna/LICENSE.txt)) and `primer3-py` / `libprimer3` (**GPL-2.0-or-later**, [vendor/primer3-py/LICENSE](vendor/primer3-py/LICENSE)).
 

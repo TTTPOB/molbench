@@ -13,7 +13,7 @@ import {
   Box,
   Alert,
 } from '@mui/material';
-import { shallowEqual, useSelector } from 'react-redux';
+import { shallowEqual } from 'react-redux';
 import { activateSequencePanel } from '../../config/sequenceViewPanels';
 import { businessError, businessErrorData } from '@molbench/protocol/errors';
 import { pickSaveFile, writeFile, downloadFile as downloadLocalFile } from '@molbench/utils/browserFileAccess';
@@ -21,12 +21,11 @@ import WorkbenchDialog from '../dialogs/WorkbenchDialog';
 import LoadingState from '../LoadingState';
 import SequencingFileRow from './SequencingFileRow';
 import ImportSequencingFilesInput from './ImportSequencingFilesInput';
-import { useWorkbenchView } from '../WorkbenchViewContext';
-import type { WorkbenchView } from '../WorkbenchViewContext';
+import { useProjectSelector, useDocumentViewport, useProjectChanges, useProjectNavigation, useProjectView, useVerificationActions, type VerificationActions } from '../WorkbenchViewContext';
 import type { ProjectSnapshotData } from '@molbench/core/sequenceProjection';
 
-type SequenceId = Parameters<WorkbenchView['importVerification']>[0];
-type InputFiles = Parameters<WorkbenchView['importVerification']>[1];
+type SequenceId = Parameters<VerificationActions['importVerification']>[0];
+type InputFiles = Parameters<VerificationActions['importVerification']>[1];
 type FileName = ProjectSnapshotData['files'][number]['file_name'];
 interface DialogProps { id: SequenceId; dialogOpen: boolean; setDialogOpen: (open: boolean) => void }
 interface PanelProps {
@@ -42,14 +41,16 @@ interface Failure { error: unknown; fileName?: string; export?: boolean }
 
 export default function VerificationFileDialog({ id, dialogOpen, setDialogOpen }: DialogProps) {
   const { t } = useTranslation('ui');
-  const { onSelectSequence, getDocumentViewState, getMaterialDisplayName } = useWorkbenchView();
+  const { onSelectSequence } = useProjectNavigation();
+  const { getDocumentViewState } = useDocumentViewport();
+  const { getMaterialDisplayName } = useProjectView();
   const uploadGeneration = useRef(0);
   const close = () => { uploadGeneration.current++; setDialogOpen(false); };
   return <WorkbenchDialog title={t('ui:verification_files')} open={dialogOpen} onClose={close} className="verification-file-dialog" maxWidth="md" fullWidth
     actions={<Button onClick={close}>{t('ui:close')}</Button>}>
     <Typography sx={{ overflowWrap: 'anywhere', fontWeight: 500 }}>#{id} · {getMaterialDisplayName(id)}</Typography>
     <VerificationFilesPanel id={id} emptyLabel={t('ui:verificationImport.empty')} sharedUploadGeneration={uploadGeneration} uploadLabel={t('ui:submit_files')} onViewAlignments={async () => {
-      close(); await onSelectSequence?.(id);
+      close(); await onSelectSequence(id);
       const owner = getDocumentViewState(), panels = owner?.read('display').panelsShown;
       if (owner && panels) owner.write('display', { panelsShown: activateSequencePanel(panels, 'sequencing') }, 'user');
     }} />
@@ -58,13 +59,15 @@ export default function VerificationFileDialog({ id, dialogOpen, setDialogOpen }
 
 export function VerificationFilesPanel({ id, renderVisibility, onSelectRead, onViewAlignments, uploadLabel, emptyLabel, sharedUploadGeneration }: PanelProps) {
   const { t } = useTranslation('ui');
-  const files = useSelector((state: { cloning: ProjectSnapshotData }) => state.cloning.files.filter(file => file.sequence_id === id), shallowEqual);
+  const files = useProjectSelector(cloning => cloning.files.filter(file => file.sequence_id === id), shallowEqual);
   const fileNames = files.map(file => file.file_name);
   const hasSequencingFile = files.length > 0;
 
   const [loadingMessage, setLoadingMessage] = useState('');
   const [failure, setFailure] = useState<Failure | null>(null);
-  const { importVerification, commitProjectChange, readAttachment, getBusy } = useWorkbenchView();
+  const { importVerification, readAttachment } = useVerificationActions();
+  const { commitProjectChange } = useProjectChanges();
+  const { getBusy } = useProjectView();
   const busy = getBusy();
   const loading = loadingMessage || (busy ? t('common:loadingState.working') : '');
 

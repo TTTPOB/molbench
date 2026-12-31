@@ -4,19 +4,18 @@ import { Button, Divider, IconButton, Paper, Tooltip } from '@mui/material';
 import LabelOutlined from '@mui/icons-material/LabelOutlined';
 import ContentCopy from '@mui/icons-material/ContentCopy';
 import AddBoxOutlined from '@mui/icons-material/AddBoxOutlined';
-import SvgIcon from '@mui/material/SvgIcon';
 import MoreHoriz from '@mui/icons-material/MoreHoriz';
 import { useTranslation } from '@molbench/i18n';
 import type { ViewSelection } from '@molbench/core/editor/viewTypes';
 import { useEditorContextMenu, type SelectionAction, type SelectionOperationAction } from '../EditorContextMenu';
-import { useWorkbenchView } from '../../components/WorkbenchViewContext';
+import { useDocumentViewport, useEditorSourceView } from '../../components/WorkbenchViewContext';
 import { useSequenceAnalysis } from '../SequenceAnalysisContext';
 import OperationTypeIcon, { ForwardPrimerIcon, ReversePrimerIcon } from '../../components/OperationTypeIcon';
 import { overlapArea, type FloatingRect } from '../annotations/floatingPlacement';
 import { floatingPaper } from '../../theme/workbenchTheme';
 import { isRestoredRowScroll } from './RowView';
 
-const icons = { forwardPrimer: <ForwardPrimerIcon fontSize="small"/>, reversePrimer: <ReversePrimerIcon fontSize="small"/>, annotation: <LabelOutlined fontSize="small"/>, copy: <ContentCopy fontSize="small"/>, pinReference: <SvgIcon fontSize="small"><path fill="none" stroke="currentColor" strokeWidth="2.3" strokeLinejoin="round" strokeLinecap="round" d="M13 2l9 9m-8-8L8 9l-5 1 11 11 1-5 6-6M8.5 15.5 2 22" /></SvgIcon>, newMaterial: <AddBoxOutlined fontSize="small"/> };
+const icons = { forwardPrimer: <ForwardPrimerIcon fontSize="small"/>, reversePrimer: <ReversePrimerIcon fontSize="small"/>, annotation: <LabelOutlined fontSize="small"/>, copy: <ContentCopy fontSize="small"/>, newMaterial: <AddBoxOutlined fontSize="small"/> };
 const intersect = (a: FloatingRect, b: FloatingRect): FloatingRect => ({ left: Math.max(a.left, b.left), right: Math.min(a.right, b.right), top: Math.max(a.top, b.top), bottom: Math.min(a.bottom, b.bottom) });
 const visibleMenus = () => Array.from(document.querySelectorAll<HTMLElement>('[role="menu"]')).filter(menu => getComputedStyle(menu).visibility === 'visible' && !menu.closest('[aria-hidden="true"]'));
 const recoveryContext = React.createContext<(() => void) | null>(null);
@@ -25,6 +24,11 @@ type Position = { left: number; top: number };
 type Gesture = { pane: HTMLElement; label?: DOMRect };
 type Reveal = Gesture & { selection: ViewSelection };
 
+function paneLinkView(pane: HTMLElement) {
+  if (pane.querySelector('[data-testid="canonical-circular-map"]')) return 'circular';
+  return pane.querySelector('[data-testid="linear-display-panel"]') ? 'linear' : 'sequence';
+}
+
 function circularLabelBox(target: EventTarget | null) {
   if (!(target instanceof SVGElement) || !target.closest('[data-testid="canonical-circular-map"]')) return;
   return target.closest('text[data-title]')?.getBoundingClientRect();
@@ -32,13 +36,14 @@ function circularLabelBox(target: EventTarget | null) {
 
 /** One overlay host serves the existing sequence, linear and circular panes. */
 export function MainSelectionActions({ rootRef, recoverDrawingPanel, readOnly, children }: { recoverDrawingPanel: () => string; rootRef: React.RefObject<HTMLDivElement | null>; readOnly: boolean; children: React.ReactNode }) {
-  const view = useWorkbenchView(), analysis = useSequenceAnalysis();
-  const owner = view.getDocumentViewState();
+  const { getCurrentEditorSource } = useEditorSourceView();
+  const analysis = useSequenceAnalysis();
+  const owner = useDocumentViewport().getDocumentViewState();
   const read = React.useCallback(() => owner?.read('selection') ?? null, [owner]);
   const subscribe = React.useCallback((listener: () => void) => owner?.subscribe(listener) ?? (() => {}), [owner]);
   const selection = React.useSyncExternalStore(subscribe, read, read);
   const menu = useEditorContextMenu(() => {
-    const source = view.getCurrentEditorSource();
+    const source = getCurrentEditorSource();
     if (!source) throw new Error('Selection actions require the current editor source');
     return { ...source, selection: owner?.read('selection'), readOnly, copyOptions: owner?.read('display').copyOptions };
   });
@@ -78,7 +83,7 @@ export function MainSelectionActions({ rootRef, recoverDrawingPanel, readOnly, c
       }
     };
     const up = () => { if (gesture.current) show(gesture.current.pane, gesture.current.label); gesture.current = null; };
-    const context = (event: MouseEvent) => { const pane = paneAt(event.target); if (pane) show(pane, circularLabelBox(event.target)); };
+    const context = (event: MouseEvent) => { if (event.shiftKey) return; const pane = paneAt(event.target); if (pane) show(pane, circularLabelBox(event.target)); };
     const key = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         if (visibleMenus().length > 0) return;
@@ -89,7 +94,7 @@ export function MainSelectionActions({ rootRef, recoverDrawingPanel, readOnly, c
       if (event.shiftKey && event.key === 'F10') {
         event.preventDefault(); event.stopPropagation(); show(pane);
         const rect = (pane.querySelector('[data-canonical-row],[data-testid="canonical-circular-map"]') ?? pane).getBoundingClientRect(), value = latest.current.selection;
-        latest.current.menu.open({ hit: null, boundary: value?.boundary ?? { position: value?.location?.parts[0]?.span?.start ?? 0 }, clientX: rect.left + 24, clientY: rect.top + 24 });
+        latest.current.menu.open({ hit: null, linkView: paneLinkView(pane), boundary: value?.boundary ?? { position: value?.location?.parts[0]?.span?.start ?? 0 }, clientX: rect.left + 24, clientY: rect.top + 24 });
       } else if (event.key.startsWith('Arrow') || event.key === 'Home' || event.key === 'End' || (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'a') dismiss();
     };
     const keyup = (event: KeyboardEvent) => {
@@ -121,7 +126,7 @@ export function MainSelectionActions({ rootRef, recoverDrawingPanel, readOnly, c
   return <recoveryContext.Provider value={recover}>{children}{menu.element}
     {visible && analysis.phase === 'ready' && <SelectionToolbar pane={reveal.pane} label={reveal.label} selection={selection} length={analysis.analysis.content.length}
       actions={menu.selectionActions} operationActions={menu.operationActions} moreOpen={menu.isSelectionMoreOpen} dismiss={dismiss}
-      onMore={anchor => { const rect = reveal.pane.getBoundingClientRect(); menu.open({ hit: null, boundary: { position: selection?.location?.parts[0]?.span?.start ?? 0 }, clientX: rect.left + 24, clientY: rect.top + 24, toolbar: { anchor, exclude: menu.selectionActions.map(action => action.id) } }); }}
+      onMore={anchor => { const rect = reveal.pane.getBoundingClientRect(); menu.open({ hit: null, linkView: paneLinkView(reveal.pane), boundary: { position: selection?.location?.parts[0]?.span?.start ?? 0 }, clientX: rect.left + 24, clientY: rect.top + 24, toolbar: { anchor, exclude: menu.selectionActions.map(action => action.id) } }); }}
       onReturnFocus={() => (reveal.pane.querySelector<HTMLElement>('[data-testid="sequence-edit-input"],[data-editor-interaction-root]'))?.focus({ preventScroll: true })} />}
   </recoveryContext.Provider>;
 }
@@ -135,9 +140,7 @@ function SelectionToolbar({ pane, label, selection, length, actions, operationAc
   const content = React.useRef<HTMLDivElement>(null);
   const [position, setPosition] = React.useState<Position | null>(null), [compact, setCompact] = React.useState(false), [docked, setDocked] = React.useState(false);
   const [tab, setTab] = React.useState(0), [menuRevision, setMenuRevision] = React.useState(0);
-  const primary = actions.filter(action => action.id !== 'pinReference');
-  const pin = actions.find(action => action.id === 'pinReference');
-  const allActions = [...primary, { enabled: true }, ...operationActions, ...(pin ? [pin] : [])];
+  const allActions = [...actions, { enabled: true }, ...operationActions];
   const activeTab = allActions[tab]?.enabled ? tab : Math.max(0, allActions.findIndex(action => action.enabled));
   React.useEffect(() => {
     const containsMenu = (node: Node) => node instanceof Element && (node.matches('[role="menu"]') || !!node.querySelector('[role="menu"]'));
@@ -154,7 +157,7 @@ function SelectionToolbar({ pane, label, selection, length, actions, operationAc
     const paneBox = drawing.getBoundingClientRect();
     const boundary = intersect(paneBox, { left: 8, top: 8, right: window.innerWidth - 8, bottom: window.innerHeight - 8 });
     boundary.left += 8; boundary.right -= 8; boundary.top += 8; boundary.bottom -= 8;
-    const marks = Array.from(pane.querySelectorAll<SVGGraphicsElement>('[data-selection-actor="human"] [data-selected-start],.selectionLayer:not(.molbench-agent-selection)'));
+    const marks = Array.from(pane.querySelectorAll<SVGGraphicsElement>('[data-selection-actor="human"] [data-selected-start]'));
     const boxes = marks.map(mark => mark.getBoundingClientRect()).filter(rect => overlapArea(rect, boundary) > 0);
     const span = selection.location?.parts[0]?.span;
     const endpoint = span?.[selection.activeEnd === 'start' ? 'start' : 'end'] ?? 0;
@@ -206,10 +209,9 @@ function SelectionToolbar({ pane, label, selection, length, actions, operationAc
   }, [position]);
   const invoke = (action: SelectionAction | SelectionOperationAction) => { if (!action.enabled) return; dismiss(); action.invoke(); };
   const renderAction = (action: SelectionAction, index: number) => compact
-      ? <Tooltip key={action.id} title={action.label} placement={action === pin && !docked && operationActions.length ? 'bottom' : 'top'}><span><IconButton size="small" data-shortcut={action.id === 'annotation' ? 'newFeature' : action.id} aria-label={action.label} disabled={!action.enabled} tabIndex={activeTab === index ? 0 : -1} onClick={() => invoke(action)}>{icons[action.id]}</IconButton></span></Tooltip>
-      : <Tooltip key={action.id} title={action.id === 'pinReference' ? action.label : ''} placement={action === pin && !docked && operationActions.length ? 'bottom' : 'top'}><span><Button size="small" aria-label={action.label} data-shortcut={action.id === 'annotation' ? 'newFeature' : action.id} startIcon={icons[action.id]} disabled={!action.enabled} tabIndex={activeTab === index ? 0 : -1} onClick={() => invoke(action)} sx={{ whiteSpace: 'nowrap', color: 'text.primary', fontSize: 12 }}>{action.id === 'pinReference' ? t('collab:sequenceTools.pinLabel') : action.label}</Button></span></Tooltip>;
+      ? <Tooltip key={action.id} title={action.label} placement="top"><span><IconButton size="small" aria-description={action.reason} data-shortcut={action.id === 'annotation' ? 'newFeature' : action.id} aria-label={action.label} disabled={!action.enabled} tabIndex={activeTab === index ? 0 : -1} onClick={() => invoke(action)}>{icons[action.id]}</IconButton></span></Tooltip>
+      : <Button key={action.id} size="small" aria-label={action.label} aria-description={action.reason} data-shortcut={action.id === 'annotation' ? 'newFeature' : action.id} startIcon={icons[action.id]} disabled={!action.enabled} tabIndex={activeTab === index ? 0 : -1} onClick={() => invoke(action)} sx={{ whiteSpace: 'nowrap', color: 'text.primary', fontSize: 12 }}>{action.label}</Button>;
   const divider = <Divider orientation="vertical" flexItem sx={{ mx: .5, my: .25, borderColor: 'text.secondary' }} />;
-  const trailingPin = pin && <>{divider}{renderAction(pin, allActions.length - 1)}</>;
   return createPortal(<>{docked && <div aria-hidden="true" style={{ height: 44 }} />}<Paper ref={content} role="toolbar" aria-label={t('ui:selectionToolbar.title')} data-testid="selection-toolbar" elevation={3}
     onPointerDown={event => event.stopPropagation()} onKeyDown={event => {
       if (event.key === 'Escape' && visibleMenus().length === 0) { event.preventDefault(); dismiss(); onReturnFocus(); }
@@ -217,18 +219,15 @@ function SelectionToolbar({ pane, label, selection, length, actions, operationAc
     }} sx={theme => ({ ...floatingPaper({ theme }), bgcolor: theme.palette.mode === 'dark' ? '#34495e' : '#dce6f0', borderColor: theme.palette.mode === 'dark' ? '#8ca7bf' : '#7d96ad', color: 'text.primary', position: 'fixed', left: position?.left ?? -10000, top: position?.top ?? -10000, visibility: position ? 'visible' : 'hidden', zIndex: 1200, display: 'flex', flexDirection: docked ? 'row' : 'column', alignItems: 'stretch', maxWidth: Math.min(pane.getBoundingClientRect().width - 16, window.innerWidth - 16), overflowX: 'auto', '& .MuiIconButton-root': { p: .5 }, p: .5, borderRadius: 1 })}>
     <div style={docked ? { display: 'flex', overflowX: 'auto' } : { display: 'contents' }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: compact ? 0 : 2 }}>
-        {primary.map(renderAction)}
-        <Tooltip title={t('ui:selectionToolbar.more')} placement="top"><IconButton size="small" aria-label={t('ui:selectionToolbar.more')} aria-haspopup="menu" aria-expanded={moreOpen} tabIndex={activeTab === primary.length ? 0 : -1} onClick={event => onMore(event.currentTarget.closest<HTMLElement>('[role="toolbar"]') ?? event.currentTarget)}><MoreHoriz fontSize="small"/></IconButton></Tooltip>
-        {!docked && !operationActions.length && trailingPin}
+        {actions.map(renderAction)}
+        <Tooltip title={t('ui:selectionToolbar.more')} placement="top"><IconButton size="small" aria-label={t('ui:selectionToolbar.more')} aria-haspopup="menu" aria-expanded={moreOpen} tabIndex={activeTab === actions.length ? 0 : -1} onClick={event => onMore(event.currentTarget.closest<HTMLElement>('[role="toolbar"]') ?? event.currentTarget)}><MoreHoriz fontSize="small"/></IconButton></Tooltip>
       </div>
       {docked && operationActions.length > 0 && divider}
       {operationActions.length > 0 && <div style={{ display: 'flex', alignItems: 'center', gap: compact ? 0 : 2 }}>
         {operationActions.map((action, index) => compact
-        ? <Tooltip key={action.id} title={action.label} placement={docked ? 'top' : 'bottom'}><span><IconButton size="small" aria-label={action.label} disabled={!action.enabled} tabIndex={activeTab === primary.length + 1 + index ? 0 : -1} onClick={() => invoke(action)}><OperationTypeIcon type={action.icon} decorative/></IconButton></span></Tooltip>
-        : <Button key={action.id} size="small" aria-label={action.label} startIcon={<OperationTypeIcon type={action.icon} decorative />} disabled={!action.enabled} tabIndex={activeTab === primary.length + 1 + index ? 0 : -1} onClick={() => invoke(action)} sx={{ whiteSpace: 'nowrap', color: 'text.primary', fontSize: 12 }}>{action.label}</Button>)}
-        {!docked && trailingPin}
+        ? <Tooltip key={action.id} title={action.label} placement={docked ? 'top' : 'bottom'}><span><IconButton size="small" aria-label={action.label} disabled={!action.enabled} tabIndex={activeTab === actions.length + 1 + index ? 0 : -1} onClick={() => invoke(action)}><OperationTypeIcon type={action.icon} decorative/></IconButton></span></Tooltip>
+        : <Button key={action.id} size="small" aria-label={action.label} startIcon={<OperationTypeIcon type={action.icon} decorative />} disabled={!action.enabled} tabIndex={activeTab === actions.length + 1 + index ? 0 : -1} onClick={() => invoke(action)} sx={{ whiteSpace: 'nowrap', color: 'text.primary', fontSize: 12 }}>{action.label}</Button>)}
       </div>}
     </div>
-    {docked && trailingPin}
   </Paper></>, docked ? pane.querySelector('[data-selection-dock]') ?? document.body : document.body);
 }

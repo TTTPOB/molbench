@@ -1,11 +1,13 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Box, Button, Checkbox, FormControlLabel, IconButton, Menu, MenuItem, Popover, Stack, TableBody, TableCell, TableHead, TableRow, TableSortLabel, TextField, Tooltip, Typography } from '@mui/material';
+import { Alert, Box, Button, Checkbox, FormControlLabel, IconButton, Divider, MenuItem, Popover, Stack, TableBody, TableCell, TableHead, TableRow, TableSortLabel, TextField, Tooltip, Typography } from '@mui/material';
 import ContentCopy from '@mui/icons-material/ContentCopy';
 import FilterList from '@mui/icons-material/FilterList';
 import ViewColumn from '@mui/icons-material/ViewColumn';
 import { columnFilteringFeature, columnResizingFeature, columnSizingFeature, columnVisibilityFeature, createFilteredRowModel, createSortedRowModel, globalFilteringFeature, rowSelectionFeature, rowSortingFeature, sortFn_alphanumeric, sortFn_basic, tableFeatures, useTable, type ColumnDef, type Row, type RowSelectionState, type SortingState, type ColumnVisibilityState } from '@tanstack/react-table';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { errorDisplayMessage, useTranslation } from '@molbench/i18n';
+import { tsvCell } from '../tsvCell';
+import { ContextMenuSurface } from '../ContextMenuSurface';
 import DataTable from '../../components/DataTable';
 import useDragCursor from '../../hooks/useDragCursor';
 import { matchesPropertyFilter, matchesPropertySearch, parsePropertySearch, type PropertyCellValue, type PropertyColumnFilter, type ColumnFilterOperator } from './propertyTableQuery';
@@ -30,6 +32,7 @@ export interface PropertyTableProps<T extends object> {
   activeId?: string | null;
   toolbar?: React.ReactNode;
   selectionSummary?: (record: T | undefined) => string;
+  recordMenu?: (record: T, close: () => void, reportError: (message: string) => void) => React.ReactNode;
   selectionActions?: (records: readonly T[]) => React.ReactNode;
   initialSorting?: SortingState;
   initialSelection?: RowSelectionState;
@@ -54,7 +57,7 @@ interface VirtualRowProps<T extends object> {
   onSelect: (row: Row<typeof features, T>, range: boolean, toggle: boolean) => void;
   onEdit?: (record: T) => void;
   onCellFocus: (rowId: string, columnId: string) => void;
-  onCellMenu: (rowId: string, columnId: string, event: React.MouseEvent) => void;
+  onCellMenu: (row: Row<typeof features, T>, columnId: string | null, event: React.MouseEvent) => void;
 }
 interface VirtualBodyProps<T extends object> {
   rows: readonly Row<typeof features, T>[]; scroll: React.RefObject<HTMLDivElement>; density: number; initialOffset?: number; activeId?: string | null; emptyLabel: string;
@@ -77,18 +80,13 @@ function VirtualBody<T extends object>({ rows, scroll, density, initialOffset, a
     {!rows.length && <TableRow><TableCell colSpan={columns.length + 1}>{emptyLabel}</TableCell></TableRow>}
   </TableBody>;
 }
-type CopyTarget = { rowId: string; columnId: string; x: number; y: number };
+type CopyTarget<T> = { rowId: string; record: T; columnId: string | null; left: number; top: number };
 const textOperators: readonly ColumnFilterOperator[] = ['contains', 'notContains', 'startsWith', 'endsWith', 'equal', 'notEqual', 'empty', 'notEmpty', 'inList', 'notInList'];
 const numberOperators: readonly ColumnFilterOperator[] = ['equal', 'notEqual', 'gt', 'gte', 'lt', 'lte', 'between', 'empty', 'notEmpty', 'inList', 'notInList'];
 const initialFilter = (numeric?: boolean): PropertyColumnFilter => ({ operator: numeric ? 'equal' : 'contains', value: '', upper: '' });
 const isActiveFilter = (filter: PropertyColumnFilter) => filter.operator === 'empty' || filter.operator === 'notEmpty' || (filter.value !== '' && (filter.operator !== 'between' || filter.upper !== ''));
-const tsvCell = (value: PropertyCellValue): string => {
-  const text = String(value ?? '');
-  return /[\t\r\n"]/u.test(text) ? '"' + text.replaceAll('"', '""') + '"' : text;
-};
-
 /** One local table state and row model; no biological analysis or document writes. */
-export default function PropertyTable<T extends object>({ label, records, columns, getRowId, rowLabel, onActivate, onEdit, activeId, toolbar, selectionSummary, selectionActions, initialSorting = [], initialSelection = {}, checks, readingState }: PropertyTableProps<T>) {
+export default function PropertyTable<T extends object>({ label, records, columns, getRowId, rowLabel, onActivate, onEdit, activeId, toolbar, selectionSummary, selectionActions, recordMenu, initialSorting = [], initialSelection = {}, checks, readingState }: PropertyTableProps<T>) {
   const { t } = useTranslation();
   const cursor = useDragCursor();
   const [query, setQuery] = useState(readingState?.query ?? '');
@@ -100,7 +98,7 @@ export default function PropertyTable<T extends object>({ label, records, column
   const [showFilters, setShowFilters] = useState(readingState?.showFilters ?? false);
   const [density, setDensity] = useState(32);
   const [displayAnchor, setDisplayAnchor] = useState<HTMLElement | null>(null);
-  const [copyTarget, setCopyTarget] = useState<CopyTarget | null>(null);
+  const [copyTarget, setCopyTarget] = useState<CopyTarget<T> | null>(null);
   const [copyError, setCopyError] = useState('');
   const [copied, setCopied] = useState(false);
   const scroll = useRef<HTMLDivElement>(null);
@@ -162,11 +160,16 @@ export default function PropertyTable<T extends object>({ label, records, column
     selectionAnchor.current = row.id;
   }, [rows, onActivate]);
   const focusCell = useCallback((rowId: string, columnId: string) => { focusedCell.current = { rowId, columnId }; }, []);
-  const openCellMenu = useCallback((rowId: string, columnId: string, event: React.MouseEvent) => {
-    event.preventDefault(); event.stopPropagation(); focusedCell.current = { rowId, columnId }; setCopyTarget({ rowId, columnId, x: event.clientX, y: event.clientY });
+  const closeMenu = useCallback(() => setCopyTarget(null), []);
+  const openCellMenu = useCallback<VirtualRowProps<T>['onCellMenu']>((row, columnId, event) => {
+    if (event.shiftKey) return;
+    event.preventDefault(); event.stopPropagation();
+    setCopyError(''); setCopied(false);
+    setCopyTarget({ rowId: row.id, record: row.original, columnId, left: event.clientX, top: event.clientY });
   }, []);
   const RecordRow = useMemo(() => React.memo(function RecordRow({ row, index, selected, active, columns, label, onSelect, onEdit, onCellFocus, onCellMenu }: VirtualRowProps<T>) {
     return <TableRow hover tabIndex={0} aria-rowindex={index + 2} aria-selected={selected} selected={selected || active} sx={{ cursor: 'pointer' }}
+      onContextMenu={event => onCellMenu(row, null, event)}
       onClick={event => onSelect(row, event.shiftKey, event.ctrlKey || event.metaKey)} onDoubleClick={() => onEdit?.(row.original)}
       onKeyDown={event => { if (event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); onSelect(row, event.shiftKey, event.ctrlKey || event.metaKey); } }}>
       <TableCell padding="none" align="center"><Checkbox size="small" sx={{ p: 0.5 }} checked={selected} inputProps={{ 'aria-label': label }}
@@ -174,7 +177,7 @@ export default function PropertyTable<T extends object>({ label, records, column
       {columns.map((column, columnIndex) => {
         const value = row.getValue<PropertyCellValue>(column.id);
         const cellProps = { title: value === null ? undefined : String(value), 'aria-colindex': columnIndex + 2,
-          onClick: () => onCellFocus(row.id, column.id), onContextMenu: (event: React.MouseEvent) => onCellMenu(row.id, column.id, event) };
+          onClick: () => onCellFocus(row.id, column.id), onContextMenu: (event: React.MouseEvent) => onCellMenu(row, column.id, event) };
         return column.render ? <TableCell key={column.id} {...cellProps}>{column.render(row.original)}</TableCell> : <td key={column.id} {...cellProps}>{value}</td>;
       })}
     </TableRow>;
@@ -189,6 +192,7 @@ export default function PropertyTable<T extends object>({ label, records, column
   };
   const copyColumnIds = visibleColumns.map(column => column.id);
   const targetRow = copyTarget ? table.getRowModel().rowsById[copyTarget.rowId] : undefined;
+  const columnId = copyTarget?.columnId;
   return <Box sx={{ height: '100%', minHeight: 0, display: 'flex', flexDirection: 'column' }}
     onScrollCapture={event => {
       const element = scroll.current;
@@ -272,13 +276,15 @@ export default function PropertyTable<T extends object>({ label, records, column
         <Button onClick={() => { table.resetColumnVisibility(); table.resetColumnSizing(); }}>{t('ove:table.resetColumnVisibilities')}</Button>
       </Stack>
     </Popover>
-    <Menu open={!!copyTarget} anchorReference="anchorPosition" anchorPosition={copyTarget ? { top: copyTarget.y, left: copyTarget.x } : undefined} onClose={() => setCopyTarget(null)}>
-      <MenuItem disabled={!targetRow} onClick={() => { if (targetRow && copyTarget) void copy([targetRow], [copyTarget.columnId], false); }}>{t('ove:table.copyCell')}</MenuItem>
-      <MenuItem onClick={() => { if (copyTarget) void copy(rows, [copyTarget.columnId], true); }}>{t('ove:table.copyColumn')}</MenuItem>
-      <MenuItem disabled={!selected.length} onClick={() => { if (copyTarget) void copy(selected, [copyTarget.columnId], true); }}>{t('ove:table.copyColumnSelected')}</MenuItem>
-      <MenuItem disabled={!targetRow} onClick={() => { if (targetRow) void copy([targetRow], copyColumnIds, true); }}>{t('ove:table.copyRow')}</MenuItem>
+    {copyTarget && targetRow && targetRow.original === copyTarget.record && <ContextMenuSurface position={{ top: copyTarget.top, left: copyTarget.left }} onClose={closeMenu}>
+      {recordMenu?.(targetRow.original, closeMenu, setCopyError)}
+      {recordMenu && <Divider />}
+      {columnId && <MenuItem onClick={() => void copy([targetRow], [columnId], false)}>{t('ove:table.copyCell')}</MenuItem>}
+      {columnId && <MenuItem onClick={() => void copy(rows, [columnId], true)}>{t('ove:table.copyColumn')}</MenuItem>}
+      {columnId && <MenuItem disabled={!selected.length} onClick={() => void copy(selected, [columnId], true)}>{t('ove:table.copyColumnSelected')}</MenuItem>}
+      <MenuItem onClick={() => void copy([targetRow], copyColumnIds, true)}>{t('ove:table.copyRow')}</MenuItem>
       <MenuItem disabled={!selected.length} onClick={() => void copy(selected, copyColumnIds, true)}>{t('ove:table.copyRows')}</MenuItem>
       <MenuItem onClick={() => void copy(rows, copyColumnIds, true)}>{t('ove:table.copyTable')}</MenuItem>
-    </Menu>
+    </ContextMenuSurface>}
   </Box>;
 }

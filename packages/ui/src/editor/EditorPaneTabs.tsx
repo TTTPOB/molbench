@@ -29,6 +29,7 @@ export default function EditorPaneTabs({ panels, group, split, focused, navigati
   const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null);
   const fullscreen = panels.find(panel => panel.fullScreen);
   const singleTitle = split && panels.length === 1;
+  const useOverflowMenu = split || !!navigation;
   const activeId = panels.find(panel => panel.active)?.id;
   const tablist = useRef<HTMLDivElement | null>(null);
   const more = useRef<HTMLButtonElement>(null);
@@ -41,7 +42,7 @@ export default function EditorPaneTabs({ panels, group, split, focused, navigati
     const tab = activeId ? document.getElementById('editor-tab-' + activeId) : null;
     if (!list || !tab) return;
     const reveal = () => {
-      setOverflow(split && list.scrollWidth > list.clientWidth + (more.current?.offsetWidth ?? 0));
+      setOverflow(useOverflowMenu && list.scrollWidth > list.clientWidth + (more.current?.offsetWidth ?? 0));
       const view = list.getBoundingClientRect(), label = tab.getBoundingClientRect();
       if (label.left < view.left) list.scrollLeft -= view.left - label.left;
       else if (label.right > view.right) list.scrollLeft += label.right - view.right;
@@ -49,7 +50,7 @@ export default function EditorPaneTabs({ panels, group, split, focused, navigati
     const tabs = [...list.querySelectorAll('[role="tab"]')];
     const hidePartialTabs = () => {
       const view = list.getBoundingClientRect();
-      if (!split) return;
+      if (!useOverflowMenu) return;
       const next = new Set(tabs.filter(element => {
         const bounds = element.getBoundingClientRect();
         return bounds.left < view.left - 1 || bounds.right > view.right + 1;
@@ -63,16 +64,17 @@ export default function EditorPaneTabs({ panels, group, split, focused, navigati
     observer?.observe(list);
     tabs.forEach(element => observer?.observe(element));
     return () => { observer?.disconnect(); list.removeEventListener('scroll', hidePartialTabs); };
-  }, [activeId, panels, split]);
+  }, [activeId, panels, useOverflowMenu]);
   const action = (run: (id: string) => void) => {
     if (!menu) return;
     run(menu.id); setMenu(null);
   };
   return <Box sx={{ display: 'flex', alignItems: 'stretch', minWidth: 0, flexShrink: 0,
     ...(split && { bgcolor: focused ? 'action.selected' : 'background.paper', borderBottom: 1, borderColor: 'divider' }) }}>
+    {navigation}
     <Droppable droppableId={'editor-tabs-' + group} direction="horizontal">
       {provided => <Box role="tablist" aria-label={t('ui:navigationScope.views')} ref={(element: HTMLDivElement | null) => { tablist.current = element; provided.innerRef(element); }} {...provided.droppableProps}
-        sx={{ display: 'flex', alignItems: 'stretch', minWidth: 0, overflowX: split ? 'hidden' : 'auto', scrollbarWidth: 'thin', overflowY: 'hidden', flex: navigation && !split ? '0 1 auto' : 1 }}>
+        sx={{ display: 'flex', alignItems: 'stretch', minWidth: 0, overflowX: useOverflowMenu ? 'hidden' : 'auto', scrollbarWidth: 'thin', overflowY: 'hidden', flex: 1 }}>
         {panels.map((panel, index) => <Draggable key={panel.id} draggableId={panel.id} index={index}>
           {(drag, snapshot) => <Tab ref={drag.innerRef} {...drag.draggableProps} {...drag.dragHandleProps} style={{ ...drag.draggableProps.style, cursor: snapshot.isDragging ? 'move' : 'pointer' }} component="div" role="tab" tabIndex={panel.active ? 0 : -1} aria-selected={!!panel.active}
               aria-controls={'editor-pane-' + panel.id} id={'editor-tab-' + panel.id} aria-current={split && focused && panel.active ? true : undefined}
@@ -96,7 +98,7 @@ export default function EditorPaneTabs({ panels, group, split, focused, navigati
                   onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); event.stopPropagation(); onClose(panel.id); } }}><Close fontSize="small" /></IconButton></Tooltip>}
               </Box>}
               sx={theme => ({ ...workbenchTabStyles({ theme }), color: panel.active && (!split || focused) ? 'primary.main' : 'text.primary', position: 'relative',
-                ...(split && { minWidth: 0, maxWidth: '100%',
+                ...(useOverflowMenu && { minWidth: 0, maxWidth: '100%',
                   visibility: !panel.active && !snapshot.isDragging && clippedTabs.has('editor-tab-' + panel.id) ? 'hidden' : 'visible',
                   '&:focus-visible': { outlineOffset: -2 } }),
                 ...(singleTitle && { color: 'text.primary', fontWeight: 600, opacity: 1 }),
@@ -107,14 +109,13 @@ export default function EditorPaneTabs({ panels, group, split, focused, navigati
         {provided.placeholder}
       </Box>}
     </Droppable>
-    {(fullscreen || split) && <Box sx={{ display: 'flex', alignItems: 'center', flexShrink: 0, px: .25 }}>
-      {split && overflow && <Tooltip title={t('ove:splitViews.moreViews')}><IconButton ref={more} size="small" aria-label={t('ove:splitViews.moreViews')}
+    {(fullscreen || split || overflow) && <Box sx={{ display: 'flex', alignItems: 'center', flexShrink: 0, px: fullscreen || split ? .25 : 0 }}>
+      {overflow && <Tooltip title={t('ove:splitViews.moreViews')}><IconButton ref={more} size="small" aria-label={t('ove:splitViews.moreViews')}
         aria-haspopup="menu" aria-expanded={!!overflowAnchor} onClick={event => setOverflowAnchor(event.currentTarget)}><MoreHoriz fontSize="small" /></IconButton></Tooltip>}
       {fullscreen && <Tooltip title={t('ove:minimizeTab')}><IconButton size="small" aria-label={t('ove:minimizeTab')} onClick={() => onFullscreen(fullscreen.id)}><FullscreenExit fontSize="small" /></IconButton></Tooltip>}
       {split && <Tooltip title={t('ove:splitViews.closePane')}><IconButton size="small" aria-label={t('ove:splitViews.closePane')} onClick={onClosePane}><Close fontSize="small" /></IconButton></Tooltip>}
     </Box>}
-    {navigation}
-    {split && <Menu anchorEl={overflowAnchor} open={!!overflowAnchor} onClose={() => setOverflowAnchor(null)}>
+    {useOverflowMenu && <Menu anchorEl={overflowAnchor} open={!!overflowAnchor} onClose={() => setOverflowAnchor(null)}>
       {panels.map(panel => <MenuItem key={panel.id} selected={!!panel.active} onClick={() => { onActivate(panel.id); setOverflowAnchor(null); }}>
         {renderLabel(panel)}
       </MenuItem>)}

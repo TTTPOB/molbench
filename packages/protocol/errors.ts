@@ -1,21 +1,686 @@
+// The validators define both the public parameter types and the wire checks.
+const text = (value: unknown): value is string => typeof value === 'string';
+const numeric = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
+const flag = (value: unknown): value is boolean => typeof value === 'boolean';
+const id = (value: unknown) => text(value) || numeric(value);
+const nullableId = (value: unknown) => value === null || id(value);
+const steps = (value: unknown): value is { sourceId: number; type?: string | null; name: string | null }[] =>
+  Array.isArray(value) && value.every(item => record(item) && numeric(item.sourceId) && nullableString(item.name) && (item.type === undefined || nullableString(item.type)));
+const nullableString = (value: unknown) => value === null || text(value);
+const nullableNumber = (value: unknown) => value === null || numeric(value);
+const strings = (value: unknown): value is readonly string[] => Array.isArray(value) && value.every(text);
+const numbers = (value: unknown): value is readonly number[] => Array.isArray(value) && value.every(numeric);
+const record = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === 'object' && !Array.isArray(value);
+const data = (value: unknown): value is string | number | boolean | object | null => value === null || text(value) || numeric(value) || flag(value) || typeof value === 'object';
+const offending = (value: unknown): value is { character: string; position: number }[] =>
+  Array.isArray(value) && value.every(item => record(item) && text(item.character) && numeric(item.position));
+const overlapReason = (value: unknown): value is 'primer_pair' | 'linear_only' | 'terminal_binding' | 'recorded_binding' =>
+  value === 'primer_pair' || value === 'linear_only' || value === 'terminal_binding' || value === 'recorded_binding';
+const primerLimit = (value: unknown): value is 'iupac_dna' | 'pcr' | 'crispr' | 'thermodynamics' | 'primer_bindings' =>
+  value === 'iupac_dna' || value === 'pcr' || value === 'crispr' || value === 'thermodynamics' || value === 'primer_bindings';
+interface NestedFailure {
+  code: ErrorCode;
+  params: Record<string, unknown>;
+  details: FailureDetails;
+}
+function nestedFailure(value: unknown): value is NestedFailure {
+  return record(value) && record(value.params) && record(value.details) && decodeBusinessError(value) !== null;
+}
+const optional = <T>(check: (value: unknown) => value is T) => (value: unknown): value is T | undefined => value === undefined || check(value);
+const view = { documentKey: optional(nullableString), viewKey: optional(nullableString), sequenceId: optional(nullableNumber) };
+const history = { saveRequired: optional(flag), requiredConsent: optional(strings), limit: optional(nullableNumber), futureCount: optional(numeric),
+  trimCount: optional(numeric), truncatedRedo: optional(numeric), trimmed: optional(numeric) };
+
+const errors = {
+  OPERATION_FAILED: {},
+  NCBI_RESPONSE_INVALID: {},
+  REPOSITORY_CATALOGUE_INVALID: {},
+  INVALID_DELETION_IMPACT: {},
+  SESSION_DISCONNECTED: {},
+  AB1_VERIFICATION_ONLY: {},
+  AGENT_VIEW_STALE: { currentContentVersion: numeric, seenContentVersion: nullableNumber },
+  ALGORITHM_CANDIDATES_UNPAIRED: {},
+  ALGORITHM_HTTP_FAILED: { method: text, status: numeric, detail: data },
+  ALGORITHM_REQUEST_FAILED: { v0: text, v1: text },
+  ALGORITHM_RESPONSE_INVALID: { status: numeric },
+  ALGORITHM_UNKNOWN_INPUT: {},
+  ANALYSIS_SEQUENCE_REQUIRED: { ...view },
+  ANNOTATION_CHANGE_COLLECTION_MISMATCH: { v0: numeric, v1: id, v2: text },
+  ANNOTATION_CHANGE_COLLECTION_REQUIRED: { v0: numeric, v1: text },
+  ANNOTATION_CHANGE_DUPLICATE_ID: { v0: numeric, v1: id },
+  ANNOTATION_CHANGE_DUPLICATE_SEQUENCE: { v0: numeric },
+  ANNOTATION_CHANGE_INVALID_ANNOTATION: { v0: numeric },
+  ANNOTATION_CHANGE_NOT_ANNOTATION_ONLY: {},
+  ANNOTATION_CHANGE_REMOVE_IDS_INVALID: { v0: numeric },
+  ANNOTATION_CHANGE_REQUIRED: {},
+  ANNOTATION_CHANGE_SELECT_CONFLICT: { v0: numeric },
+  ANNOTATION_CHANGE_SELECT_INVALID: { v0: numeric },
+  ANNOTATION_CHANGE_SEQUENCE_ID_REQUIRED: {},
+  ANNOTATION_CHANGE_SEQUENCE_NOT_FOUND: { v0: numeric },
+  ANNOTATION_CHANGE_UNFINISHED: { v0: numeric },
+  ANNOTATION_CHANGE_UNKNOWN_ID: { v0: numeric, v1: text },
+  ANNOTATION_CHANGE_UNKNOWN_PRIMER: { v0: numeric, v1: id, v2: text },
+  ANNOTATION_CHANGE_UNSUPPORTED_COLLECTION: { v0: text },
+  ANNOTATION_NOT_FOUND: {},
+  ANNOTATION_VISIBILITY_INVALID: { v1: text },
+  ANNOTATION_VISIBILITY_NO_SEQUENCE: {},
+  ANNOTATION_VISIBILITY_SEQUENCE_REQUIRED: {},
+  ANNOTATION_VISIBILITY_UNKNOWN_IDS: { v1: text },
+  ANNOTATION_VISIBILITY_UNKNOWN_TYPES: { v1: text },
+  ANNOTATION_VISIBILITY_WRONG_SEQUENCE: { v1: optional(id), v2: optional(id) },
+  ARCHIVE_KIND_MISMATCH: { actual: optional(text), expected: optional(text) },
+  ASYNC_ADAPTER: {},
+  ATTACHMENT_ID_CONFLICT: {},
+  ATTACHMENT_NOT_ASSOCIATED: {},
+  BACKGROUND_TASK_FAILED: {},
+  BINARY_CONTENT_TYPE_REQUIRED: {},
+  BINDING_COMPLETE_TEMPLATE_REQUIRED: {},
+  BODY_TOO_LARGE: {},
+  BROWSER_EDITS_REJECTED: { count: numeric },
+  BROWSER_EDITS_UNCONFIRMED: { count: numeric },
+  BROWSER_NOT_CONNECTED: {},
+  BROWSER_PREFERENCES_INVALID_FORMAT: {},
+  BROWSER_PREFERENCES_INVALID_VALUE: { name: text },
+  BROWSER_REQUIRED: {},
+  CANDIDATE_NOT_FOUND: {},
+  CANDIDATE_REQUIRED: {},
+  CIRCULARIZE_OVERHANG_UNSUPPORTED: {},
+  CLI_ALL_CONFLICT: {},
+  CLI_ALL_SEQUENCE_ONLY: {},
+  CLI_BRIDGE_PAYLOAD: { field: text, expected: text },
+  CLI_BRIDGE_STATE: {},
+  CLI_BRIDGE_UNREACHABLE: { url: text, reason: optional(text) },
+  CLI_COMMAND_FAILED: {},
+  CLI_COMMIT_CONFLICT: {},
+  CLI_COMMIT_REQUIRED: {},
+  CLI_CONFIRMATION_REQUIRED: {},
+  CLI_DOCUMENT_KEY_IS_VIEW: { viewKey: text, documentKey: text },
+  CLI_DOCUMENT_REQUIRED: {},
+  CLI_DRY_RUN_NOT_DISCARDED: { documentKey: text, reason: optional(text) },
+  CLI_DRY_RUN_UNSUPPORTED: {},
+  CLI_ENVIRONMENT_MISMATCH: { source: text, current: text },
+  CLI_ENVIRONMENT_UNSUPPORTED: { source: text },
+  CLI_EXPORT_EXISTS: { path: text },
+  CLI_EXPORT_PAYLOAD: {},
+  CLI_EXPORT_TARGET_BOUND: { path: text, documentKey: text },
+  CLI_EXPORT_WRITE_FAILED: { path: text, reason: optional(text) },
+  CLI_FILE_CHANGED_ON_DISK: { path: text },
+  CLI_FILE_UNREADABLE: { field: optional(text), path: text, reason: optional(text) },
+  CLI_INTERNAL_ERROR: {},
+  CLI_INVALID_JSON: { field: text },
+  CLI_INVALID_VALUE: { field: text, expected: optional(text), allowed: optional(strings) },
+  CLI_LIBRARY_ROOT_SELECTION: { selector: text, matches: strings },
+  CLI_NATIVE_FILE_REQUIRED: { path: text },
+  CLI_OVERWRITE_SAVE_ONLY: {},
+  CLI_PROTOCOL_MISMATCH: { cli: text, service: text },
+  CLI_PY_POSIX_REQUIRED: {},
+  CLI_PY_REQUEST_INVALID: {},
+  CLI_PY_SCRIPT_REQUIRED: {},
+  CLI_PY_START_FAILED: { python: text, reason: optional(text) },
+  CLI_REQUIRED_FIELD: { operation: text, field: text, alternative: optional(text) },
+  CLI_SAVE_BROWSER_BOUND: {},
+  CLI_SAVE_EXISTS: { path: text },
+  CLI_SAVE_FORCE_REQUIRES_PATH: {},
+  CLI_SAVE_PATH_CONFLICT: {},
+  CLI_SAVE_TARGET_BOUND: { path: text, documentKey: text },
+  CLI_SAVE_WRITE_FAILED: { path: text, reason: optional(text) },
+  CLI_SESSION_REQUIRED: {},
+  CLI_SETUP_ARGUMENTS: { command: optional(text) },
+  CLI_SKILL_FILE_FAILED: { path: text, reason: optional(text) },
+  CLI_STALE_REVISION: {},
+  CLI_UNEXPECTED_ARGUMENT: { operation: text },
+  CLI_UNKNOWN_COMMAND: { operation: text, suggestion: optional(nullableString) },
+  CLI_UNKNOWN_FIELD: { operation: text, field: text, suggestion: optional(nullableString), allowed: optional(strings) },
+  CLI_USE_ARGUMENTS: {},
+  CLI_WORKSPACE_DOCUMENT_TARGET: { documentKey: text, topLevel: text, fetch: record, path: text },
+  COLLECTION_MATERIAL_REQUIRED: {},
+  COLLECTION_PRIMER_NOT_FOUND: {},
+  COMMAND_UNKNOWN_PARAMS: { operation: text, fields: text },
+  COMPARISON_ALIGNMENT_INVALID: {},
+  COMPARISON_DNA_REQUIRED: {},
+  COMPARISON_INVALID_STRAND: {},
+  COMPARISON_PROTEIN_UNSUPPORTED: {},
+  COMPARISON_SOURCES_REQUIRED: {},
+  COMPLETED_INPUT_REFERENCE_MISMATCH: {},
+  COMPLETED_MATERIAL_REQUIRED: {},
+  COMPLETED_STEP_IMMUTABLE: {},
+  COMPOSITION_ACTIVE: {},
+  COMPRESSION_NOT_READY: {},
+  CONFLICTING_EDIT_COORDINATES: {},
+  CONVERT_RECORD_REQUIRED: { count: numeric },
+  COORDINATE_EMPTY_RANGE: {},
+  COORDINATE_INVALID_AGENT_RANGE: { field: optional(text) },
+  COORDINATE_INVALID_BOUNDARY: {},
+  COORDINATE_INVALID_CONTEXT: {},
+  COORDINATE_INVALID_DISPLAY_RANGE: {},
+  COORDINATE_INVALID_INSDC: {},
+  COORDINATE_INVALID_LOCATION: {},
+  COORDINATE_INVALID_OVE_RANGE: {},
+  COORDINATE_INVALID_SPAN: {},
+  COORDINATE_NON_CANONICAL_LOCATION: {},
+  COORDINATE_UNKNOWN_STRAND: {},
+  CYCLIC_STEP_INPUT: { id: optional(numeric) },
+  DANGLING_ATTACHMENT_TARGET: {},
+  DANGLING_DRAFT_BASELINE: {},
+  DANGLING_DRAFT_TARGET: {},
+  DANGLING_PRIMER: { id, path: text },
+  DANGLING_SEQUENCE_SOURCE: {},
+  DANGLING_SOURCE_INPUT: {},
+  DANGLING_TARGET: {},
+  DEMO_ALGORITHM_UNAVAILABLE: {},
+  DEMO_OPERATION_UNAVAILABLE: { operation: text },
+  DERIVED_ID_CONFLICT: {},
+  DERIVED_ID_MISMATCH: {},
+  DESCRIPTION_PENDING_REVIEW: {},
+  DESIGN_TEMPLATES_REQUIRED: {},
+  DESIGN_TEMPLATE_NOT_FOUND: { v0: id },
+  DNA_COMPARISON_CDS_EMPTY: {},
+  DNA_NOT_FOUND: { v0: optional(nullableId) },
+  DOCUMENT_CLOSE_TARGET_REQUIRED: {},
+  DOCUMENT_FILE_CHANGED_ON_DISK: { name: text },
+  DOCUMENT_FILE_NOT_BOUND: {},
+  DOCUMENT_FIRST_SAVE_CANCELLED: {},
+  DOCUMENT_FIRST_SAVE_TIMEOUT: { name: text },
+  DOCUMENT_HAS_UNSAVED_INPUT: { documentKey: text },
+  DOCUMENT_NOT_OPEN: {},
+  DOCUMENT_SAVE_AS_SAME_FILE: { name: text },
+  DOCUMENT_SAVE_BINDING_CHANGED: {},
+  DOCUMENT_SAVE_CANCELLED: {},
+  DOCUMENT_SAVE_DECISION_TIMEOUT: { name: text },
+  DOCUMENT_SESSIONS_NO_DOCUMENT: { documentKey: optional(nullableString), viewKey: optional(nullableString) },
+  DOCUMENT_SESSIONS_RESOLVE_BEFORE_CLOSE: {},
+  DOCUMENT_SESSIONS_SELECT_PROJECT: {},
+  DOCUMENT_SESSIONS_TARGET_ALREADY_OPEN: {},
+  DOCUMENT_VIEW_MISMATCH: { ...view },
+  DRAFT_ACTIVE: {},
+  DRAFT_RESOLUTION_REQUIRED: {},
+  DRAFT_TARGET_MISMATCH: {},
+  DUPLICATE_ATTACHMENT: {},
+  DUPLICATE_COLLECTION_OPTION_ID: { sourceId: numeric, path: text, optionId: id },
+  DUPLICATE_FEATURE_ID: { v0: id },
+  DUPLICATE_PRIMER_CHANGE: {},
+  DUPLICATE_VERIFICATION_FILE: { name: text },
+  EBIC_TEMPLATE_COUNT: {},
+  EDIT_ANNOTATION_ID_MISMATCH: { collection: optional(text), id: optional(id) },
+  EDIT_BASIS_CHANGED: {},
+  EDIT_RESULT_MISMATCH: {},
+  EMPTY_DRAFT: {},
+  EMPTY_EDIT: {},
+  EMPTY_FILE: {},
+  EXPORT_FORMAT_REQUIRED: {},
+  EXPORT_RANGE_INVALID: {},
+  EXTERNAL_QUERY_DNA_REQUIRED: {},
+  EXTERNAL_QUERY_INVALID_DNA: {},
+  EXTERNAL_QUERY_INVALID_RANGE: {},
+  EXTERNAL_QUERY_INVALID_STRAND: {},
+  EXTERNAL_REQUESTS_DISABLED: {},
+  FEATURE_EDIT_UNSUPPORTED: {},
+  FILE_ALREADY_OPEN: {},
+  FILE_HEADERS_MISSING: { headers: text },
+  FILE_READ_ABORTED: {},
+  FILE_READ_FAILED: { reason: optional(text) },
+  GATEWAY_BP_TEMPLATE_COUNT: {},
+  HISTORY_CAPACITY_REQUIRED: { ...history, v0: numeric, v1: nullableNumber },
+  HISTORY_CONSENT_REQUIRES_SAVED_PROJECT: { ...history },
+  HR_TEMPLATE_COUNT: {},
+  HUMAN_EDIT_PENDING: { documentKey: text, retryAfterMs: numeric, browserDisconnected: optional(flag) },
+  INCOMPLETE_PRIMER_PAIR: {},
+  INCONSISTENT_FILE_COLUMNS: {},
+  INPUT_IDS_REQUIRED: {},
+  INPUT_IMPACT_CONFIRMATION_REQUIRED: { count: numeric },
+  INPUT_SEQUENCE_NOT_FOUND: { v0: optional(numeric) },
+  INSERT_POSITION_REQUIRED: {},
+  INSPECT_SEQUENCE_IDS_INVALID: {},
+  INVALID_ACK: {},
+  INVALID_ANNOTATIONS: {},
+  INVALID_ANNOTATION_COLLECTION: {},
+  INVALID_ANNOTATION_GEOMETRY: { name: id, length: optional(numeric) },
+  INVALID_ARCHIVE_FIELD: {},
+  INVALID_ARCHIVE_INPUT: {},
+  INVALID_ATTACHMENT: {},
+  INVALID_ATTACHMENTS: {},
+  INVALID_ATTACHMENT_BYTES: {},
+  INVALID_BASE64: {},
+  INVALID_BASE_REVISION: {},
+  INVALID_BINDING_MIN_TM: {},
+  INVALID_BRIDGE_ROUTE: {},
+  INVALID_BROWSER_CONFIG: {},
+  INVALID_BROWSER_ID: {},
+  INVALID_BROWSER_ORIGIN: {},
+  INVALID_CANDIDATE: {},
+  INVALID_CANDIDATE_ID: {},
+  INVALID_CANDIDATE_KIND: {},
+  INVALID_CHANGE: {},
+  INVALID_COLLECTION_OPTIONS: { sourceId: numeric, path: text },
+  INVALID_COLLECTION_OPTION_ID: { sourceId: numeric, path: text },
+  INVALID_COMMAND: {},
+  INVALID_DELIMITED_FILE_FORMAT: {},
+  INVALID_DERIVED_PAIR: {},
+  INVALID_DNA_SEQUENCE: {},
+  INVALID_DRAFT_EVENT: {},
+  INVALID_DRAFT_HISTORY: {},
+  INVALID_DRAFT_SNAPSHOT: {},
+  INVALID_EDIT: {},
+  INVALID_EDIT_BASELINE: {},
+  INVALID_EDIT_BATCH: {},
+  INVALID_EDIT_CANDIDATE: {},
+  INVALID_EDIT_KIND: {},
+  INVALID_EDIT_MODE: {},
+  INVALID_ENTITY_ID: {},
+  INVALID_EXTRACT_OPTIONS: {},
+  INVALID_FEATURE_EDIT_ARRAYS: {},
+  INVALID_FILE: {},
+  INVALID_FILE_BINDING: {},
+  INVALID_FIVE_PRIME_STATE: {},
+  INVALID_HISTORY: {},
+  INVALID_HISTORY_CHANGE: {},
+  INVALID_HISTORY_CHECKPOINT: {},
+  INVALID_HISTORY_CURSOR: { v0: id },
+  INVALID_HISTORY_ENTRY: { path: optional(text), id: optional(id) },
+  INVALID_HISTORY_LIMIT: {},
+  INVALID_HISTORY_STATE: {},
+  INVALID_INPUT_IDS: {},
+  INVALID_JSON: {},
+  INVALID_LOCAL_API_BASE: {},
+  INVALID_MANUAL_PRIMER: { reason: optional(nestedFailure) },
+  INVALID_MATERIAL_NAME: {},
+  INVALID_MINIMAL_HOMOLOGY: {},
+  INVALID_MOLECULAR_METHOD: {},
+  INVALID_MOLECULE_ROOT: {},
+  INVALID_NOTES: {},
+  INVALID_OPEN_CANDIDATE: {},
+  INVALID_OPERATION_FRAGMENT_REFERENCE: {},
+  INVALID_OPERATION_INPUT_ARRAY: {},
+  INVALID_OPERATION_LABEL: {},
+  INVALID_OPERATION_LOCATION: {},
+  INVALID_OPERATION_OBJECTS: {},
+  INVALID_OPERATION_TOOL: {},
+  INVALID_OUTPUT_MODE: {},
+  INVALID_PENDING_RECOMPUTE: {},
+  INVALID_PNG_RESULT: {},
+  INVALID_PREVIEW: {},
+  INVALID_PRIMER_BINDINGS: {},
+  INVALID_PRIMER_CANDIDATE: {},
+  INVALID_PRIMER_CHANGE_ARRAYS: {},
+  INVALID_PRIMER_EDIT: {},
+  INVALID_PRIMER_GEOMETRY: {},
+  INVALID_PRIMER_IDS: {},
+  INVALID_PRIMER_SEQUENCE: {},
+  INVALID_PRIMER_SETTINGS: {},
+  INVALID_PRIMER_WINDOW: {},
+  INVALID_PROJECT: {},
+  INVALID_PROJECT_ARCHIVE: { name: optional(text) },
+  INVALID_PROJECT_CANDIDATE: {},
+  INVALID_PROJECT_DESCRIPTION: {},
+  INVALID_PROJECT_NAME: {},
+  INVALID_PROPERTY_EDIT: {},
+  INVALID_QUERY_OPTION: { key: text },
+  INVALID_RANGE: {},
+  INVALID_RECOMPUTE_BASIS: {},
+  INVALID_RECOVERY: {},
+  INVALID_REFERENCE_READ_PACKAGE: {},
+  INVALID_REPLACEMENT_DNA: {},
+  INVALID_REPLACEMENT_PAIR: {},
+  INVALID_REPOSITORY_COORDINATES: {},
+  INVALID_REQUEST: {},
+  INVALID_RESTRICTION_SOURCE: {},
+  INVALID_SAVED_SEQUENCING_ALIGNMENT: {},
+  INVALID_SAVE_RECEIPT: {},
+  INVALID_SCHEMA_CASES: {},
+  INVALID_SEARCH_ANNOTATIONS: {},
+  INVALID_SEARCH_MODE: {},
+  INVALID_SELECTION: {},
+  INVALID_SEQUENCE_DTO: {},
+  INVALID_SEQUENCE_RECORD_COUNT: { count: numeric, name: text },
+  INVALID_SESSION_ID: {},
+  INVALID_SESSION_LABEL: {},
+  INVALID_SESSION_WIRE: {},
+  INVALID_SOURCE_ID: { v0: numeric },
+  INVALID_STRAND: {},
+  INVALID_TERMINAL_MATCH_LENGTH: {},
+  INVALID_TOPOLOGY: {},
+  INVALID_VERIFICATION_ALIGNMENT: {},
+  INVALID_VERIFICATION_FILE_BASE64: { name: text },
+  INVALID_VERIFICATION_FILE_NAMES: {},
+  INVALID_VIEWPORT: {},
+  JSON_CONTENT_TYPE_REQUIRED: {},
+  KEEP_CURRENT_VERSION_INPUT_CHANGED: {},
+  KEEP_CURRENT_VERSION_UNAVAILABLE: {},
+  LIBRARY_CLOSED: {},
+  LIBRARY_EXTRACTION_FAILED: {},
+  LIBRARY_FOLDER_REQUIRES_ONE_ROOT: {},
+  LIBRARY_MANIFEST_INVALID: {},
+  LIBRARY_OPERATION_FAILED: {},
+  LIBRARY_PRIMER_NOT_FOUND: { v0: numeric },
+  LIBRARY_SEARCH_INVALID_LIMIT: {},
+  LIBRARY_UNAVAILABLE: {},
+  LIBRARY_WORKER_STOPPED: { exitCode: numeric },
+  LINK_FILE_ROOT_REQUIRED: {},
+  LINK_INVALID_TARGET: {},
+  LINK_SEQUENCE_REQUIRED: {},
+  LINK_TARGET_NOT_FOUND: {},
+  LOCAL_IMAGE_NOT_READY: {},
+  LOCAL_IMAGE_SIZE_NOT_READY: {},
+  LOCAL_IMAGE_TOO_LARGE: {},
+  MATERIAL_FILE_REQUIRED: {},
+  MATERIAL_NAME_REQUIRED: { field: text },
+  MATERIAL_NATIVE_PAIR_REQUIRED: {},
+  MATERIAL_NOT_FOUND: {},
+  MATERIAL_NOT_PENDING_RECOMPUTE: {},
+  MATERIAL_RECORD_INVALID: {},
+  MATERIAL_RECORD_REQUIRED: {},
+  MATERIAL_REQUEST_FAILED: { v0: text, v1: text, fileName: optional(text) },
+  MATERIAL_SEARCH_FAILED: {},
+  MISSING_ATTACHMENT: {},
+  MISSING_ATTACHMENT_BYTES: {},
+  MISSING_ATTACHMENT_REFERENCE: {},
+  MISSING_CANDIDATE: { v0: text },
+  MISSING_DRAFT_BASELINE: {},
+  MISSING_TARGET: { v0: id },
+  MIXED_FILE_DELIMITERS: {},
+  NON_JSON_VALUE: {},
+  NOT_FOUND: {},
+  NOT_MATERIAL_IMPORT_CANDIDATE: {},
+  NO_DOWNSTREAM_STEPS: {},
+  NO_DRAFT: {},
+  OPERATION_IN_PROGRESS: {},
+  OPERATION_PRODUCT_CONTENT_READ_ONLY: {},
+  OVERHANG_EDIT_REQUIRES_PHYSICAL_END: {},
+  OVERLAP_FRAGMENTS_REQUIRED: {},
+  OVERLAP_PCR_UNSUPPORTED: { reason: overlapReason },
+  PCR_TEMPLATE_CHANGED: { v0: numeric },
+  PREVIEW_NOT_FOUND: { previewId: optional(text) },
+  PRIMER_BINDING_DISJOINT_LOCATION: {},
+  PRIMER_HOMOLOGY_UNAVAILABLE: { requested: numeric, available: numeric, left: text, right: text },
+  PRIMER_IN_USE: { uses: text },
+  PRIMER_NAMES_CLASH: { names: text },
+  PRIMER_NAME_REQUIRED: {},
+  PRIMER_NOT_FOUND: { v0: id },
+  PRIMER_REFERENCES_REQUIRED: {},
+  PRIMER_SEGMENTATION_MISMATCH: { v0: text },
+  PRIMER_SEQUENCE_REQUIRED: {},
+  PRIMER_SEQUENCE_UNSUPPORTED: { primer: text, operation: optional(text), offending: offending, empty: flag, limit: primerLimit, minimum_annealing: optional(numeric), concrete_3prime_length: optional(numeric) },
+  PRIMER_SHORTER_THAN_WINDOW: {},
+  PRIMER_TEMPLATE_IDENTITY_MISMATCH: { v0: text },
+  PROJECTION_AMBIGUOUS_TEMPLATE_BASE: {},
+  PROJECTION_CALCULATION_STALE: {},
+  PROJECTION_COLUMNS_MISSING: {},
+  PROJECTION_EMPTY_COLUMN: {},
+  PROJECTION_ENDS_CHANGED: {},
+  PROJECTION_MISMATCH_BASES_INVALID: {},
+  PROJECTION_NONCOMPLEMENTARY_PAIR: {},
+  PROJECTION_NO_PAIRED_BASES: {},
+  PROJECTION_PAIRING_STATE_INVALID: {},
+  PROJECTION_PRIMER_BULGE_POSITION: {},
+  PROJECTION_PRIMER_INDICES_INVALID: {},
+  PROJECTION_PRIMER_RANGES_MISMATCH: {},
+  PROJECTION_SAVED_SITE_MISMATCH: {},
+  PROJECTION_SITE_NOT_RENDERABLE: {},
+  PROJECTION_SOURCE_RECORD_INCOMPLETE: {},
+  PROJECTION_TEMPLATE_BASE_MISMATCH: {},
+  PROJECTION_TEMPLATE_BULGE_INDEX: {},
+  PROJECTION_TEMPLATE_COORDINATES_INVALID: {},
+  PROJECTION_TEMPLATE_ORDER_INVALID: {},
+  PROJECTION_TEMPLATE_RANGES_MISMATCH: {},
+  PROJECTION_THERMODYNAMICS_MISSING: {},
+  PROJECTION_UNLOCATED_TEMPLATE_BASE: {},
+  PROJECTION_UNPAIRED_MATCH: {},
+  PROJECT_FILES_FINISH_INPUT: {},
+  PROJECT_ID_CONFLICT: { id: numeric, path: text },
+  PROJECT_STEP_NOT_FOUND: { v0: numeric },
+  REACTION_TYPE_REQUIRED: {},
+  RECOMBINASE_REQUIRED: {},
+  RECOMBINATION_INPUTS_REQUIRED: {},
+  RECOMPUTE_BASELINE_MISSING: {},
+  RECOMPUTE_BASIS_IN_USE: { id: id },
+  RECOMPUTE_DEPENDENCY_CYCLE: {},
+  RECOMPUTE_TARGET_REQUIRED: {},
+  RECOMPUTE_UNFINISHED_STEP: {},
+  REDO_SAVE_REQUIRED: { ...history },
+  REDO_TRUNCATION_REQUIRED: { ...history, v0: numeric },
+  REFERENCE_ALREADY_CURRENT: { sourceId: numeric },
+  REFERENCE_BINDING_MISMATCH: {},
+  REFERENCE_CARRIED_PRIMER_MISMATCH: {},
+  REFERENCE_CYCLE: {},
+  REFERENCE_DEPTH_LIMIT: { limit: numeric },
+  REFERENCE_DETACH_REQUIRED: { targetId: numeric, locator: record, affectedSteps: steps },
+  REFERENCE_EPHEMERAL_ROOT: {},
+  REFERENCE_FILE_INACCESSIBLE: { reason: text },
+  REFERENCE_FILE_MISSING: { reason: text },
+  REFERENCE_INVALID_KIND: { kind: text },
+  REFERENCE_INVALID_PATH: { path: text },
+  REFERENCE_LOCATION_REQUIRED: {},
+  REFERENCE_MISSING_PRIMER: { primerId: optional(numeric) },
+  REFERENCE_NOT_FOUND: { sourceId: optional(numeric) },
+  REFERENCE_OUTSIDE_ROOT: { path: text },
+  REFERENCE_REQUIRES_ATTACHMENT: { targetId: numeric, attachmentId: text },
+  REFERENCE_TARGET_AMBIGUOUS: { targets: numbers },
+  REFERENCE_TARGET_MISSING: { reason: text },
+  REFERENCE_TARGET_PENDING: { targetId: numeric, pending: numbers },
+  REFERENCE_TARGET_UNFINISHED: {},
+  REFERENCE_UNSUPPORTED_DIGEST_VERSION: { digestVersion: numeric },
+  REPLAY_ALGORITHM_FAILED: {},
+  REPLAY_AMBIGUOUS_PRODUCT: {},
+  REPLAY_CYCLE: {},
+  REPLAY_EXPORT_BASE_REQUIRED: {},
+  REPLAY_EXPORT_CANDIDATE_REQUIRED: {},
+  REPLAY_EXPORT_DRAFT_ACTIVE: {},
+  REPLAY_EXPORT_EXTENSION: { extension: text },
+  REPLAY_EXPORT_FAILED: {},
+  REPLAY_EXPORT_FILE_NAME: {},
+  REPLAY_EXPORT_KIND: {},
+  REPLAY_EXPORT_MOLECULE: {},
+  REPLAY_EXPORT_PENDING_PRODUCT: {},
+  REPLAY_EXPORT_SEPARATE_FILE: {},
+  REPLAY_EXPORT_TARGET_REQUIRED: {},
+  REPLAY_INPUT_MISSING: {},
+  REPLAY_INVALID_RESPONSE: {},
+  REPLAY_NO_MATCHING_PRODUCT: {},
+  REPLAY_OUTPUT_MISSING: {},
+  REPLAY_PROVENANCE_INCOMPLETE: {},
+  REPLAY_PROVENANCE_MISMATCH: {},
+  REPLAY_PROVENANCE_MISSING: {},
+  REPLAY_REPLACEMENTS_OUTSIDE_TARGET: {},
+  REPLAY_REPLACEMENTS_REQUIRED: {},
+  REPLAY_REPLACEMENT_MISSING: {},
+  REPLAY_SOURCE_MISSING: {},
+  REPLAY_TARGET_MISSING: {},
+  REPOSITORY_IDENTIFIER_REQUIRED: {},
+  REQUEST_URL_BLOCKED: { url: text },
+  RESTRICTION_ENZYMES_REQUIRED: {},
+  ROOT_EPHEMERAL: { rootId: text },
+  ROOT_EXPECTED_ID: {},
+  ROOT_FILE_INVALID: {},
+  ROOT_FILE_SIZE_MISMATCH: {},
+  ROOT_IDENTITY_EXPIRED: {},
+  ROOT_INVALID: {},
+  ROOT_MARKER_INVALID: { option: optional(text), readOnly: optional(flag) },
+  ROOT_MOUNT_INVALID: {},
+  ROOT_NOT_ATTACHED: { rootId: text },
+  ROOT_PATH_INVALID: {},
+  ROTATION_REQUIRES_CIRCULAR: {},
+  SAVE_REQUIRED: { documentKey: text },
+  SEARCH_EXCESSIVE_MISMATCHES: {},
+  SEARCH_INVALID_DIRECTION: {},
+  SEARCH_INVALID_MISMATCHES: {},
+  SEARCH_INVALID_MOTIF: {},
+  SEARCH_INVALID_TYPE: {},
+  SEARCH_IUPAC_MISMATCHES: {},
+  SEARCH_MISSING_QUERY: {},
+  SEARCH_PROTEIN_EXCLUDED: {},
+  SEARCH_QUERY_REQUIRED: {},
+  SEGMENT_CHECKSUM_MISMATCH: {},
+  SEGMENT_DECOMPRESSION_FAILED: {},
+  SELECTION_MATERIAL_CUT_REQUIRED: {},
+  SELECTION_MATERIAL_DIGEST_MISMATCH: { count: optional(numeric) },
+  SELECTION_MATERIAL_GEOMETRY_REQUIRED: {},
+  SEQUENCE_EXPORT_FAILED: { format: text, reason: text },
+  SEQUENCE_EXPORT_UNAVAILABLE: { format: text },
+  SEQUENCE_NOT_FOUND: { ...view, sequenceId: nullableNumber },
+  SEQUENCE_PARSE_FAILED: { name: text },
+  SEQUENCE_READ_UNAVAILABLE: { name: text },
+  SEQUENCING_UPLOAD_CANCELLED: {},
+  SEQUENCING_UPLOAD_PENDING_REVIEW: {},
+  SESSION_BASELINE_REQUIRED: {},
+  SESSION_INTERNAL_ERROR: {},
+  SESSION_IN_USE: {},
+  SESSION_JOURNAL_INCOMPATIBLE: { path: text },
+  SESSION_NOT_FOUND: {},
+  SESSION_PERSIST_FAILED: { reason: optional(text) },
+  SESSION_RECEIPT_INTERRUPTED: {},
+  SESSION_REQUEST_FAILED: {},
+  SESSION_SHUTTING_DOWN: {},
+  SESSION_SNAPSHOT: {},
+  SESSION_STATE_UNREADABLE: { reason: text },
+  SHARED_DRAFT_RESOLUTION_REQUIRED: {},
+  SHARED_RESOLVE_DRAFT: {},
+  SIMPLE_PAIR_TEMPLATE_COUNT: {},
+  SINGLE_INPUT_REQUIRED: { v0: text },
+  SINGLE_STRAND_RANGE_UNSUPPORTED: {},
+  SOURCE_INPUT_MISSING: {},
+  STALE_PREVIEW: {},
+  STALE_PRIMER_BINDINGS: {},
+  STALE_REVISION: { expected: optional(numeric), received: optional(numeric) },
+  STALE_VERIFICATION: {},
+  STEP_NOT_FOUND: { v0: id },
+  SVG_MATERIAL_EMPTY: {},
+  SVG_MATERIAL_PENDING: { sequenceId: numeric },
+  SVG_OPTIONS_INVALID: {},
+  SVG_RENDER_FAILED: { reason: text },
+  TARGET_NOT_COMPLETED: {},
+  TARGET_SEQUENCE_REQUIRED: {},
+  TARGET_STEP_MISSING: {},
+  TASK_DRAFT_ACTIVE: { documentKey: optional(text) },
+  TERMINAL_PREVIEW_STALE: {},
+  UNKNOWN_COMMAND: {},
+  UNKNOWN_MATERIAL_METHOD: { v0: text },
+  UNKNOWN_OPERATION: {},
+  UNKNOWN_PROJECT_CHANGE: { v0: text },
+  UNKNOWN_RESTRICTION_ENZYME: { name: text },
+  UNKNOWN_SAVE: {},
+  UNKNOWN_VIEWPORT_COMMAND: {},
+  UNSUPPORTED_ARCHIVE_VERSION: {},
+  UNSUPPORTED_COLLECTION_MATERIAL: { v0: text },
+  UNSUPPORTED_DESIGN_METHOD: {},
+  UNSUPPORTED_INSERT_STEP: {},
+  UNSUPPORTED_SCHEMA: {},
+  UNTRUSTED_HOST: {},
+  UNTRUSTED_ORIGIN: {},
+  VERIFICATION_ATTACHMENT_MISSING: { v0: text },
+  VERIFICATION_ATTACHMENT_NOT_FOUND: { name: text },
+  VERIFICATION_BASECALLS_MISSING: { name: text },
+  VERIFICATION_FILES_REQUIRED: {},
+  VERIFICATION_FILE_FORMAT_UNSUPPORTED: { formats: text },
+  VERIFICATION_FILE_NAME_REQUIRED: {},
+  VERIFICATION_FILE_NOT_ASSOCIATED: { v0: text },
+  VERIFICATION_SEQUENCE_MISSING: { v0: numeric },
+  VERIFICATION_SEQUENCE_NOT_FOUND: { id: numeric },
+  VIEWPORT_COMMAND_FAILED: {},
+  VIEWPORT_TAKEN_OVER: {},
+  WORKBENCH_BUSY: {},
+  WORKBENCH_COMMANDS_ATTACHMENT_MODE: {},
+  WORKBENCH_COMMANDS_DISCONNECTED_OPERATION: { v1: text },
+  WORKBENCH_COMMANDS_INVALID_COMBINED_PRIMER_CHANGE: {},
+  WORKBENCH_COMMANDS_INVALID_PRIMER: {},
+  WORKBENCH_COMMANDS_INVALID_PRIMERS: {},
+  WORKBENCH_COMMANDS_MISSING_CANDIDATE_PRIMER: {},
+  WORKBENCH_COMMANDS_NOT_PRIMER_CANDIDATE: {},
+  WORKBENCH_COMMANDS_RESOLVE_DRAFT_BEFORE_DESIGN: {},
+  WORKBENCH_COMMANDS_RESOLVE_DRAFT_BEFORE_PREVIEW: {},
+  WORKBENCH_COMMANDS_RESOLVE_DRAFT_BEFORE_RECOMPUTE: {},
+  WORKBENCH_COMMANDS_RESOLVE_DRAFT_BEFORE_REPLAY: {},
+  WORKBENCH_COMMANDS_RESOLVE_DRAFT_BEFORE_SEQUENCING: {},
+  WORKBENCH_COMMANDS_STALE_CANDIDATES: {},
+  WORKBENCH_COMMANDS_TEMPLATE_CHANGED: {},
+  WORKBENCH_CREATE_RUNTIME_MISSING_STEP: {},
+  WORKBENCH_CREATE_RUNTIME_UNCOMMITTED_DESCRIPTION: {},
+  WORKBENCH_DOCUMENTS_CHANGED_HIT: {},
+  WORKBENCH_DOCUMENTS_CLOSED_DOCUMENT: {},
+  WORKBENCH_DOCUMENTS_MISSING_RECORD: {},
+  WORKBENCH_DOCUMENTS_STALE_FILE_HIT: {},
+  WORKBENCH_EDITS_ANNOTATION_LIST_STALE: {},
+  WORKBENCH_EDITS_BINDING_TEMPLATE_CHANGED: {},
+  WORKBENCH_EDITS_COMPARISON_STATE_MISMATCH: {},
+  WORKBENCH_EDITS_FINISH_DRAFT: {},
+  WORKBENCH_EDITS_MISSING_EXISTING_PRIMER: {},
+  WORKBENCH_EDITS_SEARCH_STALE: {},
+  WORKBENCH_EDITS_STALE_BINDING: {},
+  WORKBENCH_EDITS_WAIT_TRANSACTION: {},
+  WORKBENCH_FILES_MOLECULE_REQUIRED: {},
+  WORKBENCH_FILES_NATIVE_ONLY: {},
+  WORKBENCH_FILES_NO_WRITE_PERMISSION: {},
+  WORKBENCH_FILES_OPEN_FAILED: { name: text, reason: text },
+  WORKBENCH_FILES_REQUIRED_EXTENSION: { extension: text },
+  WORKBENCH_FILES_RESOLVE_DRAFT_BEFORE_IMPORT: {},
+  WORKBENCH_FILES_RESOLVE_DRAFT_SHORT: {},
+  WORKBENCH_FILES_SAVE_FAILED: { name: optional(text), reason: optional(text) },
+  WORKBENCH_PROJECTION_MISSING_PHYSICAL_PRIMER: {},
+  WORKBENCH_PROJECTION_OPEN_DNA_FIRST: {},
+  WORKBENCH_UNINITIALIZED: {},
+  WORKSPACE_TOOL_SOURCES_CLOSED_DOCUMENT: {},
+  WORKSPACE_TOOL_SOURCES_DISJOINT_LOCATION: {},
+  WORKSPACE_TOOL_SOURCES_MISSING_LOCATION: {},
+};
+
+export type ErrorCode = keyof typeof errors;
+type Checked<F> = F extends (value: unknown) => value is infer T ? T : never;
+type Fields<T> = { [K in keyof T as undefined extends Checked<T[K]> ? never : K]: Checked<T[K]> }
+  & { [K in keyof T as undefined extends Checked<T[K]> ? K : never]?: Checked<T[K]> };
+export type ErrorParams<C extends ErrorCode> = C extends ErrorCode ? keyof typeof errors[C] extends never
+  ? Record<string, never> : Fields<typeof errors[C]> : never;
+export type SimpleErrorCode = { [C in ErrorCode]: {} extends ErrorParams<C> ? C : never }[ErrorCode];
 export type FailureDetails = Record<string, unknown> & { path?: string };
+export type BusinessErrorData<C extends ErrorCode = ErrorCode> = C extends ErrorCode
+  ? { code: C; params: ErrorParams<C>; details: FailureDetails } : never;
+export type BusinessErrorInput = { [C in ErrorCode]: { code: C; details?: FailureDetails } &
+  (C extends SimpleErrorCode ? { params?: ErrorParams<C> } : { params: ErrorParams<C> }) }[ErrorCode];
+export type BusinessError = Error & BusinessErrorData;
+export type ErrorArgs<C extends ErrorCode> = [C] extends [SimpleErrorCode]
+  ? [params?: ErrorParams<C>, details?: FailureDetails] : [params: ErrorParams<C>, details?: FailureDetails];
+
+export function isErrorCode(value: unknown): value is ErrorCode {
+  return text(value) && Object.hasOwn(errors, value);
+}
+
+/** Decode a wire rejection, never accepting a system error just because it has a code. */
+export function decodeBusinessError(value: unknown): BusinessErrorData | null {
+  if (!record(value) || !isErrorCode(value.code) || (value instanceof Error && !('params' in value))) return null;
+  const { code, params = {}, details = {} } = value;
+  if (!record(params) || !record(details) || (details.path !== undefined && !text(details.path))) return null;
+  const fields = errors[code];
+  // Opening a native file attaches display context without changing the underlying rejection.
+  if (Object.keys(params).some(key => !Object.hasOwn(fields, key) && !(key === 'nativeFileName' && text(params[key])))
+    || Object.entries(fields).some(([key, check]) => !check(params[key]))) return null;
+  return { code, params, details } as BusinessErrorData;
+}
 
 export class CoordinateError extends RangeError {
-  code: string;
-  params: unknown;
+  code: Extract<ErrorCode, `COORDINATE_${string}`>;
+  params = {};
   details: FailureDetails;
-  constructor(code: string, details: FailureDetails = {}, params: unknown = {}) {
-    super(code); this.name = 'CoordinateError'; this.code = code; this.params = params; this.details = details;
+  constructor(code: CoordinateError['code'], details: FailureDetails = {}) {
+    super(code); this.name = 'CoordinateError'; this.code = code; this.details = details;
   }
 }
 
-/** Business rejections contain data only; presentation belongs to the consumer. */
-export function businessError(code: string, params: unknown = {}, details: FailureDetails = {}) {
-  return Object.assign(code.startsWith('COORDINATE_') ? new CoordinateError(code, details, params) : new Error(code), { code, params, details });
+/** Rehydrate a validated rejection without losing the correlation between code and params. */
+export function errorFromData<C extends ErrorCode>(failure: BusinessErrorData<C>): Error & BusinessErrorData<C> {
+  const { code, details } = failure;
+  const error = code.startsWith('COORDINATE_') ? new CoordinateError(code as CoordinateError['code'], details) : new Error(code);
+  return Object.assign(error, { code, params: failure.params, details }) as Error & BusinessErrorData<C>;
 }
 
-export function fail(code: string, details: FailureDetails, params: unknown = {}): never {
-  throw businessError(code, params, details);
+export function businessError<C extends ErrorCode>(code: C, ...args: ErrorArgs<NoInfer<C>>): Error & BusinessErrorData<C> {
+  const [params = {}, details = {}] = args;
+  return errorFromData<C>({ code, params, details } as BusinessErrorData<C>);
+}
+
+export function displayId(value: unknown): string | number {
+  return id(value) ? value : '?';
+}
+
+export function fail(code: SimpleErrorCode, details: FailureDetails): never {
+  throw businessError(code, {}, details);
 }
 
 export function fieldPath(prefix: string, path: string) {
@@ -26,43 +691,48 @@ export function fieldPath(prefix: string, path: string) {
 export function failureContext<Value>(path: string, identity: Record<string, unknown>, validate: () => Value): Value {
   try { return validate(); }
   catch (error) {
-    if (error !== null && typeof error === 'object' && 'code' in error && typeof error.code === 'string') {
-      const details = 'details' in error && error.details !== null && typeof error.details === 'object' ? error.details : {};
-      const childPath = 'path' in details && typeof details.path === 'string' ? details.path : '';
+    const failure = decodeBusinessError(error);
+    if (failure && record(error)) {
+      const { details } = failure;
+      const childPath = details.path ?? '';
       Object.assign(error, { details: { ...identity, ...details, path: fieldPath(path, childPath) } });
     }
     throw error;
   }
 }
 
-const ALGORITHM_BUSINESS_CODES = new Set([
+const algorithmPolicyCodes = new Set<ErrorCode>([
   'EXTERNAL_REQUESTS_DISABLED',
-  'COORDINATE_INVALID_AGENT_RANGE',
-  'COORDINATE_EMPTY_RANGE',
-  'COORDINATE_INVALID_DISPLAY_RANGE',
-  'COORDINATE_INVALID_SPAN',
-  'COORDINATE_INVALID_BOUNDARY',
-  'COORDINATE_INVALID_LOCATION',
-  'COORDINATE_INVALID_INSDC',
-  'COORDINATE_UNKNOWN_STRAND',
+  'COORDINATE_INVALID_AGENT_RANGE', 'COORDINATE_EMPTY_RANGE', 'COORDINATE_INVALID_DISPLAY_RANGE', 'COORDINATE_INVALID_SPAN',
+  'COORDINATE_INVALID_BOUNDARY', 'COORDINATE_INVALID_LOCATION', 'COORDINATE_INVALID_INSDC', 'COORDINATE_UNKNOWN_STRAND',
 ]);
 
-/** Preserve only defined, translated algorithm rejections across existing business-error boundaries. */
-export type BusinessError = ReturnType<typeof businessError>;
+/** Policy and coordinate rejections travel directly. Other diagnostics stay inside the HTTP failure. */
+export function algorithmPolicyError(detail: unknown): BusinessError | null {
+  if (!record(detail) || !isErrorCode(detail.code) || !algorithmPolicyCodes.has(detail.code)) return null;
+  const failure = decodeBusinessError(detail);
+  return failure && errorFromData(failure);
+}
 
-export function algorithmPolicyError(detail: unknown) {
-  if (!detail || typeof detail !== 'object' || !('code' in detail) || typeof detail.code !== 'string' || !ALGORITHM_BUSINESS_CODES.has(detail.code)) return null;
-  return businessError(detail.code, 'params' in detail ? detail.params : undefined,
-    'details' in detail && detail.details !== null && typeof detail.details === 'object' ? { ...detail.details } : {});
+/** Adapt the algorithm's flat diagnostics before validating them against the same contract. */
+export function decodeAlgorithmError(detail: unknown): BusinessErrorData | null {
+  if (!record(detail)) return null;
+  const { code, details } = detail;
+  if (code === 'PRIMER_HOMOLOGY_UNAVAILABLE') return decodeBusinessError(detail);
+  if (code === 'OVERLAP_PCR_UNSUPPORTED') return decodeBusinessError({ code, params: { reason: detail.reason }, details });
+  if (code === 'PRIMER_SEQUENCE_UNSUPPORTED') {
+    const { primer, operation, offending, empty, limit, minimum_annealing, concrete_3prime_length } = detail;
+    return decodeBusinessError({ code, params: { primer, operation, offending, empty, limit, minimum_annealing, concrete_3prime_length }, details });
+  }
+  return algorithmPolicyError(detail);
 }
 
 /** One public error DTO for HTTP, replay results and viewport state. */
-export function businessErrorData(error: unknown, fallbackCode = 'OPERATION_FAILED') {
-  const object = error !== null && (typeof error === 'object' || typeof error === 'function') ? error : {};
-  const code = 'code' in object && typeof object.code === 'string' ? object.code : undefined;
-  const params = 'params' in object ? object.params : undefined;
-  const details: Record<string, unknown> = 'details' in object && object.details !== null && typeof object.details === 'object' ? { ...object.details } : {};
-  const message = 'message' in object && typeof object.message === 'string' ? object.message : undefined;
-  return { code: code || fallbackCode, params: params || {}, details: { ...details,
-    ...(message && message !== code ? { diagnostic: message } : {}) } };
+export function businessErrorData(error: unknown, fallbackCode: SimpleErrorCode = 'OPERATION_FAILED'): BusinessErrorData {
+  const value = record(error) ? error : {};
+  const failure = decodeBusinessError(value);
+  const message = text(value.message) ? value.message : undefined;
+  const diagnostic = message && message !== failure?.code ? { diagnostic: message } : {};
+  if (failure) return { ...failure, details: { ...failure.details, ...diagnostic } };
+  return { code: fallbackCode, params: {}, details: diagnostic } as BusinessErrorData;
 }

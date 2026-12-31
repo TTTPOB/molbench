@@ -238,6 +238,10 @@ function formatContentResult(input: unknown, { documentKey }: { documentKey?: un
     const result = input;
     const annotations = object(result.annotations) ? result.annotations : undefined;
     const workspace = object(result.workspace) ? result.workspace : undefined;
+    if (result.status === 'converted') {
+      const { path, warning, warnings, ...summary } = result;
+      return ['path: ' + path, formatGeneric(summary), warning, ...records(warnings).map(errorDisplayMessage)].filter(Boolean).join('\n');
+    }
     if (result.status === 'exported' && result.omissions != null && count(result.omissions)) {
       const response = readCanonicalDto('SequenceExportResponse', { omissions: result.omissions });
       return [formatGeneric(result), ...exportOmissionNotices(response.omissions).map(errorDisplayMessage)].join('\n');

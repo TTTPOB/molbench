@@ -1,13 +1,12 @@
 import type { Primer } from '@molbench/protocol/schema';
 import { readDto } from '@molbench/protocol/messageCodec';
-import type { ValidatedProject } from '../document/projectEnvelope.ts';
+import { type ValidatedProject, validateProject } from '../document/projectModel.ts';
 import { dnaNonEmpty } from '@molbench/utils/sequenceValidation';
 import { businessError } from '@molbench/protocol/errors';
 import { getNextUniqueId } from '../document/projectGraph.ts';
-import { validateProject } from '../document/projectEnvelope.ts';
 import { enumerateCurrentPrimerReferences } from '../document/primerReferences.ts';
 import { computePrimerDeletionImpact, removePrimerBindingAnnotations } from '../document/primerDeletion.ts';
-import { normalizeNotes } from '../document/sequenceDataAnnotations.ts';
+import { normalizeNotes, annotationList } from '../document/sequenceDataAnnotations.ts';
 import { equal } from '../document/shared.ts';
 import { normalizeEndChemistry } from '../endState.ts';
 import { deletionImpact } from '@molbench/protocol/deletionImpact';
@@ -15,7 +14,6 @@ import { syncPrimerRenameAnnotations } from './primerRenameSync.ts';
 import { inputImpact } from '../document/inputImpact.ts';
 import { markPendingConsumers, retainInputBaseline } from '../document/projectTarget.ts';
 import { MOLECULE_ANNOTATION_COLLECTIONS, type Annotation } from '@molbench/protocol/schema';
-import { annotationList } from '../document/sequenceDataAnnotations.ts';
 import { writeInPlaceSequenceData } from '../document/editAdapter.ts';
 import { projectBaseSequenceData } from '../sequenceProjection.ts';
 
@@ -23,8 +21,6 @@ import { projectBaseSequenceData } from '../sequenceProjection.ts';
 export function usedLibraryPrimerIds(project: ValidatedProject) {
   return new Set(enumerateCurrentPrimerReferences(project).map(reference => reference.primerId));
 }
-
-export type PrimerInput = Record<string, unknown> & Pick<Primer, 'id' | 'name' | 'sequence' | 'notes' | 'endChemistry' | 'oligoFeatures'> & Partial<Pick<Primer, 'bindings'>>;
 
 const object = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === 'object' && !Array.isArray(value);
 function assertPrimer<Value extends Record<string, unknown> & { id: number }>(value: Value, field: string): asserts value is Value & Primer & { name: string; sequence: string } {

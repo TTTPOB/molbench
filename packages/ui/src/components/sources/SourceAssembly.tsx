@@ -3,7 +3,7 @@ import { useTaskParameter } from './sourceParameters';
 import { sourceLengthFieldSx, sourceCountFieldSx } from './sourceFieldStyles';
 import { t, useTranslation } from '@molbench/i18n';
 import React from 'react';
-import { useSelector, shallowEqual } from 'react-redux';
+import { shallowEqual } from 'react-redux';
 import { Checkbox, FormControlLabel, InputLabel, MenuItem, Select, TextField, FormControl, InputAdornment, Typography } from '@mui/material';
 import MultipleInputsSelector from './MultipleInputsSelector';
 import PCRUnitForm from './PCRUnitForm';
@@ -12,10 +12,9 @@ import EnzymeSelect from '../form/EnzymeSelect';
 import SubmitButtonBackendAPI from '../form/SubmitButtonBackendAPI';
 import { classNameToEndPointMap } from '@molbench/utils/sourceFunctions';
 import GatewayPrimerDesign from './GatewayPrimerDesign';
-import { useWorkbenchView } from '../WorkbenchViewContext';
-import type { WorkbenchView } from '../WorkbenchViewContext';
-import type { ProjectSnapshotData } from '@molbench/core/sequenceProjection';
-import type { ValidatedProject } from '@molbench/core/document/projectEnvelope';
+import { useProjectSelector } from '../WorkbenchViewContext';
+import type { OperationInput } from './sourcePreview';
+import type { ValidatedProject } from '@molbench/core/document/projectModel';
 import type { NewSourceDraft } from '@molbench/core/operations/materialRequests';
 import LabelWithTooltip from '../form/LabelWithTooltip';
 import RecombinaseList from './RecombinaseList';
@@ -25,15 +24,13 @@ const getHelpSingleSite = () => t('ui:even_if_input_sequences_contain_multiple_a
   + t('ui:select_this_option_to_get_those_products');
 
 // A component representing the ligation or gibson assembly of several fragments
-type PreviewInput = Parameters<WorkbenchView['previewOperation']>[0];
-type FormValues = NonNullable<PreviewInput['formValues']>;
-type AssemblyState = { cloning: ProjectSnapshotData };
+type FormValues = NonNullable<OperationInput['formValues']>;
 // SourceForm dispatches only these operation families to this form.
 type AssemblyType = 'LigationSource' | 'GibsonAssemblySource' | 'OverlapExtensionPCRLigationSource' | 'InFusionSource' | 'InVivoAssemblySource' | 'GatewaySource' | 'CreLoxRecombinationSource' | 'RecombinaseSource' | 'RestrictionAndLigationSource';
 interface SourceAssemblyProps {
   source: (ValidatedProject['strategy']['sources'][number] | NewSourceDraft) & { type: AssemblyType };
   requestStatus: React.ComponentProps<typeof SubmitButtonBackendAPI>['requestStatus'];
-  previewOperation: (command: PreviewInput) => unknown;
+  previewOperation: (command: OperationInput) => unknown;
   hideInputs?: boolean;
 }
 
@@ -41,7 +38,7 @@ function SourceAssembly({ source, requestStatus, previewOperation, hideInputs = 
   const { t } = useTranslation('ui');
   const assemblyType = source.type;
   const overlapPcr = assemblyType === 'OverlapExtensionPCRLigationSource';
-  const primers = useSelector((state: AssemblyState) => state.cloning.primers);
+  const primers = useProjectSelector(cloning => cloning.primers);
   const [primerIds, setPrimerIds] = useTaskParameter<(number | null | '')[]>('primerIds', source.forward_primer == null ? [] : [source.forward_primer, source.reverse_primer ?? ''], 'parameters');
   const useOuterPrimers = primerIds.length > 0;
   const setUseOuterPrimers = (enabled: boolean) => setPrimerIds(enabled ? ['', ''] : []);
@@ -53,9 +50,8 @@ function SourceAssembly({ source, requestStatus, previewOperation, hideInputs = 
 
   const { id: sourceId, input: sourceInput } = source;
   const [inputIds, setInputIds] = useTaskParameter('inputIds', sourceInput.map(edge => edge.sequence));
-  const inputSequences = useSelector((state: AssemblyState) => inputIds.flatMap(id => state.cloning.sequences.filter(sequence => sequence.id === id)), shallowEqual);
+  const inputSequences = useProjectSelector(cloning => inputIds.flatMap(id => cloning.sequences.filter(sequence => sequence.id === id)), shallowEqual);
   const inputContainsTemplates = inputSequences.some((sequence) => sequence.type === 'TemplateSequence');
-  useSelector((state: AssemblyState) => state.cloning);
   const [minimalHomology, setMinimalHomology, homologyHint] = useLengthField(source.id, 'minimalHomology', 20);
   const [allowPartialOverlap, setAllowPartialOverlap] = useTaskParameter('allowPartialOverlap', false);
   const [circularOnly, setCircularOnly] = useTaskParameter('circularOnly', assemblyType === 'GatewaySource');
@@ -65,8 +61,7 @@ function SourceAssembly({ source, requestStatus, previewOperation, hideInputs = 
   const [recombinases, setRecombinases] = useTaskParameter<NonNullable<FormValues['recombinases']>>('recombinases', []);
   const [reverseRecombinase, setReverseRecombinase] = useTaskParameter('reverseRecombinase', false);
 
-  const { getConfirmedSequenceData } = useWorkbenchView();
-  const anyInputIsLinear = inputIds.some(id => getConfirmedSequenceData(id)?.circular === false);
+  const anyInputIsLinear = useProjectSelector(project => inputIds.some(id => project.moleculesById[id]?.circular === false));
 
   const [inputContainsGenome, setInputContainsGenome] = useTaskParameter('inputContainsGenome', inputSequences.length !== 1 && anyInputIsLinear);
 

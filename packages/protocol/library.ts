@@ -1,6 +1,5 @@
-import { businessErrorData, fail } from './errors.ts';
+import { businessErrorData, fail, type BusinessErrorData } from './errors.ts';
 import type { Location } from './schema.generated.ts';
-import type { validateBinding } from './session.ts';
 
 export const ROOT_MARKER_FILE = '.molbench-root';
 export const ROOT_ID_PATTERN = /^[a-z2-7]{26}$/;
@@ -47,7 +46,7 @@ export function normalizeRelPath(path: string): string {
     || normalized.split('/').some(segment => !segment || segment === '.' || segment === '..')) fail('ROOT_PATH_INVALID', { path: 'relPath' });
   return normalized;
 }
-export type CliEnvironment = Extract<ReturnType<typeof validateBinding>, { owner: 'cli' }>['cliEnvironment'];
+export type CliEnvironment = { id: string | null; label: string };
 export type RootMount = { cliEnvironment: CliEnvironment; path: string };
 export type LibraryRoot = { rootId: string; label: string; ephemeral: boolean; mounts: RootMount[]; browser?: boolean };
 export type AttachRootRequest = Omit<LibraryRoot, 'mounts'> & { mount?: RootMount; replaceRootId?: string };
@@ -125,7 +124,7 @@ export type RootCoverage = { rootId: string; label: string; ephemeral: boolean; 
   total: number; indexed: number; failed: { relPath: string; code: string }[]; lastCompleteWalkAt: string | null;
   skippedLong: { relPath: string; recordIndex: number; name: string; length: number }[] };
 export type LibraryRootsReply = { roots: LibraryRoot[]; coverage: RootCoverage[] };
-export type LibraryUploadReply = { status: 'indexed' } | { status: 'failed'; code: string };
+export type LibraryUploadReply = { status: 'indexed' } | ({ status: 'failed' } & BusinessErrorData);
 export type LibrarySearchParams = { query: string; mode?: 'auto' | 'text' | 'motif'; mismatches?: number; strands?: 'both' | 'forward' | 'reverse';
   ambiguous?: boolean; roots?: string[]; folder?: string; limit?: number; includeMap?: boolean };
 export type LibraryHitSource = 'sequence' | 'primerSequence' | 'featureName' | 'annotationType' | 'note' | 'primerName' | 'description' | 'materialName' | 'filePath';

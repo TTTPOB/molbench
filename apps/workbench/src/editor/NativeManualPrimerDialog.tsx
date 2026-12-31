@@ -1,15 +1,14 @@
+import { useProjectSelector } from '@molbench/ui/components/WorkbenchViewContext';
 import React from 'react';
-import { useSelector } from 'react-redux';
 import ManualPrimerDialog from '@molbench/ui/components/primers/ManualPrimerDialog';
 import { sequenceDataFromOve } from '@molbench/utils/coordinates';
 import { referencedPrimer } from '@molbench/utils/manualPrimer';
 import { useCurrentEditorSource } from './useCurrentEditorSource.ts';
-import type { ProjectSnapshotData } from '@molbench/core/sequenceProjection';
 
 // The dialog consumes the same canonical molecule as the current canvas.
 export default function NativeManualPrimerDialog(props: Omit<React.ComponentProps<typeof ManualPrimerDialog>, 'sequenceData'>) {
   const source = useCurrentEditorSource();
-  const primers = useSelector((state: { cloning: ProjectSnapshotData }) => state.cloning.primers);
+  const primers = useProjectSelector(cloning => cloning.primers);
   const initialValues = React.useMemo(() => {
     const initial = props.initialValues || {};
     if (initial.oligoFeatures == null) return initial;

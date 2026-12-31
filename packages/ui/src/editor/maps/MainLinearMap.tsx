@@ -10,7 +10,7 @@ import type { SequencedMolecule } from '@molbench/utils/sequenceValidation';
 import { fitsBaseGlyph, linearMapBaseSpacing } from './linearMapSizing';
 import useFontVersion from '../../hooks/useFontVersion';
 import { MAIN_ROW_FONT_SIZE, createRowMetrics } from '../row/mainRowMetrics.ts';
-import { useWorkbenchView } from '../../components/WorkbenchViewContext';
+import { useDocumentViewport } from '../../components/WorkbenchViewContext';
 import { useSequenceAnalysis } from '../SequenceAnalysisContext';
 import CanonicalMainRow from '../row/CanonicalMainRow';
 import { useSettledLayoutValue } from '../../hooks/useSettledSize';
@@ -53,6 +53,6 @@ function BoundMainLinearMap({owner,molecule,display,width,length,paneId,readOnly
 
 /** Full-length map projection uses the same facts, interactions and pixel metrics as owned rows. */
 export default function MainLinearMap({width,paneId='map',readOnly=false}:{width:number;paneId?:string;readOnly?:boolean}) {
-  const shared=useSequenceAnalysis(),owner=useWorkbenchView().getDocumentViewState();
+  const shared=useSequenceAnalysis(),owner=useDocumentViewport().getDocumentViewState();
   return shared.phase==='ready'&&owner?<BoundMainLinearMap owner={owner} molecule={shared.source.molecule} display={shared.rowDisplay} width={width} length={shared.analysis.content.length} paneId={paneId} readOnly={readOnly}/>:null;
 }

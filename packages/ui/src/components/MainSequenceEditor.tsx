@@ -1,6 +1,7 @@
+import { activateAnnotation, annotationTarget, focusedCutsiteId } from '../editor/annotationHit';
 import { useTranslation, errorDisplayMessage } from '@molbench/i18n';
 import React from 'react';
-import { digestFragmentSelection } from '@molbench/core/editor/fragmentSelection';
+import { digestFragmentSelection, endpointAtBoundary } from '@molbench/core/editor/fragmentSelection';
 import { cutsiteCounts } from '@molbench/core/editor/cutsites';
 import { useSequenceAnalysis } from '../editor/SequenceAnalysisContext';
 import { defaultEnzymeDisplayFilter, selectEnzymeNames } from '@molbench/utils/enzymeDisplayFilter';
@@ -12,14 +13,19 @@ import { fragmentGeometry } from '@molbench/protocol/fragmentSelection';
 import { splitSpan } from '@molbench/protocol/coordinates';
 import { usePrimerDetailsEndpoints } from './primers/primer_details/usePrimerDetailsEndpoints';
 import { useEditorContextMenu } from '../editor/EditorContextMenu';
-import { useWorkbenchView } from './WorkbenchViewContext';
+import {
+  useDecisions,
+  useDocumentViewport,
+  useEditorChanges,
+  useEditorSourceView,
+  useSelectionActions,
+} from './WorkbenchViewContext';
 import type { EditorEditRequest, EditorSource, DocumentViewState } from '@molbench/core/editor/viewTypes';
 import type { EditorShellProps } from '../editor/EditorShell';
 import type { EditorViewPanel } from '../config/sequenceViewPanels';
-import type { EditorContextSource } from '../editor/EditorContextMenu';
+import { useAnnotationEditor, type EditorContextSource } from '../editor/useAnnotationEditor';
 import type { PhysicalPrimersPanelProps } from './primers/PrimerDisplayContext';
 import PrimerDisplayContext, { primerPaintMatchesTemplate } from './primers/PrimerDisplayContext';
-import { primerPaintToOve } from './primers/primerBindingProjection';
 import { mainEditorPanels, activateSequencePanel, activeSequencePanel, closeSequencePanel, closeSequencePane, splitSequencePanel, collapseSequencePanels,
   toggleSequencePanelFullscreen, openSequencePanel } from '../config/sequenceViewPanels';
 import EditorPanelLabel from '../editor/EditorPanelLabel';
@@ -46,7 +52,6 @@ import { MainSelectionActions } from '../editor/row/SelectionToolbar';
 import CanonicalFindBar from '../editor/CanonicalFindBar';
 import { defaultFindState } from '@molbench/core/editor/viewTypes';
 import SequencingAlignmentPanel, { type SequencingReading } from './verification/SequencingAlignmentPanel';
-import useAnnotatedCopy from '../hooks/useAnnotatedCopy';
 
 type PropertyReading = { features: PropertyTableReadingState; primers: PropertyTableReadingState };
 export type TabReading = { properties?: PropertyReading; sequencing: SequencingReading };
@@ -66,7 +71,8 @@ type MainDigestProps = Omit<React.ComponentProps<typeof DigestPanel>, 'selectedS
 const noSites: Parameters<typeof cutsiteCounts>[0] = [];
 
 function useMainSelection() {
-  const { getDocumentViewState, getEditorSelection } = useWorkbenchView();
+  const { getDocumentViewState } = useDocumentViewport();
+  const { getEditorSelection } = useEditorSourceView();
   const documentViewState = getDocumentViewState();
   const subscribe = React.useCallback((listener: Parameters<DocumentViewState["subscribe"]>[0]) => documentViewState?.subscribe(listener) ?? (() => {}), [documentViewState]);
   return React.useSyncExternalStore(subscribe, getEditorSelection, getEditorSelection);
@@ -78,8 +84,13 @@ function CanonicalSequencePanel({ id, tabHeight = 0, canonicalRowReadOnly, displ
     <CanonicalMainRow paneId={id} readOnly={canonicalRowReadOnly} displayToolbar={displayToolbar} baseSpacing={baseSpacing} />
   </div>;
 }
+function digestTarget(source: EditorSource, fragment: Parameters<MainDigestProps['onSelectFragment']>[0]) {
+  return digestFragmentSelection(source.sequenceId, fragment, source.molecule) ?? {
+    sequenceId: source.sequenceId, location: { operator: 'join', parts: [{ span: fragment.span, strand: 1 }] }, boundary: null,
+  };
+}
 function CanonicalDigestPanel({ digestPanelProps, digestMenuSource, tabHeight = 0 }: { digestPanelProps: MainDigestProps | null; digestMenuSource: EditorContextSource | null; tabHeight?: number }) {
-  const { getEditorSelection } = useWorkbenchView();
+  const { getEditorSelection } = useEditorSourceView();
   const selection = useMainSelection();
   const selectedSpan = selection?.sequenceId === digestMenuSource?.sequenceId ? selection?.fragment&&digestMenuSource
     ? fragmentGeometry(selection.fragment,{length:digestMenuSource.molecule.sequence.length,circular:!!digestMenuSource.molecule.circular}).watson : selection?.location?.parts[0]?.span : null;
@@ -89,15 +100,16 @@ function CanonicalDigestPanel({ digestPanelProps, digestMenuSource, tabHeight = 
   });
   return digestPanelProps ? <div style={{ height: 'calc(100% - ' + tabHeight + 'px)', minHeight: 0 }}>
     <DigestPanel {...digestPanelProps} selectedSpan={selectedSpan} onFragmentContextMenu={(fragment, event) => {
-      event.preventDefault(); menu.open({ hit: null, boundary: { position: fragment.span.start }, clientX: event.clientX, clientY: event.clientY });
+      if (!digestMenuSource) return;
+      event.preventDefault();
+      menu.open({ hit: null, boundary: { position: fragment.span.start }, clientX: event.clientX, clientY: event.clientY }, digestTarget(digestMenuSource, fragment));
     }} />{menu.element}
   </div> : null;
 }
 
 function CanonicalStatusBar({ molecule, sequenceId, readOnly }: CanonicalSourceProps) {
   const selection = useMainSelection();
-  const { t } = useTranslation();
-  const { getEditorSelection, getContinuingEditorInput } = useWorkbenchView();
+  const { getEditorSelection } = useEditorSourceView();
   const { getPrimerDetails, globalPrimerSettings } = usePrimerDetailsEndpoints();
   const menu = useEditorContextMenu(() => ({ molecule, sequenceId, selection: getEditorSelection(), readOnly }));
   const context = { length: molecule.sequence.length, circular: !!molecule.circular };
@@ -110,13 +122,13 @@ function CanonicalStatusBar({ molecule, sequenceId, readOnly }: CanonicalSourceP
     const result = await getPrimerDetails(selectedBases);
     return result.melting_temperature_status === 'calculated' && Number.isFinite(result.melting_temperature) ? result.melting_temperature : null;
   }, [getPrimerDetails]);
-  return <><EditorStatusBar context={context} selection={currentSelection} readOnly={readOnly && !getContinuingEditorInput(sequenceId)} bases={bases}
+  return <><EditorStatusBar context={context} selection={currentSelection} readOnly={readOnly} bases={bases}
     conditionsKey={conditionsKey} calculateTm={calculateTm} onInverse={menu.selectInverse}
-    inverseDisabledReason={context.length && !menu.canSelectInverse ? t('ui:editorStatus.inverseUnsupported') : undefined} />{menu.element}</>;
+    inverseDisabledReason={menu.inverseReason || undefined} />{menu.element}</>;
 }
 
 function CanonicalGeneralProperties({ molecule, sequenceId, readOnly }: CanonicalSourceProps) {
-  const { getRecordEditorEdit } = useWorkbenchView();
+  const { getRecordEditorEdit } = useEditorChanges();
   const recordEditorEdit = getRecordEditorEdit();
   const [renaming, setRenaming] = React.useState(false);
   const change = (event: EditorEditRequest["events"][number]) => {
@@ -136,16 +148,20 @@ function PhysicalPrimersPanel({ physicalPrimersComponent: Panel, physicalPrimerD
 }
 
 function MainSequenceEditor({ editorToolbarHost, renderNavigation, height = 800, readOnly = false, sequenceTools, displayToolbar, tabReading }: MainSequenceEditorProps) {
-  const { MainSequenceAnalysisProvider } = useWorkbenchView();
+  const { MainSequenceAnalysisProvider } = useEditorSourceView();
   return <MainSequenceAnalysisProvider><MainEditorFrame {...{ editorToolbarHost, renderNavigation, height, readOnly, sequenceTools, displayToolbar, tabReading }} /></MainSequenceAnalysisProvider>;
 }
 
 function MainEditorFrame({ editorToolbarHost, renderNavigation, height, readOnly, sequenceTools, displayToolbar, tabReading }: MainSequenceEditorProps & { readOnly: boolean }) {
   const { t } = useTranslation('ui');
   const [fragmentNotice,setFragmentNotice]=React.useState(false);
-  const { getCurrentEditorSource, getEditorSelection, onCanonicalSelectionChange, getDocumentViewState, requestDecision, getRecordEditorInput, onEditorUndo, onEditorRedo, canEditorUndo, canEditorRedo } = useWorkbenchView();
+  const { getCurrentEditorSource } = useEditorSourceView();
+  const { onCanonicalSelectionChange } = useSelectionActions();
+  const { getDocumentViewState } = useDocumentViewport();
+  const { requestDecision } = useDecisions();
+  const { getRecordEditorEdit, onEditorUndo, onEditorRedo, canEditorUndo, canEditorRedo } = useEditorChanges();
   const documentViewState = getDocumentViewState();
-  const canEdit = !!getRecordEditorInput();
+  const canEdit = !!getRecordEditorEdit();
 
   const editorName = 'mainEditor';
   const paint = React.useContext(PrimerDisplayContext);
@@ -160,35 +176,25 @@ function MainEditorFrame({ editorToolbarHost, renderNavigation, height, readOnly
   const propertyTab = React.useSyncExternalStore(subscribeView, readPropertyTab, readPropertyTab);
   React.useLayoutEffect(() => {
     if (!paint?.physicalPrimersPanel || !panelsShown?.length || !documentViewState) return;
-    const name = t('ui:primers');
+    const name = t('ui:primerAssociations');
     const existing = panelsShown.flat().find(panel => panel.id === 'physicalPrimers');
     if (existing?.name === name) return;
-    documentViewState.write('display', { panelsShown: panelsShown.map((group, index) => existing
-      ? group.map(panel => panel.id === 'physicalPrimers' ? { ...panel, name } : panel)
-      : index === 0 ? [...group, { id: 'physicalPrimers', name }] : group) }, 'projection');
+    documentViewState.write('display', { panelsShown: panelsShown.map((group, index) => {
+      if (existing) return group.map(panel => panel.id === 'physicalPrimers' ? { ...panel, name } : panel);
+      if (index !== 0) return group;
+      const next = [...group];
+      const alignment = next.findIndex(panel => panel.id === 'sequencing');
+      next.splice(alignment < 0 ? next.length : alignment, 0, { id: 'physicalPrimers', name });
+      return next;
+    }) }, 'projection');
   }, [paint?.physicalPrimersPanel, panelsShown, documentViewState, t]);
   const currentSource = mainAnalysis.phase === 'ready' ? mainAnalysis.source : null;
   const previewMolecule = currentSource?.molecule;
-  // UI callbacks and panel state do not change the native primer geometry.
-  const projections = mainAnalysis.phase === 'ready' ? mainAnalysis.analysis.primerDisplayProjection : undefined;
-  const sequence = previewMolecule?.sequence, circular = !!previewMolecule?.circular;
-  const primerDisplayProjection = React.useMemo(() => typeof sequence === "string"
-    ? primerPaintToOve(projections, { sequence, circular }) : undefined, [projections, sequence, circular]);
-  // Main row display is workbench view state; consumers without it keep OVE's defaults.
-  const { minBasesPerRow, maxBasesPerRow, rowFontSize } = paint || {};
   const topDivRef = React.useRef<HTMLDivElement>(null);
   const openFind = () => {
     if (!documentViewState) return;
     documentViewState.write('findTool', { ...(documentViewState.read('findTool') ?? defaultFindState), isOpen: true, focusInput: true }, 'user');
   };
-  useAnnotatedCopy(() => {
-    const source = getCurrentEditorSource();
-    const selection = getEditorSelection();
-    const copyOptions = documentViewState?.read('display').copyOptions;
-    return source
-      ? { molecule: source.molecule, span: selection?.sequenceId === source.sequenceId ? selection.location?.parts[0]?.span : null, fragment: selection?.sequenceId === source.sequenceId ? selection.fragment : undefined, copyOptions }
-      : { molecule: undefined, span: null, copyOptions };
-  }, { keyboard: true });
   const digestActive = panelsShown?.some(group => group.some(panel => panel.active && (panel.type || panel.id) === 'digestTool'));
   const requestAnalysis = mainAnalysis.phase === 'ready' ? mainAnalysis.requestAnalysis : null;
   React.useEffect(() => { if (digestActive) requestAnalysis?.('cutsites'); }, [digestActive, requestAnalysis]);
@@ -201,7 +207,12 @@ function MainEditorFrame({ editorToolbarHost, renderNavigation, height, readOnly
   const digestDisplay = documentViewState?.read('display');
   const digestFilter = digestDisplay?.restrictionEnzymes?.enzymeDisplayFilter ?? defaultEnzymeDisplayFilter;
   const digestNames = React.useMemo(() => digestCatalog ? selectEnzymeNames(digestCatalog.byName, digestCounts, digestFilter, enzymeGroups) : [], [digestCatalog, digestCounts, digestFilter, enzymeGroups]);
-  const selectDigestLocation = (sequenceId: EditorSource["sequenceId"], location: NonNullable<Parameters<typeof onCanonicalSelectionChange>[0]>["location"]) => onCanonicalSelectionChange({ sequenceId, location, boundary: null }, 'user');
+  const onSelectSite: MainDigestProps['onSelectSite'] = (site, boundary) => {
+    if (!currentSource || !documentViewState) return;
+    const location = boundary ? { operator: 'join', parts: [{ boundary, strand: 0 }] } : site.recognition;
+    activateAnnotation(documentViewState, annotationTarget(currentSource, 'cutsites', site.annotation, location),
+      { cleavage: boundary ? endpointAtBoundary(site, boundary) : undefined });
+  };
   const digestPanelProps: MainDigestProps | null = digestMolecule && digestCatalog && currentSource && documentViewState ? {
     sites: digestSites, catalog: digestCatalog, phase: digestPhase,
     error: digestFacts?.phase === 'error' ? errorDisplayMessage(digestFacts.error) : undefined,
@@ -212,22 +223,20 @@ function MainEditorFrame({ editorToolbarHost, renderNavigation, height, readOnly
     partial: !!digestDisplay?.digestTool?.computePartialDigest,
     onPartialChange: computePartialDigest => documentViewState.write('display', { digestTool: { ...digestDisplay?.digestTool, computePartialDigest } }, 'user'),
     onSelectFragment: fragment => {
-      const selection=digestFragmentSelection(currentSource.sequenceId,fragment,digestMolecule);
-      if(selection){setFragmentNotice(false);onCanonicalSelectionChange(selection,'user');}
-      else {selectDigestLocation(currentSource.sequenceId,{operator:'join',parts:[{span:fragment.span,strand:1}]});setFragmentNotice(true);}
+      const selection = digestTarget({ sequenceId: currentSource.sequenceId, molecule: digestMolecule }, fragment);
+      setFragmentNotice(!('fragment' in selection));
+      onCanonicalSelectionChange(selection, 'user');
     },
-    onSelectSite: (site, boundary) => boundary ? onCanonicalSelectionChange({ sequenceId: currentSource.sequenceId, location: null, boundary }, 'user') : selectDigestLocation(currentSource.sequenceId, site.recognition),
+    onSelectSite,
     onCopyGel: copyElementImage, requestDecision,
   } : null;
-  const selectedCutsiteId = focus?.items.find(item => item.sequenceId === currentSource?.sequenceId && item.collection === null)?.id;
   const cutsiteProperties: React.ComponentProps<typeof CutsiteProperties> | null = currentSource && documentViewState ? {
     filter: digestFilter, requestDecision,
     preferredEnzymes: digestDisplay?.preferredEnzymes,
     onPreferredEnzymesChange: preferredEnzymes => documentViewState.write('display', { preferredEnzymes }, 'user'),
     onFilterChange: enzymeDisplayFilter => documentViewState.write('display', { annotationVisibility: { cutsites: true, cutsitesInSequence: true }, restrictionEnzymes: { enzymeDisplayFilter } }, 'user'),
-    selectedSiteId: typeof selectedCutsiteId === 'string' ? selectedCutsiteId : undefined,
-    onSelectSite: (site, boundary) => documentViewState.focusAnnotation({ sequenceId: currentSource.sequenceId, collection: null, id: site.annotation.id },
-      { selection: { sequenceId: currentSource.sequenceId, location: boundary ? null : site.recognition, boundary } }),
+    selectedSiteId: focusedCutsiteId(focus, currentSource.sequenceId) ?? undefined,
+    onSelectSite,
     onOpenDigest: () => documentViewState.write('display', { panelsShown: openSequencePanel(panelsShown, { id: 'digestTool', active: true, canClose: true }) }, 'user'),
   } : null;
   const tabPropertyReading = tabReading?.properties;
@@ -240,16 +249,16 @@ function MainEditorFrame({ editorToolbarHost, renderNavigation, height, readOnly
   const propertyChecks = React.useMemo(() => propertiesVisible && propertyReading && (propertyTab === 'features' || propertyTab === 'primers') ? {} : undefined, [propertyReading, propertyTab, propertiesVisible]);
   const propertyTabs = [
     ...(currentSource ? [
-      { id: 'general', title: t('ove:general'), content: <CanonicalGeneralProperties molecule={currentSource.molecule} sequenceId={currentSource.sequenceId} readOnly={readOnly} /> },
-      { id: 'features', title: t('ove:features'), content: <AuthoredAnnotationProperties key={documentViewState?.documentKey} collection="features" readOnly={readOnly} readingState={propertyReading?.features} checks={propertyChecks} /> },
+      { id: 'general', group: t('ui:propertyGroups.basic'), title: t('ui:materialOverview'), content: <CanonicalGeneralProperties molecule={currentSource.molecule} sequenceId={currentSource.sequenceId} readOnly={readOnly} /> },
+      { id: 'features', group: t('ui:propertyGroups.content'), title: t('ove:features'), content: <AuthoredAnnotationProperties key={documentViewState?.documentKey} collection="features" readOnly={readOnly} readingState={propertyReading?.features} checks={propertyChecks} /> },
       ...(!currentSource.molecule.isProtein ? [
-        { id: 'primers', title: t('ui:primerAnnotations'), content: <AuthoredAnnotationProperties key={documentViewState?.documentKey} collection="primers" readOnly={readOnly} readingState={propertyReading?.primers} checks={propertyChecks} /> },
-        { id: 'translations', title: t('ove:translations'), content: <TranslationProperties readOnly={readOnly} /> },
+        { id: 'primers', group: t('ui:propertyGroups.content'), title: t('ui:primerAnnotations'), content: <AuthoredAnnotationProperties key={documentViewState?.documentKey} collection="primers" readOnly={readOnly} readingState={propertyReading?.primers} checks={propertyChecks} /> },
+        { id: 'translations', group: t('ui:propertyGroups.analysis'), title: t('ove:translations'), content: <TranslationProperties readOnly={readOnly} /> },
       ] : []),
     ] : []),
-    ...(cutsiteProperties && currentSource && !currentSource.molecule.isProtein ? [{ id: 'cutsites', title: t('ove:cutSites'), content: <CutsiteProperties {...cutsiteProperties} /> }] : []),
-    ...(!previewMolecule?.isProtein ? [{ id: 'orfs', title: t('ove:annotationTypes.orfs'), content: <OrfProperties /> }] : []),
-    ...(currentSource ? [{ id: 'sequenceText', title: t('ui:sequenceText.tab'), content: <SequenceTextPreview molecule={currentSource.molecule} /> }] : []),
+    ...(cutsiteProperties && currentSource && !currentSource.molecule.isProtein ? [{ id: 'cutsites', group: t('ui:propertyGroups.analysis'), title: t('ove:cutSites'), content: <CutsiteProperties {...cutsiteProperties} /> }] : []),
+    ...(!previewMolecule?.isProtein ? [{ id: 'orfs', group: t('ui:propertyGroups.analysis'), title: t('ove:annotationTypes.orfs'), content: <OrfProperties /> }] : []),
+    ...(currentSource ? [{ id: 'sequenceText', group: t('ui:propertyGroups.data'), title: t('ui:sequenceText.tab'), content: <SequenceTextPreview molecule={currentSource.molecule} /> }] : []),
   ];
   const digestMenuSource = digestMolecule && currentSource ? { molecule: digestMolecule, sequenceId: currentSource.sequenceId, copyOptions: digestDisplay?.copyOptions, readOnly: readOnly || !canEdit } : null;
 
@@ -266,7 +275,7 @@ function MainEditorFrame({ editorToolbarHost, renderNavigation, height, readOnly
   const split = panelsShown.length > 1;
   const activePanel = activeSequencePanel(panelsShown);
   const renderTabs: EditorShellProps["renderTabs"] = (group, index) => <EditorPaneTabs panels={group} group={index} split={split}
-    navigation={index === (fullscreenGroup >= 0 ? fullscreenGroup : panelsShown.length - 1) && renderNavigation?.(split)}
+    navigation={index === (fullscreenGroup >= 0 ? fullscreenGroup : 0) && renderNavigation?.(split)}
     focused={group.some(panel => panel === activePanel)}
     renderLabel={panel => <EditorPanelLabel id={panel.id} name={panel.name} fallback={panel.name || panel.id} />}
     onActivate={activatePanel} onClose={closePanel} onSplit={splitPanel} onCollapse={collapsePanel} onClosePane={() => writePanels(closeSequencePane(panelsShown, index))} onFullscreen={fullscreenPanel} />;
@@ -310,7 +319,7 @@ function MainEditorFrame({ editorToolbarHost, renderNavigation, height, readOnly
   const renderPanel: EditorShellProps["renderPanel"] = panel => {
     switch (panel.type || panel.id) {
       case 'sequence': return <CanonicalSequencePanel id={panel.id} canonicalRowReadOnly={readOnly || !canEdit} displayToolbar={rail} baseSpacing={mainAnalysis.phase === 'ready' && typeof mainAnalysis.display.charWidth === 'number' ? mainAnalysis.display.charWidth : MAIN_CHAR_WIDTH} />;
-      case 'map': return <DisplayMapView {...panel} readOnly={readOnly || !canEdit} editorName={editorName} displayToolbar={rail} primerDisplayProjection={primerDisplayProjection} minBasesPerRow={minBasesPerRow} maxBasesPerRow={maxBasesPerRow} rowFontSize={rowFontSize} />;
+      case 'map': return <DisplayMapView {...panel} readOnly={readOnly || !canEdit} displayToolbar={rail} />;
       case 'properties': return <PropertiesPane tabs={propertyTabs} selectedId={propertyTab} onSelect={id => {
         if (!documentViewState) return;
         documentViewState.write('propertiesTool', { ...documentViewState.read('propertiesTool'), tabId: id }, 'user');
@@ -322,6 +331,10 @@ function MainEditorFrame({ editorToolbarHost, renderNavigation, height, readOnly
     }
   };
   const fullscreenGroup = panelsShown.findIndex(group => group.some(panel => panel.fullScreen));
+  const returnFindFocus = () => {
+    const pane = topDivRef.current?.querySelector<HTMLElement>('#editor-pane-' + activePanel?.id);
+    pane?.querySelector<HTMLElement>('textarea[data-collab-sequence-input], [data-editor-interaction-root][tabindex]')?.focus({ preventScroll: true });
+  };
   const recoverDrawingPanel = () => {
     const visibleGroups = fullscreenGroup < 0 ? panelsShown : [panelsShown[fullscreenGroup]];
     const drawing = activeSequencePanel(visibleGroups.map(group => group.filter(panel => {
@@ -332,7 +345,7 @@ function MainEditorFrame({ editorToolbarHost, renderNavigation, height, readOnly
     writePanels(openSequencePanel(panelsShown, { id: 'sequence' }));
     return 'sequence';
   };
-  const annotationDialogs = useEditorContextMenu(() => {
+  const annotationDialogs = useAnnotationEditor(() => {
     const source = getCurrentEditorSource();
     if (!source) throw new Error(t('collab:sequenceToolCommands.synchronizing'));
     return { ...source, selection: documentViewState?.read('selection'), readOnly: readOnly || !canEdit };
@@ -357,7 +370,7 @@ function MainEditorFrame({ editorToolbarHost, renderNavigation, height, readOnly
       toolbar={toolbar} toolbarPortalTarget={editorToolbarHost} notices={<>{fragmentNotice&&<Alert severity="warning" onClose={()=>setFragmentNotice(false)}>{t('ove:fragmentSelectionUnavailable')}</Alert>}{notices}</>} renderTabs={renderTabs} renderPanel={renderPanel}
       onActivatePanel={markActivePanel} onMoveTab={moveTab} onResize={fractions => writePanels(panelsShown.map((group, index) => group.map(panel => ({ ...panel, flex: fractions[index] }))))}
       splitterLabel={t('ui:editorShell.resizePane')}
-      footer={<><CanonicalFindBar />{currentSource && typeof currentSource.molecule.sequence === 'string' && <CanonicalStatusBar molecule={currentSource.molecule} sequenceId={currentSource.sequenceId} readOnly={readOnly || !canEdit} />}</>} />
+      footer={<><CanonicalFindBar returnFocus={returnFindFocus} />{currentSource && typeof currentSource.molecule.sequence === 'string' && <CanonicalStatusBar molecule={currentSource.molecule} sequenceId={currentSource.sequenceId} readOnly={readOnly || !canEdit} />}</>} />
     {annotationDialogs.element}
     {printOpen && <SequencePrintDialog editorName={editorName} hideModal={() => setPrintOpen(false)} />}
   </MainSelectionActions>;

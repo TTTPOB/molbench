@@ -5,12 +5,11 @@ type TranslationArguments = Parameters<ReturnType<typeof createRowTranslationFac
 
 export function createTranslationExecutor() {
   const analyze = createRowTranslationFacts();
-  return ({ molecule, settings, supplied, includeTranslations }: {
+  return ({ molecule, settings, includeTranslations }: {
     molecule: TranslationArguments[0];
     settings: TranslationArguments[1];
-    supplied: TranslationArguments[2];
     includeTranslations: boolean;
-  }) => analyze(molecule, settings, supplied, includeTranslations);
+  }) => analyze(molecule, settings, includeTranslations);
 }
 
 export function createCutsiteExecutor() {

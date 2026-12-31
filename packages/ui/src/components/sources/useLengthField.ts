@@ -1,7 +1,5 @@
+import { useProjectSelector } from '../WorkbenchViewContext';
 import { useTranslation } from '@molbench/i18n';
-import type { Project } from '@molbench/protocol/schema';
-import type { ProjectSnapshotData } from '@molbench/core/sequenceProjection';
-import { useSelector } from 'react-redux';
 import { recordedLength } from '../processGraphDetails';
 import { useTaskParameter } from './sourceParameters';
 
@@ -9,7 +7,7 @@ import { useTaskParameter } from './sourceParameters';
 export function useLengthField(id: number | undefined, key: 'minimalAnnealing' | 'minimalHomology', initial: number) {
   const { t } = useTranslation('ui');
   const [value, setValue] = useTaskParameter<number | string>(key, initial);
-  const recorded = useSelector(({ cloning }: { cloning: ProjectSnapshotData & Pick<Project, 'replayRecipes'> }) => {
+  const recorded = useProjectSelector(cloning => {
     if (id === undefined) return undefined;
     const source = cloning.sources.find(item => item.id === id);
     if (!source || !cloning.sequences.some(sequence => sequence.id === id && sequence.type !== 'TemplateSequence')) return undefined;

@@ -2,14 +2,12 @@ import { COMMAND_ENVELOPE_KEYS, COMMON_PARAMS, omittedContent, contentValue } fr
 import type { Command, ViewportSelection } from '@molbench/protocol';
 import { validateSpanShape } from '@molbench/protocol/coordinates';
 import { createCollabController } from '../document/controller.ts';
-import { createProjectEnvelope, projectForNewDocument } from '../document/projectConstruction.ts';
-import { dnaNonEmpty } from '@molbench/utils/sequenceValidation';
-import { businessError } from '@molbench/protocol/errors';
+import { createProjectEnvelope } from '../document/projectEnvelope.ts';
+import { projectForNewDocument } from '../document/projectConstruction.ts';
+import { businessError, errorFromData } from '@molbench/protocol/errors';
 import { supersededMaterialIds } from '@molbench/utils/projectMaterials';
 import { prepareProjectChange } from '../operations/projectChanges.ts';
-import { preparePrimerLibraryChange, normalizePrimer, validatePrimer } from '../operations/primerLibrary.ts';
-import { uniquePrimerName } from '../document/primerEdits.ts';
-import { validateProject } from '../document/projectEnvelope.ts';
+import { preparePrimerLibraryChange, normalizePrimer } from '../operations/primerLibrary.ts';
 import { acquireMaterial, buildMaterialRequest } from '../operations/materialRequests.ts';
 import { prepareMaterialImport } from '../operations/materials.ts';
 import { prepareSelectionMaterial } from '../operations/selectionMaterial.ts';
@@ -17,81 +15,36 @@ import { createMoleculeEnvelope } from '../document/moleculeArchive.ts';
 import { createTimeline } from '../document/timeline.ts';
 import { retainReplayRecipe, isReplayRequest } from '../document/replayProvenance.ts';
 import { endGeometry } from '../endState.ts';
-import { equal } from '../document/shared.ts';
-import { sequenceSummary, inspectSequence } from '../sequenceSummary.ts';
-import { prepareSequenceEdit } from '../sequenceOperations.ts';
+import { equal, sameContent as sameRevision } from '../document/shared.ts';
+import { inspectSequence } from '../sequenceSummary.ts';
+import { prepareDocumentEdit, prepareEditCandidate } from '../operations/documentEdit.ts';
 import { prepareVerification, prepareVerificationCandidate, prepareRemoveAttachment, inspectVerification } from '../operations/verification.ts';
-import { recordMolecule } from '@molbench/utils/sequenceRecord';
 import { buildPrimerDesign, coordinateSystem } from '../integrationOperations.ts';
-import { primerDesign } from '../builders/index.ts';
-import { analyzeTerminalOverlaps, analyzeEditBiology, editCheckRows } from '../biologicalChecks.ts';
+import { preparePrimerDesign, editPrimerDesign } from '../operations/primerDesign.ts';
+import { analyzeTerminalOverlaps } from '../biologicalChecks.ts';
 import { checkPrimerSet, primerCheckRoutes } from '../primerChecks.ts';
-import { computeOperationCandidates, parseOperationCommand } from '../executeOperation.ts';
+import { computeOperationCandidates, parseOperationCommand, operationPreviewCandidate } from '../executeOperation.ts';
 import { buildRequest } from '../operations/molecularRequests.ts';
-import { prepareOperationTask, resolveTaskPrimerDesigns, type OperationTaskCommand } from '../operations/operationTask.ts';
-import { linkTaskPrimerPairs } from '../taskPrimerCandidates.ts';
-import { replayProject, prepareRecompute, executeReplayRequest } from '../replayProject.ts';
+import { prepareOperationTask, operationTaskPreviewCandidate, resolveTaskPrimerDesigns, type OperationTaskCommand } from '../operations/operationTask.ts';
+import { replayProject, prepareRecompute, executeReplayRequest, replayPreview, recomputePreview } from '../replayProject.ts';
 import { createApi } from '../runtime/api.ts';
 import { parseSequenceBase64 } from '@molbench/utils/sequenceFiles';
 import { isAnalysisCommand, runAnalysisCommand } from './analysisCommands.ts';
-import { clone, nextId } from '../runtime/values.ts';
+import type { TaskPreparationSelection } from '../document/taskDraft.ts';
 import { OPERATIONS } from '@molbench/protocol/operations';
 import { deletionImpact as normalizeDeletionImpact, historyImpact } from '@molbench/protocol/deletionImpact';
 import { projectSequenceData, projectMolecule } from '../sequenceProjection.ts';
 import { normalizePrimerChange, applyPrimerChange } from '../document/primerEdits.ts';
 import { dialogPrimerChange } from '../primerBindingSearch.ts';
-import { assertContentEditable } from '../document/editAdapter.ts';
-import { inputImpact } from '../document/inputImpact.ts';
-import { biologicalContentChanged, downstreamIds, pendingScope } from '../document/projectTarget.ts';
-import { withAnnotationsHidden } from '../document/annotationVisibility.ts';
-import { inaccessibleProjectReferences, inspectProjectReferences, type ReferenceGraphInput, type ReferenceObservation } from '../document/referenceGraph.ts';
+import { downstreamIds, pendingScope } from '../document/projectTarget.ts';
+import { annotationVisibilityChange } from '../document/annotationVisibility.ts';
+import { inaccessibleProjectReferences, inspectProjectReferences, type ReferenceGraphInput } from '../document/referenceGraph.ts';
+import type { ReferenceObservation } from '../document/referenceObservation.ts';
 import { prepareAddProjectReference, prepareAdoptProjectReference, prepareDetachProjectReference, prepareFollowProjectReferenceLocations, prepareRelocateProjectReference } from '../document/referenceChanges.ts';
 import type { ReferencePosition } from '@molbench/protocol/schema';
 
-export function replayPreviewCandidate({ previewId, project, result, sequence, summary, replayDeletions }: { previewId: string, project: import('../document/projectEnvelope.ts').ValidatedProject, result: Extract<Awaited<ReturnType<typeof replayProject>>, { outputId: unknown }>, sequence: import('@molbench/protocol/schema').MoleculeRecord, summary: Omit<Extract<Awaited<ReturnType<typeof replayProject>>, { outputId: unknown }>, 'project'>, replayDeletions: ReturnType<typeof normalizeDeletionImpact> }) {
 
-  const candidate = {
-    candidateId: 'replay-' + previewId, kind: 'project' as const, project, outputId: result.outputId, sequence, label: { code: 'NEW_VARIANT_BRANCH', params: {} },
-    ...sequenceSummary(sequence, recordMolecule(sequence)), replay: summary, warnings: result.warnings,
-    ...(replayDeletions ? { deletionImpact: replayDeletions } : {})
-  };
-  return candidate;
-}
-
-export function recomputePreviewCandidate({ result, recomputeDeletions }: { result: Extract<Awaited<ReturnType<typeof prepareRecompute>>, { project: unknown }>, recomputeDeletions: ReturnType<typeof normalizeDeletionImpact> }) {
-
-  const candidate = {
-    candidateId: 'recompute-' + crypto.randomUUID(), kind: 'project' as const, project: result.project,
-    label: { code: 'RECOMPUTE_TARGET_CHAIN', params: {} }, steps: result.steps, pending: result.pending, outputIds: result.steps.map(step => step.outputId),
-    ...(recomputeDeletions ? { deletionImpact: recomputeDeletions } : {}),
-    outputId: result.target.sequenceId, droppedAttachmentRefs: result.droppedAttachmentRefs,
-    annotationOverwrites: result.annotationOverwrites, annotationRestorations: result.annotationRestorations,
-    warnings: [
-      ...result.warnings,
-      ...(result.annotationOverwriteCount ? [{ code: 'recompute_annotation_overwrite', count: result.annotationOverwriteCount }] : []),
-      ...(result.annotationRestorationCount ? [{ code: 'recompute_annotation_restore', count: result.annotationRestorationCount }] : []),
-    ]
-  };
-  return candidate;
-}
-
-export function primerDesignPreviewCandidate({ project, built, primers, templateRefs, pairs, checked }: { project: import('../document/projectEnvelope.ts').ValidatedProject, built: ReturnType<typeof buildPrimerDesign>, primers: ReturnType<typeof validatePrimer>[], templateRefs: (import('@molbench/protocol/schema').PrimerDesignTemplate | null)[], pairs: ReturnType<typeof linkTaskPrimerPairs>, checked: Awaited<ReturnType<typeof checkPrimerSet>> }) {
-
-  const candidate = { candidateId: `primers-${crypto.randomUUID()}`, kind: 'primers' as const, project, label: { code: 'DESIGNED_PRIMERS_LABEL', params: { v0: built.endpoint, v1: primers.length } }, primers, templateRefs, pairs, ...checked, warnings: [] };
-  return candidate;
-}
-
-export function editPreviewCandidate(edited: ReturnType<typeof prepareSequenceEdit> & { targetId: number, biologicalChecks: ReturnType<typeof analyzeEditBiology>, checks: ReturnType<typeof editCheckRows>; affectedSteps?: ReturnType<typeof inputImpact>; detachReference?: boolean }) {
-
-  const candidate = { candidateId: `edit-${crypto.randomUUID()}`, kind: 'edit' as const, ...edited, label: { code: 'IN_PLACE_EDIT', params: {} }, length: edited.sequenceData.sequence.length, warnings: [] };
-  return candidate;
-}
-
-export function operationPreviewCandidate<C extends Awaited<ReturnType<typeof computeOperationCandidates>>['candidates'][number]>(candidate: C, previewId: string, warnings: unknown[]) {
-  return { ...candidate, candidateId: `${previewId}:${candidate.candidateId}`, ...sequenceSummary(candidate.sequence, recordMolecule(candidate.sequence)), order: candidate.source.input, junctions: candidate.source.input, warnings };
-}
-
-export function withCandidateHistory<C extends Parameters<typeof historyImpact>[1] & { deletionImpact?: ReturnType<typeof normalizeDeletionImpact> }>(candidate: C, history: Parameters<typeof historyImpact>[0], documentKey: string) {
+function withCandidateHistory<C extends Parameters<typeof historyImpact>[1] & { deletionImpact?: ReturnType<typeof normalizeDeletionImpact> }>(candidate: C, history: Parameters<typeof historyImpact>[0], documentKey: string) {
   return {
     ...candidate,
     ...(candidate.deletionImpact ? { deletionImpact: { ...candidate.deletionImpact, documentKey } } : {}),
@@ -99,24 +52,15 @@ export function withCandidateHistory<C extends Parameters<typeof historyImpact>[
   };
 }
 
-export function operationPreview(computed: Awaited<ReturnType<typeof computeOperationCandidates>>, previewId: string, baseState: NonNullable<Command['baseState']>, presentation: 'inline' | 'panel') {
-  return { ...computed, previewId, baseState, presentation };
-}
-
 export function selectedSequenceData(controller: ReturnType<typeof createCollabController>, sequenceId: unknown) {
   const state = controller.getState();
   return state.draft && state.draft.targetId === sequenceId ? state.draft.sequenceData : projectSequenceData(state.project, sequenceId);
 }
 
-export type TaskPreparationRequired = { status: 'selection_required'; inputIndex: number; preparationCandidates: import('../document/controller.ts').TaskPreparationSelection['candidates']; warnings: unknown[] };
-type ReadyOperationTask = Extract<Awaited<ReturnType<typeof prepareOperationTask>>, { status: 'ready' }>;
-export function operationTaskPreviewCandidate(candidate: ReadyOperationTask['candidates'][number]) {
-  return { candidateId: crypto.randomUUID(), kind: 'project' as const, project: candidate.project, outputId: candidate.outputId,
-    outputIds: candidate.outputIds, steps: candidate.steps, sequence: candidate.sequence, source: candidate.source,
-    label: candidate.label, warnings: candidate.warnings, ...sequenceSummary(candidate.sequence, recordMolecule(candidate.sequence)) };
-}
+export type TaskPreparationRequired = { status: 'selection_required'; inputIndex: number; preparationCandidates: TaskPreparationSelection['candidates']; warnings: unknown[] };
+
 type Controller = ReturnType<typeof createCollabController>;
-type ReplaySummary<Value = Awaited<ReturnType<typeof replayProject>>> = Value extends unknown ? Omit<Value, 'project'> : never;
+type ReplaySummary = ReturnType<typeof replayPreview>['summary'];
 function recomputeFailure(result: Extract<Awaited<ReturnType<typeof prepareRecompute>>, { status: 'failed' }>) { return { ...result, kind: 'recompute' as const }; }
 type ReferenceCapability = { reader: Omit<ReferenceGraphInput, 'project'> } | { unavailable: string };
 export type ReferenceInspection = Awaited<ReturnType<typeof inspectProjectReferences>> & {
@@ -161,19 +105,12 @@ export function createDocumentCommandExecutors({ record: r, command, workspace, 
     const computed = await computeOperationCandidates({ project: c.getState().project, request: httpRequest, command });
     const previewId = crypto.randomUUID();
     computed.candidates = computed.candidates.map(candidate => operationPreviewCandidate(candidate, previewId, computed.warnings));
-    acceptPreview(operationPreview(computed, previewId, baseState, command.humanConfirmation ? 'inline' : 'panel'));
+    acceptPreview({ ...computed, previewId, baseState, presentation: command.humanConfirmation ? 'inline' : 'panel' });
     return c.getState().preview;
   };
   const editPreview = async (command: CommandFor<'applyEdit' | 'previewEdit'>) => {
     const s = c.getState(), targetId = requireSequenceId(command);
-    if (!Array.isArray(command.events) || !command.events.length) throw businessError('INVALID_EDIT');
-    if (command.events.some(event => ['annotations', 'properties'].includes(event.kind))) throw businessError('FEATURE_EDIT_UNSUPPORTED');
-    const data = selectedData(targetId), edited = prepareSequenceEdit(data, command.events);
-    const detachReference = 'detachReference' in command && command.detachReference === true;
-    if (command.operation === 'applyEdit') assertContentEditable(s.project, targetId, data, edited.sequenceData,
-      { independent: r.kind === 'molecule', detachReference });
-    const biologicalChecks = analyzeEditBiology(data, edited.sequenceData, { project: s.project, targetId });
-    return { targetId, ...edited, biologicalChecks, checks: editCheckRows(biologicalChecks), ...(detachReference ? { detachReference } : {}) };
+    return prepareDocumentEdit(s.project, targetId, command, selectedData, r.kind === 'molecule');
   };
   // Every viewport supplies its DNA identity; an overlay is never a command target.
   const requireSequenceId = (command: Pick<Command, 'sequenceId'>) => {
@@ -194,15 +131,7 @@ export function createDocumentCommandExecutors({ record: r, command, workspace, 
     r.replayResult = null; r.replayBaseState = null;
     return accepted;
   };
-  // Attachment refs that stop describing current DNA stay in the registry for
-  // Undo/Redo, so they are reported as retained rather than lost.
-  const evidenceEntries = (refs: Extract<Awaited<ReturnType<typeof replayProject>>, { status: 'ready' }>['droppedAttachmentRefs'] | undefined) => (refs || []).flatMap(ref => {
-    const id = ref.attachmentId ?? ref.fileName;
-    return id ? [{
-      what: 'attachmentReference', ids: [id], names: [ref.fileName ?? null], count: 1,
-      where: { sequenceId: ref.sequenceId }, retained: true
-    }] : [];
-  });
+
   // An Agent commit never opens the human confirmation dialog. The cost of discarding
   // committed redo or trimming history is reported as data instead, and the caller opts
   // in with the declared consent fields. Consent is honored only at a clean save point,
@@ -219,7 +148,8 @@ export function createDocumentCommandExecutors({ record: r, command, workspace, 
     };
     if ((lostRedo && command.allowTruncate !== true) || (trims && command.allowTrim !== true)) {
       const redo = lostRedo && command.allowTruncate !== true;
-      throw businessError(redo ? 'REDO_TRUNCATION_REQUIRED' : 'HISTORY_CAPACITY_REQUIRED', { ...recovery, ...(redo ? { v0: impact.truncatedRedo } : { v0: impact.trimmed, v1: impact.limit }) }, { historyImpact: impact });
+      if (redo) throw businessError('REDO_TRUNCATION_REQUIRED', { ...recovery, v0: impact.truncatedRedo }, { historyImpact: impact });
+      throw businessError('HISTORY_CAPACITY_REQUIRED', { ...recovery, v0: impact.trimmed, v1: impact.limit }, { historyImpact: impact });
     }
     // Session metadata includes input not yet written to a native file.
     if (recovery.saveRequired) {
@@ -290,7 +220,12 @@ export function createDocumentCommandExecutors({ record: r, command, workspace, 
       baseState, method, label: prepared.label, presentation: command.humanConfirmation ? 'inline' : 'panel',
       ...(request ? { request, raw, params: request.params, inputs: isReplayRequest(request) ? request.requestData.source.input : [] } : {}), candidates: [candidate]
     });
-    return c.getState().preview;
+    const preview = c.getState().preview;
+    // Changing the selected records replaces the candidate, not the task that owns it.
+    if (command.candidateId && s.taskDraft?.previewId && s.taskDraft.previewId === s.preview?.previewId && preview?.previewId) {
+      c.bindTaskPreview(s.taskDraft, preview.previewId);
+    }
+    return preview;
   };
   const handleInspectSequence = async (command: CommandFor<"inspectSequence">) => {
     const content = contentValue(command.content, ['meta', 'annotations', 'bases', 'full'], 'annotations');
@@ -341,7 +276,7 @@ export function createDocumentCommandExecutors({ record: r, command, workspace, 
     if (!Number.isSafeInteger(command.sequenceId)) throw businessError('ANNOTATION_VISIBILITY_SEQUENCE_REQUIRED');
     if (s.draft && s.draft.targetId !== command.sequenceId) throw businessError('DRAFT_TARGET_MISMATCH');
     const data = selectedData(command.sequenceId);
-    const changed = !equal(data, withAnnotationsHidden(data, command.annotationIds, command.hidden));
+    const changed = !equal(data, annotationVisibilityChange(data, command.annotationIds, command.hidden).after);
     if (changed) {
       const consent = actor === 'agent' && !s.draft ? agentHistoryConsent(command, historyImpact(s.history)) : {};
       dispatch({
@@ -360,7 +295,7 @@ export function createDocumentCommandExecutors({ record: r, command, workspace, 
   };
   const handlePreviewEdit = async (command: CommandFor<"previewEdit">) => {
     const edited = await editPreview(command);
-    acceptPreview({ baseState: s.baseState, method: 'edit', candidates: [{ ...editPreviewCandidate(edited), affectedSteps: biologicalContentChanged(edited.baseSequenceData, edited.sequenceData) ? inputImpact(s.project, [edited.targetId]) : [] }] });
+    acceptPreview({ baseState: s.baseState, method: 'edit', candidates: [prepareEditCandidate(s.project, edited)] });
     return c.getState().preview;
   };
   const handleApplyEdit = async (command: CommandFor<"applyEdit">) => {
@@ -425,21 +360,12 @@ export function createDocumentCommandExecutors({ record: r, command, workspace, 
     clearReplayPreview();
     const baseState = c.getState().baseState;
     const result = await replayProject({ project: s.project, readBaseline: c.getRecomputeBaseline, replacements: command.replacements, targetSequenceId: command.targetSequenceId, execute: descriptor => executeReplayRequest(descriptor, { request: httpRequest }) });
-    let summary: ReplaySummary;
-    const replayDeletions = result.status === 'ready' ? normalizeDeletionImpact(evidenceEntries(result.droppedAttachmentRefs)) : null;
-    if (!equal(baseState, c.getState().baseState)) throw businessError('STALE_PREVIEW');
-    if (result.status === 'ready') {
-      const { project, ...readySummary } = result;
-      summary = readySummary;
-      const previewId = crypto.randomUUID();
-      const { sequence } = projectMolecule(project, result.outputId);
-      acceptPreview({
-        previewId, baseState, method: 'replay_project', label: { code: 'REPLAY_REPLACEMENT_VARIANT', params: {} },
-        params: { replacementIds: Object.keys(command.replacements).map(Number), ...(command.targetSequenceId !== undefined ? { targetSequenceId: command.targetSequenceId } : {}) },
-        candidates: [replayPreviewCandidate({ previewId, project, result, sequence, summary: readySummary, replayDeletions })]
-      });
-    }
-    else summary = result;
+    if (!sameRevision(baseState, c.getState().baseState)) throw businessError('STALE_PREVIEW');
+    const { summary, preview } = replayPreview(result);
+    if (preview) acceptPreview({
+      ...preview, baseState,
+      params: { replacementIds: Object.keys(command.replacements).map(Number), ...(command.targetSequenceId !== undefined ? { targetSequenceId: command.targetSequenceId } : {}) }
+    });
     r.replayResult = summary; r.replayBaseState = baseState;
     return { ...summary, preview: c.getState().preview };
   };
@@ -495,27 +421,15 @@ export function createDocumentCommandExecutors({ record: r, command, workspace, 
     const baseState = command.baseState || s.baseState;
     assertRecomputeReferences(s.project, r.referenceBlocks);
     const result = await prepareRecompute({ project: s.project, readBaseline: c.getRecomputeBaseline, execute: descriptor => executeReplayRequest(descriptor, { request: httpRequest }) });
-    if (!equal(baseState, c.getState().baseState)) throw businessError('STALE_PREVIEW');
+    if (!sameRevision(baseState, c.getState().baseState)) throw businessError('STALE_PREVIEW');
     if (result.status !== 'ready') {
       r.replayResult = result.status === 'failed' ? recomputeFailure(result) : null;
       r.replayBaseState = result.status === 'failed' ? baseState : null;
       return result;
     }
-    const recomputeDeletions = normalizeDeletionImpact([
-      ...(result.annotationOverwrites ?? []).map(entry => ({
-        what: 'annotation', ids: entry.ids, names: entry.names,
-        count: entry.count, where: { sourceId: entry.sourceId }
-      })),
-      ...evidenceEntries(result.droppedAttachmentRefs),
-    ]);
-    const candidate = recomputePreviewCandidate({ result, recomputeDeletions });
-    const recompute = {
-      status: 'ready', steps: result.steps, pending: result.pending,
-      annotationOverwrites: result.annotationOverwrites, annotationOverwriteCount: result.annotationOverwriteCount,
-      annotationRestorations: result.annotationRestorations, annotationRestorationCount: result.annotationRestorationCount
-    };
-    acceptPreview({ baseState, method: 'recompute', candidates: [candidate], recompute });
-    return { ...c.getState().preview, recompute };
+    const preview = recomputePreview(result);
+    acceptPreview({ ...preview, baseState });
+    return { ...c.getState().preview, recompute: preview.recompute };
   };
   const handlePreviewOperation = async (command: CommandFor<"previewOperation">) => {
     return previewOperation(command);
@@ -526,7 +440,7 @@ export function createDocumentCommandExecutors({ record: r, command, workspace, 
   const handleCommitCandidate = async (command: CommandFor<"commitCandidate">) => {
     const p = c.getState().preview;
     if (p?.method === 'replay_project') throw businessError('REPLAY_EXPORT_SEPARATE_FILE');
-    if (!p || p.status === 'stale' || (command.baseState && JSON.stringify(command.baseState) !== JSON.stringify(c.getState().baseState))) throw businessError('WORKBENCH_COMMANDS_STALE_CANDIDATES');
+    if (!p || p.status === 'stale' || (command.baseState && !sameRevision(command.baseState, c.getState().baseState))) throw businessError('WORKBENCH_COMMANDS_STALE_CANDIDATES');
     const candidate = c.getCandidate({ candidateId: command.candidateId, baseState: command.baseState });
     if (candidate.canCommit === false) throw businessError('MATERIAL_RECORD_REQUIRED');
     if (r.kind === 'molecule' && s.taskDraft?.previewId === p.previewId) {
@@ -559,30 +473,8 @@ export function createDocumentCommandExecutors({ record: r, command, workspace, 
   const handlePreviewPrimerDesign = async (command: CommandFor<"previewPrimerDesign">) => {
     if (s.draft) throw businessError('WORKBENCH_COMMANDS_RESOLVE_DRAFT_BEFORE_DESIGN');
     const baseState = command.baseState || s.baseState;
-    const built = buildPrimerDesign(s.project.strategy, command);
-    const result = await api(`primer_design/${built.endpoint}`, built.requestData, built.params);
-    const project = clone(s.project), start = nextId(project.strategy);
-    const primers = result.primers.filter((primer): primer is NonNullable<typeof primer> => !!primer).map((primer, i) => validatePrimer({ ...primer, id: start + i }, 'primers[' + i + ']'));
-    for (const primer of primers) {
-      primer.name = uniquePrimerName(primer.name, project.strategy.primers);
-      project.strategy.primers.push(primer);
-    }
-    const originalIndices = result.primers.flatMap((primer, i) => primer ? [i] : []);
-    const knownBindings = originalIndices.map(index => result.bindings?.find(binding => binding.primer_index === index));
-    const templateRefs = knownBindings.map((binding, i) => {
-      const ref = built.templates[binding?.template_index ?? Math.floor(originalIndices[i] / 2)];
-      return ref || (binding ? { sequenceId: binding.template_sequence_id, strand: binding.template_strand } : null);
-    });
-    const checked = await checkPrimerSet({ primers, project, templates: templateRefs.map(ref => ref ? { ...ref, data: selectedData(ref.sequenceId) } : null), knownBindings, settings: project.strategy.globalPrimerSettings, api });
-    checked.primerChecks = checked.primerChecks.map((primer, i) => primer.bindingSearch ? {
-      ...primer,
-      bindingSearch: { ...primer.bindingSearch, templateBasis: templateBasis(templateRefs[i]?.sequenceId) }
-    } : primer);
-    const pairs = linkTaskPrimerPairs(project, built.templates, primers, built.endpoint);
-
-    const design = primerDesign({ method: built.endpoint, params: built.params, templates: built.templates, pairs, bindings: checked.primerChecks, pairChecks: checked.pairChecks });
-    project.primerDesigns = [...(project.primerDesigns || []), design];
-    acceptPreview({ baseState, method: 'primer_design', params: built.params, inputs: built.templates, candidates: [primerDesignPreviewCandidate({ project, built, primers, templateRefs, pairs, checked })] });
+    const prepared = await preparePrimerDesign(s.project, command, { api, selectedData, templateBasis });
+    acceptPreview({ baseState, ...prepared });
     return c.getState().preview;
   };
   const handlePreviewEditPrimerCandidate = async (command: CommandFor<"previewEditPrimerCandidate">) => {
@@ -591,29 +483,7 @@ export function createDocumentCommandExecutors({ record: r, command, workspace, 
     const preview = selection.preview;
     const candidate = selection.copyCandidate();
     if (candidate.kind !== 'primers') throw businessError('WORKBENCH_COMMANDS_NOT_PRIMER_CANDIDATE');
-    const index = candidate.primers.findIndex(primer => primer.id === command.primerId);
-    if (index < 0) throw businessError('WORKBENCH_COMMANDS_MISSING_CANDIDATE_PRIMER');
-    const { name, sequence, notes, oligoFeatures } = command.change;
-    if (typeof name !== 'string' || !name.trim() || typeof sequence !== 'string' || !dnaNonEmpty.test(sequence)) throw businessError('WORKBENCH_COMMANDS_INVALID_PRIMER');
-    candidate.primers[index] = {
-      ...normalizePrimer({
-        ...candidate.primers[index], id: command.primerId, name: name.trim(), sequence,
-        ...(notes !== undefined ? { notes } : {}), ...(oligoFeatures !== undefined ? { oligoFeatures } : {})
-      }, 'change'), sequence
-    };
-    const project = candidate.project;
-    project.strategy.primers = project.strategy.primers.map(primer => candidate.primers.find(item => item.id === primer.id) || primer);
-    validateProject(project);
-    const design = project.primerDesigns.pop();
-    if (!design) throw businessError('WORKBENCH_COMMANDS_NOT_PRIMER_CANDIDATE');
-    const templates = candidate.templateRefs.map(ref => ref ? { ...ref, data: selectedData(ref.sequenceId) } : null);
-    // The changed physical oligo no longer has the algorithm's original footprint.
-    const knownBindings = candidate.primerChecks.map((primer, i) => i === index ? [] : primer.bindings);
-    const checked = await checkPrimerSet({ primers: candidate.primers, project, templates, knownBindings, settings: project.strategy.globalPrimerSettings, api });
-    checked.primerChecks = checked.primerChecks.map((primer, i) => primer.bindingSearch ? { ...primer, bindingSearch: { ...primer.bindingSearch, templateBasis: templateBasis(candidate.templateRefs[i]?.sequenceId) } } : primer);
-    project.primerDesigns.push({ ...design, bindings: checked.primerChecks, pairChecks: checked.pairChecks });
-    candidate.candidateId = `primers-${crypto.randomUUID()}`;
-    Object.assign(candidate, checked);
+    await editPrimerDesign(candidate, command, { api, selectedData, templateBasis });
     c.getCandidate({ candidateId: command.candidateId });
     acceptPreview({ ...preview, candidates: [candidate] });
     return c.getState().preview;
@@ -622,7 +492,7 @@ export function createDocumentCommandExecutors({ record: r, command, workspace, 
     if (s.draft) throw businessError('WORKBENCH_COMMANDS_RESOLVE_DRAFT_BEFORE_SEQUENCING');
     const baseState = command.baseState || s.baseState;
     const prepared = await prepareVerification(s.project, id => c.getAttachment(id), command, { align: data => api('align_sanger', data), parse: (bytes, name) => parseSequenceBase64(bytes, name, { request: httpRequest }) });
-    if (!equal(baseState, c.getState().baseState)) {
+    if (!sameRevision(baseState, c.getState().baseState)) {
       throw businessError('STALE_VERIFICATION');
     }
     const candidate = { ...prepareVerificationCandidate(s.project, prepared), candidateId: crypto.randomUUID() };
@@ -634,7 +504,7 @@ export function createDocumentCommandExecutors({ record: r, command, workspace, 
     const baseState = command.baseState || s.baseState;
     const prepared = await prepareVerification(s.project, id => c.getAttachment(id), { sequenceId: command.sequenceId, files: [] },
       { align: data => api('align_sanger', data), parse: (bytes, name) => parseSequenceBase64(bytes, name, { request: httpRequest }) });
-    if (!equal(baseState, c.getState().baseState)) throw businessError('STALE_VERIFICATION');
+    if (!sameRevision(baseState, c.getState().baseState)) throw businessError('STALE_VERIFICATION');
     const candidate = { ...prepareVerificationCandidate(s.project, prepared), candidateId: crypto.randomUUID(), targetId: command.sequenceId,
       label: { code: 'REALIGN_VERIFICATION', params: {} } };
     acceptPreview({ baseState, method: 'realignVerification', candidates: [candidate] });
@@ -684,7 +554,7 @@ export function createDocumentCommandExecutors({ record: r, command, workspace, 
       if (c.getState().draft) throw businessError('WORKBENCH_COMMANDS_RESOLVE_DRAFT_BEFORE_PREVIEW');
       if (task.parameters.primerDesign || task.parameters.inputPreparations) {
         const parameters = await resolveTaskPrimerDesigns(projectForNewDocument(c.getState().project), { ...task.parameters, method: task.method, inputIds: task.inputIds } as OperationTaskCommand, httpRequest);
-        if (!equal(c.getState().baseState, taskBaseState)
+        if (!sameRevision(c.getState().baseState, taskBaseState)
           || !equal(c.getState().taskDraft && { ...c.getState().taskDraft, previewId: null }, { ...task, previewId: null })) throw businessError('STALE_PREVIEW');
         const preparationOnly = task.parameters.selectionPreparationPending === true && task.inputIds.length === 1
           && !['pcr', 'restriction'].includes(task.method) && parameters.inputPreparations?.some(preparation => !!preparation.primerDesign);
@@ -786,8 +656,8 @@ export function assertRecomputeReferences(project: ReturnType<Controller['getSta
     return downstreamIds(project, inputs).some(sourceId => pending.has(sourceId));
   });
   if (blocked) {
-    const { sourceId, issue: { code, params, details, pathChain } } = blocked;
-    throw businessError(code, params, { ...details, sourceId, pathChain });
+    const { sourceId, issue } = blocked;
+    throw errorFromData({ ...issue, details: { ...issue.details, sourceId, pathChain: issue.pathChain } });
   }
 }
 

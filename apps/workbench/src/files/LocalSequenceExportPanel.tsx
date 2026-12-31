@@ -4,6 +4,7 @@ import React from 'react';
 import { createEffectiveContent } from '@molbench/core/editor/effectiveContent';
 import { useBackgroundRowAnalysis } from '@molbench/ui/editor/backgroundRows';
 import LoadingState from '@molbench/ui/components/LoadingState';
+import { SequenceDirectionField } from '@molbench/ui/components/form/DirectionField';
 import { toDisplay } from '@molbench/protocol/coordinates';
 import { pickSaveFile, writeFile, downloadFile } from '@molbench/utils/browserFileAccess';
 import { Alert, Button, Typography } from '@mui/material';
@@ -38,7 +39,7 @@ export default function LocalSequenceExportPanel({ sequenceData, displayName, pr
   // The capture and its button must refer to the same finished preview.
   const derive = React.useMemo(createEffectiveContent, []);
   const content = React.useMemo(() => data ? derive(data.sequenceData) : null, [data, derive]);
-  const { analysis, translations } = useBackgroundRowAnalysis(content, undefined, data?.primerDisplayProjection);
+  const { analysis, translations } = useBackgroundRowAnalysis(content, data?.primerDisplayProjection);
   const viewport = React.useRef<HTMLDivElement>(null);
   const [fit, setFit] = React.useState(true);
   const [width, setWidth] = React.useState(0);
@@ -73,7 +74,7 @@ export default function LocalSequenceExportPanel({ sequenceData, displayName, pr
   return <ToolPanel title={t('collab:localSequenceExport.label')} onClose={onClose} aria-label={t('collab:localSequenceExport.label')}
     actions={<Button variant="contained" disabled={saving || !data || translations.phase !== 'ready'} onClick={display ? () => exportPng(display) : undefined}>{t('collab:localSequenceExport.download')}</Button>}>
     <div style={{ display: 'flex', justifyContent: 'center', flexWrap: 'wrap' }}>
-    <Button size="small" disabled={saving} onClick={() => setReverse(value => !value)}>{reverse ? t('collab:shared.reverseComplement') : t('collab:shared.forward')}</Button>
+    <SequenceDirectionField label={t('ui:featureEditor.direction')} value={reverse ? -1 : 1} disabled={saving} onChange={strand => setReverse(strand === -1)} />
     {scale < 1 && <Button size="small" onClick={() => setFit(value => !value)}>{fit ? t('collab:localSequenceExport.actualSize') : t('collab:localSequenceExport.fitWidth')}</Button>}
     </div>
     {projection.error && <Alert severity="warning">{projection.error}</Alert>}

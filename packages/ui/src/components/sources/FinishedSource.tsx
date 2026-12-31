@@ -1,6 +1,6 @@
+import { useProjectSelector } from '../WorkbenchViewContext';
 import { t, useTranslation } from '@molbench/i18n';
 import React from 'react';
-import { useSelector } from 'react-redux';
 import { Box, Button, Divider, Typography } from '@mui/material';
 import WorkbenchDialog from '../dialogs/WorkbenchDialog';
 import { isEqual } from 'lodash-es';
@@ -13,7 +13,6 @@ import type { ProjectSnapshotData } from '@molbench/core/sequenceProjection';
 
 type Source = ProjectSnapshotData['sources'][number];
 type SourceProps = { source: Source };
-type SourceState = { cloning: Pick<ProjectSnapshotData, 'sources' | 'primers'> };
 
 function EuroscarfMessage({ source }: SourceProps) {
   const { t } = useTranslation('ui');
@@ -216,7 +215,7 @@ function SEVAPlasmidMessage({ source }: SourceProps) {
 function PCRMessage({ source }: SourceProps) {
   const { t } = useTranslation('ui');
   const [dialogOpen, setDialogOpen] = React.useState(false);
-  const primers = useSelector((state: SourceState) => state.cloning.primers, isEqual);
+  const primers = useProjectSelector(cloning => cloning.primers, isEqual);
   const { pcrDetails, retryGetPCRDetails, requestStatus } = usePCRDetails([source]);
   const [fwdPrimer, rvsPrimer] = [source.input[0].sequence, source.input[2].sequence];
   const forward = primers.find(p => fwdPrimer === p.id), reverse = primers.find(p => rvsPrimer === p.id);
@@ -322,8 +321,8 @@ function GenomeCoordinatesMessage({ source }: SourceProps) {
 
 function FinishedSource({ sourceId }: { sourceId: number }) {
   const { t } = useTranslation('ui');
-  const source = useSelector((state: SourceState) => state.cloning.sources.find((s) => s.id === sourceId), isEqual);
-  const primers = useSelector((state: SourceState) => state.cloning.primers, isEqual);
+  const source = useProjectSelector(cloning => cloning.sources.find((s) => s.id === sourceId), isEqual);
+  const primers = useProjectSelector(cloning => cloning.primers, isEqual);
   if (!source) throw new Error('Finished source was not found.');
   let message: React.ReactNode = '';
   switch (source.type) {

@@ -1,19 +1,15 @@
 import { readDto } from '@molbench/protocol/messageCodec';
 import type { Project, Source } from '@molbench/protocol/schema';
-type RecipeProject = Pick<Project, 'replayRecipes'> & { strategy: { sources: (Source & { id: number })[] } };
-type Computation = Awaited<ReturnType<typeof import('../executeOperation.ts').computeOperationCandidates>>;
-type RecipeRequest = Computation['request'] | ReturnType<typeof import('../operations/materialRequests.ts').buildMaterialRequest>['requestDescriptor'];
-type RecipePreview = { request?: RecipeRequest } & Record<string, unknown>;
-type RecipeOperationCandidate = { source: Pick<Source, 'type' | 'input'>; kind?: 'operation' };
-type RecipeCandidate = RecipeOperationCandidate | { kind: Exclude<import('./controller.ts').Candidate['kind'], 'operation'> };
+import type { PreviewRequest, ReplayRequest, StoredCandidate } from './candidateContracts.ts';
 import { copy, snapshot, requireCore } from './shared.ts';
 import { normalizeEndChemistry } from '../endState.ts';
+import { isMolecularMethod } from '../molecularMethods.ts';
 
-const replayMethodNames = ['gibson_assembly', 'restriction', 'ligation', 'restriction_and_ligation',
-  'pcr', 'polymerase_extension', 'oligonucleotide_hybridization',
-  'homologous_recombination', 'crispr', 'gateway', 'cre_lox_recombination', 'recombinase'] as const;
-export const replayMethods: ReadonlySet<string> = new Set(replayMethodNames);
-export const isReplayRequest = (request: RecipeRequest): request is Extract<RecipeRequest, { method: typeof replayMethodNames[number] }> => replayMethods.has(request.method);
+type RecipeProject = Pick<Project, 'replayRecipes'> & { strategy: { sources: (Source & { id: number })[] } };
+type RecipePreview = { request?: PreviewRequest } & Record<string, unknown>;
+type RecipeOperationCandidate = { source: Pick<Source, 'type' | 'input'>; kind?: 'operation' };
+
+export const isReplayRequest = (request: PreviewRequest): request is ReplayRequest => isMolecularMethod(request.method);
 
 /** Keep request semantics and references, not another sequence/project snapshot. */
 function qualifiedReplayRequest(preview: RecipePreview) {
@@ -57,7 +53,7 @@ export function pruneReplayRecipes<Project extends RecipeProject>(project: Proje
 // The recipe belongs to the node that actually produced the output. Replacing a
 // completed step creates a new node, so pass its id as outputId; the old node
 // stays as source material and keeps its own accurate recipe.
-export function retainReplayRecipe<Project extends RecipeProject>(project: Project, candidate: Pick<RecipeCandidate, 'kind'> & Record<string, unknown>, preview: RecipePreview, { outputId }: { outputId: number | null }) {
+export function retainReplayRecipe<Project extends RecipeProject>(project: Project, candidate: { kind?: StoredCandidate['kind'] } & Record<string, unknown>, preview: RecipePreview, { outputId }: { outputId: number | null }) {
   if (candidate.kind && candidate.kind !== 'operation') return project;
   const qualified = qualifiedReplayRequest(preview);
   const id = outputId;

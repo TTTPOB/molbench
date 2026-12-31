@@ -76,9 +76,6 @@ def _read_sequence_file_payload(raw, filename, sequence_file_format, circularize
         with warnings.catch_warnings(record=True) as captured:
             records = read_sequence_bytes(raw, filename, sequence_file_format, circularize)
         messages = [str(w.message) for w in captured if w.category is not BiopythonParserWarning]
-        for record in records:
-            if not record.name or record.name == '<unknown name>':
-                record.name = filename.rsplit('.', 1)[0]
         losses = []
         sequences = [molecule_from_record(record, file_import=True, import_losses=losses) for record in records]
         return {"sequences": sequences, "metadataLosses": losses}, messages

@@ -7,9 +7,11 @@ import { cutsiteCounts, type CanonicalCutsite } from '@molbench/core/editor/cuts
 import { selectEnzymeNames, type EnzymeDisplayFilter } from '@molbench/utils/enzymeDisplayFilter';
 import { useEnzymeGroups } from '@molbench/utils/enzymeGroups';
 import { useSequenceAnalysis } from '../SequenceAnalysisContext';
+import { annotationTarget } from '../annotationHit';
 import EnzymeFilter from '../controls/EnzymeFilter';
 import EnzymeCatalogManager, { type RequestEnzymeGroupDecision } from '../EnzymeCatalogManager';
 import EnzymeSiteInfo from './EnzymeSiteInfo';
+import { ReadonlyAnnotationMenuItems } from '../AnnotationMenuItems';
 import PropertyTable, { type PropertyTableColumn } from './PropertyTable';
 import LoadingState from '../../components/LoadingState';
 
@@ -88,6 +90,8 @@ export default function CutsiteProperties({ active = true, preferredEnzymes, onP
       </Box>
     </Popover>
     {phase === 'ready' && <PropertyTable label={t('ove:cutSites')} records={records} columns={columns} getRowId={siteId} rowLabel={siteLabel} activeId={selectedSiteId}
+      recordMenu={(site, close, reportError) => <ReadonlyAnnotationMenuItems target={annotationTarget(frame.source, 'cutsites', site.annotation, site.recognition)}
+        onSelect={() => onSelectSite(site, null)} close={close} reportError={reportError} />}
       onActivate={site => onSelectSite(site, site.top)} />}
     <EnzymeCatalogManager open={managing} onClose={() => setManaging(false)} catalog={frame.catalog} phase={phase} error={error} retry={retry} countsByName={counts} currentNames={names}
       onInfo={setInfo} onCopyRecognition={copyRecognition} requestDecision={requestDecision} />

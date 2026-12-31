@@ -7,10 +7,10 @@ import SelectPrimerForm from '@molbench/ui/components/primers/SelectPrimerForm';
 import EnzymeSelect from '@molbench/ui/components/form/EnzymeSelect';
 import useSelectMenuProps from '@molbench/ui/components/form/useSelectMenuProps';
 import type { InputPreparation } from '@molbench/core/operations/operationTask';
-import { useWorkbenchView } from '@molbench/ui/components/WorkbenchViewContext';
+import { useProjectView } from '@molbench/ui/components/WorkbenchViewContext';
 import TaskTargetRegionEditor, { taskPrimerDesignDefaults } from './TaskTargetRegionEditor.tsx';
 import type { ViewSelection } from '@molbench/core/editor/viewTypes';
-import type { TaskDraft } from '@molbench/core/document/controller';
+import type { TaskDraft } from '@molbench/core/document/taskDraft';
 import type { ProjectSnapshotData } from '@molbench/core/sequenceProjection';
 
 interface Props {
@@ -25,7 +25,7 @@ interface Props {
 /** Preparation stays attached to an input position, including repeated uses of one template. */
 export default function InputPreparationEditor({ task, materials, primers, onChange, onError, onOpenPrimers }: Props) {
   const { t } = useTranslation('collab');
-  const view = useWorkbenchView();
+  const { getConfirmedSequenceData } = useProjectView();
   const [model, setModel] = React.useState(task);
   const { MenuProps, onOpen } = useSelectMenuProps();
   const pending = React.useRef(0);
@@ -74,7 +74,7 @@ export default function InputPreparationEditor({ task, materials, primers, onCha
           {preparation.method === 'direct' && (task.parameters.selection as ViewSelection | undefined)?.sequenceId === id && <Typography variant="body2">{t('taskOperation.selectionPreparationHint')}</Typography>}
           {preparation.method === 'pcr' && <>
             <TextField select fullWidth size="small" SelectProps={{ MenuProps, onOpen }} label={t('taskOperation.primerMode')} value={preparation.primerDesign ? 'design' : 'existing'} onChange={event => {
-              const molecule = view.getConfirmedSequenceData(id);
+              const molecule = getConfirmedSequenceData(id);
               try { update(inputIndex, { ...preparation, primerIds: undefined, primerDesign: event.target.value === 'design' && molecule ? taskPrimerDesignDefaults(task, id, molecule) : undefined, candidateIndex: undefined }); }
               catch (cause) { onError(cause); }
             }}><MenuItem value="existing">{t('taskOperation.useExistingPrimers')}</MenuItem><MenuItem value="design">{t('taskOperation.designPrimers')}</MenuItem></TextField>

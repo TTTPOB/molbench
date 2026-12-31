@@ -8,7 +8,7 @@ import { parseSequenceBytes } from '@molbench/utils/sequenceFiles';
 import { metadataLossNotices } from '@molbench/utils/metadataLosses';
 import { errorDisplayMessage } from '@molbench/i18n/runtime';
 import { viewActions } from '../state/workbenchView.ts';
-import { useWorkbenchView, type WorkbenchView } from '../components/WorkbenchViewContext';
+import { useDocumentViewport, useVerificationActions, type EditorSourceView, type VerificationActions } from '../components/WorkbenchViewContext';
 import useLatestCallback from './useLatestCallback';
 
 const createSavedClient = defineTask(
@@ -21,12 +21,12 @@ const createReferenceClient = defineTask(
 );
 
 type Files = ProjectSnapshotData['files'];
-type Source = ReturnType<WorkbenchView['getCurrentEditorSource']>;
+type Source = ReturnType<EditorSourceView['getCurrentEditorSource']>;
 
 type SavedInput = {
   files: Files;
   circular: boolean;
-  read: WorkbenchView['readAttachment'];
+  read: VerificationActions['readAttachment'];
   dispatch: ReturnType<typeof useDispatch>;
 };
 
@@ -50,7 +50,8 @@ function createReader() {
 
 /** The panel owns both requests. A draft edit invalidates the mapping, not the saved columns or traces. */
 export default function useSequencingProjection(files: Files, circular: boolean, source: Source) {
-  const { getDocumentViewState, readAttachment } = useWorkbenchView();
+  const { getDocumentViewState } = useDocumentViewport();
+  const { readAttachment } = useVerificationActions();
   const documentKey = getDocumentViewState()?.sceneKey;
   const read = useLatestCallback(readAttachment);
   const dispatch = useDispatch();

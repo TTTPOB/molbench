@@ -2,10 +2,8 @@ import React from 'react';
 import { Box, Typography } from '@mui/material';
 import { t } from '@molbench/i18n';
 import { toDisplay } from '@molbench/protocol/coordinates';
-import type { searchRecords } from '@molbench/core/materialSearch/search';
+import type { LocalSearchHit as Hit } from './searchHit.ts';
 import { SearchHitRow, SearchResultGroup, ShowMoreSearchResults, useSearchResultBatch } from './SearchResultRows.tsx';
-
-type Hit = ReturnType<typeof searchRecords>['hits'][number];
 
 function hitDescription(hit: Hit) {
   if (hit.kind === 'text') return hit.noteSyntaxMatch ? t('collab:materialSearch.noteSyntax', { query: hit.noteSyntaxMatch }) : hit.excerpt;
@@ -19,7 +17,8 @@ function hitDescription(hit: Hit) {
   });
 }
 
-export default function LocalSearchResults({ hits, scope, currentKey, onLocate }: {
+export default function LocalSearchResults({ hits, scope, currentKey, onLocate, onCompare }: {
+  onCompare?: (key: string, trigger: HTMLButtonElement, title: string) => void;
   hits: readonly Hit[]; scope: string; currentKey?: string; onLocate?: (hit: Hit) => Promise<boolean>;
 }) {
   const [opened, setOpened] = React.useState<Hit>();
@@ -45,8 +44,10 @@ export default function LocalSearchResults({ hits, scope, currentKey, onLocate }
     const project = scope === 'project' || first.origin === 'project';
     const title = project ? t('collab:materialSearch.projectMaterial', { name: first.recordName, id: first.sequenceId }) : first.path || first.recordName;
     const current = currentKey !== undefined && first.key === currentKey;
-    visible.push(<Box component="li" key={key}>
-      <SearchResultGroup groupId={'record:' + key} level={3} title={title} count={t('collab:library.search.hitCount', { count: record.length })}
+    const sourceKey = first.key;
+    const compare = onCompare && sourceKey ? (trigger: HTMLButtonElement) => onCompare(sourceKey, trigger, first.recordName || title) : undefined;
+    visible.push(<Box component="li" key={key} sx={{ position: 'relative' }}>
+      <SearchResultGroup onCompare={compare} groupId={'record:' + key} level={3} title={title} count={t('collab:library.search.hitCount', { count: record.length })}
         badge={<>
           {!project && <Typography component="span" variant="caption" sx={{ display: 'block' }}>
             {t('collab:materialSearch.localRecord', { index: first.recordIndex + 1, name: first.recordName === title ? '' : first.recordName })}

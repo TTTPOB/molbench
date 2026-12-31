@@ -1,5 +1,5 @@
 import type { PrimerCheck, PrimerDesignBinding, PrimerDesignTemplate, PrimerPairCheck, ThermodynamicResult } from '@molbench/protocol/schema';
-import type { ValidatedProject } from './document/projectEnvelope.ts';
+import type { ValidatedProject } from './document/projectModel.ts';
 import { validateBindingSearchGeometry, type ValidatedBindingSearch } from './document/annotationGeometry.ts';
 import type { AlgorithmResponseFor } from './runtime/api.ts';
 import { PRIMER_BINDING_STATUS, PRIMER_BINDING_PROVENANCE } from '@molbench/protocol/primerBindingRecords';

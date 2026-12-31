@@ -1,26 +1,25 @@
 import { useTranslation } from '@molbench/i18n';
 import React from 'react';
-import { useWorkbenchView } from '../WorkbenchViewContext';
-import { shallowEqual, useSelector } from 'react-redux';
+import { useProjectSelector, useProjectView } from '../WorkbenchViewContext';
+import { shallowEqual } from 'react-redux';
 import { FormHelperText, InputLabel, MenuItem, Select } from '@mui/material';
 import { blockedStepInputIds } from '@molbench/core/document/projectGraph';
 import { supersededMaterialIds } from '@molbench/utils/projectMaterials';
 import type { SelectChangeEvent } from '@mui/material';
-import type { ProjectSnapshotData } from '@molbench/core/sequenceProjection';
-import type { ValidatedProject } from '@molbench/core/document/projectEnvelope';
+import type { ValidatedProject } from '@molbench/core/document/projectModel';
 
 type SequenceId = ValidatedProject['strategy']['sequences'][number]['id'];
-type State = { cloning: ProjectSnapshotData & Pick<ValidatedProject, 'target' | 'replayRecipes'> };
 interface SingleInputSelectorProps { selectedId: SequenceId | '' | null; onChange: (event: SelectChangeEvent<SequenceId | ''>) => void; label: React.ReactNode; targetSourceId?: number; allowUnset?: boolean; helperText?: React.ReactNode; disabled?: boolean }
 
 function SingleInputSelector({ selectedId, onChange, label, targetSourceId, allowUnset = false, helperText = '', disabled = false }: SingleInputSelectorProps) {
   const { t } = useTranslation('ui');
   const labelId = React.useId();
-  const { getMaterialDisplayName } = useWorkbenchView();
-  useSelector(({ cloning }: State) => cloning);
-  const superseded = useSelector(({ cloning }: State) => [...supersededMaterialIds(cloning)], shallowEqual);
-  const sequences = useSelector(({ cloning }: State) => cloning.sequences);
-  const blocked = useSelector(({ cloning }: State) => [...blockedStepInputIds(cloning, targetSourceId)], shallowEqual);
+  const { getMaterialDisplayName } = useProjectView();
+  // A source rename changes option labels even when the sequence records are unchanged.
+  useProjectSelector(project => project.sources);
+  const superseded = useProjectSelector(cloning => [...supersededMaterialIds(cloning)], shallowEqual);
+  const sequences = useProjectSelector(cloning => cloning.sequences);
+  const blocked = useProjectSelector(cloning => [...blockedStepInputIds(cloning, targetSourceId)], shallowEqual);
   const options = sequences.filter(sequence => !blocked.includes(sequence.id) && !superseded.includes(sequence.id));
   const sequenceOptions = options.map(sequence => ({ ...sequence, name: getMaterialDisplayName(sequence.id) })).sort((a, b) => a.id - b.id);
   const renderedOptions = sequenceOptions.map(({ id, name }) => (

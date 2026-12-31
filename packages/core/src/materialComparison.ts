@@ -1,5 +1,5 @@
 import { dnaNonEmpty, alignmentRow, concreteDna } from '@molbench/utils/sequenceValidation';
-import { createAlignmentColumnMap, type OrdinalRange } from './editor/alignmentColumns.ts';
+import { createAlignmentColumnMap, type OrdinalRange } from './alignmentColumns.ts';
 import { applyCanonicalSequenceEdit } from '@molbench/utils/canonicalSequenceEdits';
 
 import { businessError } from '@molbench/protocol/errors';
@@ -9,7 +9,7 @@ import { projectSequenceWindow } from '@molbench/utils/readOnlySequenceProjectio
 import { cdsState } from './biologicalChecks.ts';
 import { splitSpan, toDisplay, validateBoundary, validateLocation, normalizeLocation } from '@molbench/utils/coordinates';
 import { annotationList } from './document/sequenceDataAnnotations.ts';
-import { normalizeEditEvent } from './document/editAdapter.ts';
+import { normalizeEditEvent } from './document/sequenceData.ts';
 import type { AlignSangerRequest, AlignSangerResponse, Annotation, Molecule, Span } from '@molbench/protocol/schema';
 
 type ComparisonInput = { sequenceData: Molecule; span?: Span | null; strand?: number; label?: string; key?: string };

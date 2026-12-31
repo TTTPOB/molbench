@@ -5,20 +5,11 @@ import { errorDisplayMessage } from '@molbench/i18n/runtime';
 import SequencePrintTrigger from './SequencePrintTrigger';
 import { useEnzymeGroups } from '@molbench/utils/enzymeGroups';
 import { useSequenceAnalysis } from '../../editor/SequenceAnalysisContext';
-import type { SequenceAnalysis } from '../../editor/SequenceAnalysisContext';
-import { projectMapAnalysis } from '../../editor/maps/oveDrawingAdapter';
+import { freezePrintSource, type PrintSnapshot, type ReadyAnalysis } from './printSnapshot';
 import LoadingState from '../LoadingState';
 import WorkbenchDialog from '../dialogs/WorkbenchDialog';
 import type { WorkbenchDialogProps } from '../dialogs/WorkbenchDialog';
 import SequencePrintContent from './SequencePrintContent';
-
-type ReadyAnalysis = Extract<SequenceAnalysis, { phase: 'ready' }>;
-const freezePrintSource = (captured: ReadyAnalysis, current: ReadyAnalysis, groups: ReturnType<typeof useEnzymeGroups>) => {
-  const { source, display, rowDisplay } = captured;
-  const circular = projectMapAnalysis(current.analysis, display.restrictionEnzymes?.enzymeDisplayFilter, rowDisplay, current.catalog.byName, groups);
-  return structuredClone({ source, display, rowDisplay, circular, analysis: { ...current.analysis, cutsites: circular.cutsites } });
-};
-export type PrintSnapshot = ReturnType<typeof freezePrintSource>;
 
 interface SequencePrintDialogProps {
   editorName?: string;
@@ -76,7 +67,7 @@ function PrintSession({ editorName = 'StandaloneEditor', hideModal, dialogProps,
       <Button onClick={hideModal} disabled={closeDisabled}>{t('ove:cancel')}</Button>
       <SequencePrintTrigger trigger={() => <Button variant="contained" disabled={!ready || !snapshot || printing}>{t('ove:print')}</Button>}
         content={() => componentRef.current} bodyClass="ve-print" ignoreLinks
-        pageStyle={"@page { size: auto; margin: 0mm; } @media print { body { -webkit-print-color-adjust: exact; page-break-after: always; } }"}
+        pageStyle={"@page { size: auto; margin: 10mm; } @media print { body { -webkit-print-color-adjust: exact; } }"}
         onBeforePrint={() => setPrinting(true)} onAfterPrint={() => { setPrinting(false); hideModal(); }} />
     </>}>
     {!hideLinearCircularToggle && <Box sx={{ display: 'flex', justifyContent: 'center', p: 2, borderBottom: 1, borderColor: 'divider' }}>

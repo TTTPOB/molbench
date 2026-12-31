@@ -1,25 +1,24 @@
+import { SequenceDirectionField } from '../form/DirectionField';
 import { useTaskParameter } from './sourceParameters';
 import { sourceNumberFieldSx } from './sourceFieldStyles';
 import { errorDisplayMessage, useTranslation } from '@molbench/i18n';
 import { fromDisplay, toDisplay, validateSpan } from '@molbench/protocol/coordinates';
 import React from 'react';
-import { shallowEqual, useSelector } from 'react-redux';
+import { shallowEqual } from 'react-redux';
 import ButtonWithDisabledReason from '../form/ButtonWithDisabledReason';
 import { useTemplateSelectionReason } from './useTemplateSelectionReason';
-import { Alert, Button, FormControlLabel, MenuItem, Radio, RadioGroup, Stack, TextField, Typography } from '@mui/material';
-import { useWorkbenchView } from '../WorkbenchViewContext';
-import type { WorkbenchView } from '../WorkbenchViewContext';
-import type { ProjectSnapshotData } from '@molbench/core/sequenceProjection';
+import { Alert, Button, FormControlLabel, Radio, RadioGroup, Stack, TextField, Typography } from '@mui/material';
+import { useProjectSelector, useEditorSourceView, useTaskDraftActions } from '../WorkbenchViewContext';
+import type { EditorSourceView } from '../WorkbenchViewContext';
 import { hrTaskTemplates, primerTaskCommand } from './primerTaskRequest';
 
 type Template = ReturnType<typeof hrTaskTemplates>['templates'][number];
-type Selection = ReturnType<WorkbenchView['getEditorSelection']>;
+type Selection = ReturnType<EditorSourceView['getEditorSelection']>;
 type SelectedLocation = NonNullable<NonNullable<Selection>['location']>;
-type TaskState = { cloning: Pick<ProjectSnapshotData, 'sources' | 'sequences'> };
 
 function InsertSelectionButton({ sequenceId, pending, onUse }: { sequenceId: number; pending: boolean; onUse(location: SelectedLocation): void }) {
   const { t } = useTranslation('ui');
-  const { getEditorSelection } = useWorkbenchView();
+  const { getEditorSelection } = useEditorSourceView();
   const reason = useTemplateSelectionReason(sequenceId, false);
   return <ButtonWithDisabledReason disabled={pending} disabledReason={reason} onClick={() => {
     const selection = getEditorSelection();
@@ -37,8 +36,8 @@ const roiKey = (index: number, sequenceId: number | undefined) => `${index}:${se
 // index 1 is the HR target whose insertion site the arms flank.
 export default function HRPrimerDesign({ templateId, insertId }: { templateId: number; insertId: number }) {
   const { t } = useTranslation('ui');
-  const { designTaskPrimers, openTaskTemplate } = useWorkbenchView();
-  const strategy = useSelector(({ cloning }: TaskState) => ({ sources: cloning.sources, sequences: cloning.sequences }), shallowEqual);
+  const { designTaskPrimers, openTaskTemplate } = useTaskDraftActions();
+  const strategy = useProjectSelector(cloning => ({ sources: cloning.sources, sequences: cloning.sequences }), shallowEqual);
   const [tm, setTm] = useTaskParameter<number | string>('tm', 60);
   const [annealing, setAnnealing] = useTaskParameter<number | string>('annealing', 15);
   const [homology, setHomology] = useTaskParameter<number | string>('homology', 30);
@@ -60,10 +59,8 @@ export default function HRPrimerDesign({ templateId, insertId }: { templateId: n
   const generate = async () => {
     setError(''); setPending(true);
     try {
-      const handler = designTaskPrimers;
-      if (!handler) throw new Error(t('ui:generate_candidates_within_the_collaboration_workbench'));
       // templateId = HR target (not amplified); insertId = amplification input (PCR template).
-      await handler(primerTaskCommand({
+      await designTaskPrimers(primerTaskCommand({
         templates: templates.map((item, index) => {
           if (index === 0) {
             // Insert fragment: honour an edited numeric ROI, else a diagram selection, else full template.
@@ -124,7 +121,7 @@ export default function HRPrimerDesign({ templateId, insertId }: { templateId: n
           setSelectedLocations(previous => ({ ...previous, [key]: location }));
           setRoiInputs(previous => { const next = { ...previous }; delete next[key]; return next; });
         }} />}
-        <TextField select size="small" label={t('ui:hr_insert_direction')} value={direction} disabled={pending} onChange={event => setDirection(Number(event.target.value) as 1 | -1)}><MenuItem value={1}>{t('ui:forward')}</MenuItem><MenuItem value={-1}>{t('ui:reverse_complement')}</MenuItem></TextField>
+        <SequenceDirectionField label={t('ui:hr_insert_direction')} value={direction} disabled={pending} onChange={setDirection} />
       </div>}
       {index === 1 && <div className="hr-primer-target-site">
         <RadioGroup row aria-label={t('ui:hr_target_site_mode')} value={siteMode} onChange={event => setSiteMode(event.target.value as 'boundary' | 'span')}>

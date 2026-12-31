@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import { canComputeRowFacts, needsRowTranslationFacts, projectRowAppearance, type AnalysisSettings } from '@molbench/core/editor/analysis';
-import type { Analysis, Content, FrozenTranslations, PrimerPaints } from '@molbench/core/editor/types';
+import type { Analysis, Content, PrimerPaints } from '@molbench/core/editor/types';
 import { defineTask, useBackgroundTask } from '../../background/index.ts';
 import type { RequestedFacts } from '../../background/index.ts';
 import { createTranslationExecutor } from './executors.ts';
@@ -14,11 +14,11 @@ const unrequested = { phase: 'unrequested' } as const;
 type RowFacts = { translations: RequestedFacts<Analysis['translations']>; cutsites: RequestedFacts<Analysis['cutsites']>; orfs: RequestedFacts<Analysis['orfs']> };
 
 /** Pending layers never block access to current content, recorded cuts or primer paint. */
-export function useBackgroundRowAnalysis(content: Content, supplied?: FrozenTranslations, projections?: PrimerPaints,
+export function useBackgroundRowAnalysis(content: Content, projections?: PrimerPaints,
   settings?: AnalysisSettings, includeTranslations?: boolean, resolved?: Analysis): RowFacts & { analysis: Analysis };
-export function useBackgroundRowAnalysis(content: Content | null, supplied?: FrozenTranslations, projections?: PrimerPaints,
+export function useBackgroundRowAnalysis(content: Content | null, projections?: PrimerPaints,
   settings?: AnalysisSettings, includeTranslations?: boolean, resolved?: Analysis): RowFacts & { analysis: Analysis | null };
-export function useBackgroundRowAnalysis(content: Content | null, supplied?: FrozenTranslations, projections?: PrimerPaints,
+export function useBackgroundRowAnalysis(content: Content | null, projections?: PrimerPaints,
   settings?: AnalysisSettings, includeTranslations = true, resolved?: Analysis) {
   const { orfs: orfSettings, frames, catalog, enzymeNames: names, recorded } = settings ?? {};
   const { sequence, circular } = content ?? {};
@@ -29,9 +29,9 @@ export function useBackgroundRowAnalysis(content: Content | null, supplied?: Fro
     if (!eligible || sequence === undefined) return null;
     const source = { sequence, circular, isOligo, features, translations: authoredTranslations, extraLines: [] };
     const settings = { orfs: orfSettings, frames };
-    return needsRowTranslationFacts(source, settings, supplied, includeTranslations)
-      ? { molecule: source, settings, supplied, includeTranslations } : null;
-  }, [eligible, sequence, circular, isOligo, features, authoredTranslations, includeTranslations, orfSettings, frames, supplied]);
+    return needsRowTranslationFacts(source, settings, includeTranslations)
+      ? { molecule: source, settings, includeTranslations } : null;
+  }, [eligible, sequence, circular, isOligo, features, authoredTranslations, includeTranslations, orfSettings, frames]);
   const cutsiteInput = useMemo(() => eligible && sequence !== undefined && catalog ? {
     sequence, circular, catalog, names,
   } : null, [eligible, sequence, circular, catalog, names]);

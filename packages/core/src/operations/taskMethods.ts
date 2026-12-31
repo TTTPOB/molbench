@@ -1,7 +1,7 @@
 import { classNameToEndPointMap } from '@molbench/utils/sourceFunctions';
-import type { TaskDraft } from '../document/controller.ts';
+import type { TaskDraft } from '../document/taskDraft.ts';
 import type { NewSourceDraft } from './materialRequests.ts';
-import { molecularTypes } from './molecularRequests.ts';
+import { molecularTypes } from '../molecularMethods.ts';
 
 /** UI task kinds resolve here; the stored task always uses an algorithm method. */
 export function taskMethodDefaults(kind: string) {

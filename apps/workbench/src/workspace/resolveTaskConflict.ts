@@ -1,9 +1,9 @@
 import type { ViewSelection } from '@molbench/core/editor/viewTypes';
 import { t } from '@molbench/i18n';
-import type { WorkbenchDocumentRuntime } from '../session/createRuntime.ts';
+import type { DocumentData } from '../session/viewportState.ts';
 import { CoordinateError } from '@molbench/protocol/coordinates';
 import { primerLocationText } from '@molbench/core/editor/primerPresentation';
-import type { WorkbenchView } from '@molbench/ui/components/WorkbenchViewContext';
+import type { Decisions } from '@molbench/ui/components/WorkbenchViewContext';
 import { operationTaskSource } from '@molbench/core/operations/taskMethods';
 import type { TaskPrimerDesign, InputPreparation } from '@molbench/core/operations/operationTask';
 import { taskDisplayName } from '@molbench/ui/components/sources/sourceDisplayName';
@@ -25,9 +25,9 @@ function taskParameterInput(key: string, value: unknown): unknown {
 }
 
 export async function resolveTaskConflict(
-  runtime: Pick<WorkbenchDocumentRuntime, 'snapshot' | 'discardTaskDraft'>,
+  runtime: { snapshot: Pick<DocumentData['snapshot'], 'taskDraft' | 'project'>; discardTaskDraft: () => Promise<unknown> },
   requested: { targetSourceId: number | null; method: string; inputIds: readonly number[]; selection?: ViewSelection; parameters: Record<string, unknown> },
-  requestDecision: WorkbenchView['requestDecision'],
+  requestDecision: Decisions['requestDecision'],
 ) {
   const { taskDraft: existing, project } = runtime.snapshot;
   if (!existing) return 'start';

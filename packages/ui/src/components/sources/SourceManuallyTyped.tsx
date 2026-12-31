@@ -1,4 +1,5 @@
 import { useTaskParameter } from './sourceParameters';
+import { useStartingMaterialName } from './useStartingMaterialName';
 import { sourceNumberFieldSx, sourceSequenceFieldSx } from './sourceFieldStyles';
 import { useTranslation } from '@molbench/i18n';
 import React from 'react';
@@ -8,18 +9,18 @@ import SubmitButtonBackendAPI from '../form/SubmitButtonBackendAPI';
 import ValidatedTextField from '../form/ValidatedTextField';
 import { dnaNonEmpty } from '@molbench/utils/sequenceValidation';
 import type { ProjectSnapshotData } from '@molbench/core/sequenceProjection';
-import type { WorkbenchView } from '../WorkbenchViewContext';
+import type { MaterialInput } from './sourcePreview';
 
 interface SourceManuallyTypedProps {
-  source: Pick<ProjectSnapshotData['sources'][number], 'id' | 'output_name'> | NewSourceDraft;
+  source: Pick<ProjectSnapshotData['sources'][number], 'id' | 'type' | 'output_name'> | NewSourceDraft;
   requestStatus: React.ComponentProps<typeof SubmitButtonBackendAPI>['requestStatus'];
-  previewMaterial: (...args: Parameters<WorkbenchView['previewMaterial']>) => unknown;
+  previewMaterial: (command: MaterialInput) => unknown;
 }
 function SourceManuallyTyped({ source, requestStatus, previewMaterial }: SourceManuallyTypedProps) {
   const { t } = useTranslation('ui');
   const { id: sourceId } = source;
   const sequenceInputId = React.useId();
-  const outputName = 'output_name' in source ? source.output_name : undefined;
+  const output = useStartingMaterialName(source, t('ui:startingMaterial.pastedProduct'));
 
   const [userInput, setUserInput] = useTaskParameter('sequence', '');
   const [isCircular, setIsCircular] = useTaskParameter('circular', false);
@@ -51,9 +52,9 @@ function SourceManuallyTyped({ source, requestStatus, previewMaterial }: SourceM
   const onSubmit = (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setSubmissionAttempted(true);
-    if (submissionAllowed) {
+    if (submissionAllowed && output.name !== null) {
       previewMaterial({ method: 'manual', targetSourceId: sourceId,
-        source: { output_name: typeof outputName === 'string' && outputName.trim() ? outputName : t('ui:startingMaterial.pastedProduct') }, formValues: {
+        source: { output_name: output.name }, formValues: {
         sequence: userInput, circular: isCircular, overhangCrick3prime, overhangWatson3prime,
       } });
     }
@@ -73,6 +74,7 @@ function SourceManuallyTyped({ source, requestStatus, previewMaterial }: SourceM
 
   return (
     <form onSubmit={onSubmit}>
+      {output.field}
       <ValidatedTextField
         fullWidth multiline minRows={4} sx={sourceSequenceFieldSx}
         id={sequenceInputId}
@@ -115,7 +117,7 @@ function SourceManuallyTyped({ source, requestStatus, previewMaterial }: SourceM
       </FormControl>
       </details>
       <SubmitButtonBackendAPI
-        requestStatus={requestStatus}
+        disabled={output.name === null} requestStatus={requestStatus}
       >{t('collab:taskOperation.previewResults')}</SubmitButtonBackendAPI>
     </form>
   );

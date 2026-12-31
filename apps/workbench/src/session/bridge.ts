@@ -1,20 +1,26 @@
 import { BRIDGE_HTTP_PATHS, bridgePath, scopeBridgePath } from '@molbench/protocol';
 import { getSessionId } from '../workspace/sessionContext.ts';
 import { errorDisplayMessage } from '@molbench/i18n';
-import { businessErrorData } from '@molbench/protocol/errors';
+import { businessErrorData, decodeBusinessError, errorFromData, type BusinessErrorData, type BusinessErrorInput } from '@molbench/protocol/errors';
 import { sessionWireReplacer, parseSessionWire } from '@molbench/protocol/session';
 import type { SessionBridgeEvents, SessionReply } from '../../../bridge/snapshot.ts';
-import type { WorkbenchConnectionState } from '../workspace/WorkbenchContext.tsx';
 
-type ErrorRead = Partial<ReturnType<typeof businessErrorData>> & Partial<Pick<SessionReply<unknown>, 'stateSeq'>>;
-type ConnectionView = Pick<WorkbenchConnectionState, 'connected' | 'connecting' | 'takenOver' | 'error' | 'agentRequests'>;
+export type ConnectionView = {
+  connected: boolean;
+  connecting: boolean;
+  takenOver: boolean;
+  error: string | BusinessErrorData;
+  agentRequests?: SessionBridgeEvents['agent-requests']['requests'];
+};
+
+type ErrorRead = BusinessErrorInput & Partial<Pick<SessionReply<unknown>, 'stateSeq'>>;
 type ViewportCommand = SessionBridgeEvents['viewport-command']['command'];
 type BridgeWorkspace = {
   browserId: string; disposed: boolean; disconnected: boolean;
-  closeState: () => unknown; openState: () => Promise<unknown>;
+  closeState: () => unknown; openState: (onFailure: (cause: unknown) => void) => Promise<boolean>;
   receiveState: (state: SessionBridgeEvents['state']) => unknown;
   receiveSelection: (selection: SessionBridgeEvents['selection']) => unknown;
-  flush: () => Promise<unknown>; flushLiveSelection: () => Promise<unknown>;
+  flush: (documentKey?: string) => Promise<unknown>; flushLiveSelection: () => Promise<unknown>;
   receiveSave: (command: Extract<ViewportCommand, { operation: 'save' }>) => unknown;
   runViewportCommand: (command: ViewportCommand) => unknown;
 };
@@ -48,14 +54,19 @@ function nativeStream(url: string): SessionTransportStream {
   };
 }
 
-export function sessionError(data?: ErrorRead | null, status?: number) {
+function requestError(data: unknown, stateSeq?: number, status?: number) {
+  const failure = businessErrorData(data, 'SESSION_REQUEST_FAILED');
+  // Only a decoded session refusal can invalidate a pending edit branch.
+  return Object.assign(errorFromData(failure), { message: errorDisplayMessage(failure),
+    stateSeq: failure.code === 'SESSION_REQUEST_FAILED' ? undefined : stateSeq, status });
+}
 
-  const code = data?.code || 'SESSION_REQUEST_FAILED';
-  return Object.assign(new Error(errorDisplayMessage({ ...data, code })), { code, params: data?.params, details: data?.details, stateSeq: data?.stateSeq, status });
+export function sessionError(data: ErrorRead, status?: number) {
+  return requestError(data, data.stateSeq, status);
 }
 
 export async function sessionRequest<Reply = unknown>(path: string, body?: unknown, options: RequestInit = {}): Promise<Reply> {
-  let response: Response, data: Reply & ErrorRead & Partial<Pick<SessionReply<unknown>, 'ok'>>;
+  let response: Response, data: Reply & Partial<Pick<SessionReply<unknown>, 'ok' | 'stateSeq'>>;
   const target = '/collab' + (path.includes(':sessionId') ? scopeBridgePath(path, getSessionId()) : path);
   if (sessionTransport) return sessionTransport.request(target, body, options) as Promise<Reply>;
   try {
@@ -69,11 +80,11 @@ export async function sessionRequest<Reply = unknown>(path: string, body?: unkno
     const diagnostic = cause !== null && typeof cause === 'object' && 'message' in cause && typeof cause.message === 'string' ? cause.message : undefined;
     throw Object.assign(sessionError({ code: 'SESSION_REQUEST_FAILED', details: { diagnostic } }), { cause });
   }
-  if (!response.ok || data.ok === false) throw sessionError(data, response.status);
+  if (!response.ok || data.ok === false) throw requestError(data, data?.stateSeq, response.status);
   return data;
 }
 
-// EventSource owns ordinary reconnects; a failed baseline or closed transport needs a fresh stream.
+// EventSource owns ordinary reconnects; a failed state adoption or closed transport needs a fresh stream.
 export function connectBridge<View extends ConnectionView>({ w, error, setView }: {
   w: BridgeWorkspace; error: (cause: unknown) => unknown; setView: (update: (value: View) => View) => unknown;
 }) {
@@ -99,7 +110,9 @@ export function connectBridge<View extends ConnectionView>({ w, error, setView }
     const url = '/collab' + bridgePath('events', { sessionId: getSessionId() }) + '?' + params;
     const current = source = sessionTransport ? sessionTransport.open(url) : nativeStream(url);
     const listen = <Name extends keyof SessionBridgeEvents>(name: Name, handle: (value: SessionBridgeEvents[Name]) => unknown) => current.addEventListener(name, event => {
-      Promise.resolve().then(() => handle(parseSessionWire(event.data))).catch(error);
+      Promise.resolve().then(() => {
+        if (!closed && source === current) return handle(parseSessionWire(event.data));
+      }).catch(name === 'state' ? failedState : error);
     });
     // HTTP opens even for a retired page. Only a state frame grants this viewport.
     let awaitingState = true;
@@ -108,28 +121,30 @@ export function connectBridge<View extends ConnectionView>({ w, error, setView }
       if (!awaitingState) return w.receiveState(state);
       awaitingState = false;
       receivedState = true;
-      return openBaseline();
+      return w.openState(failedState).then(adopted => {
+        if (!adopted || source !== current || closed) return;
+        const shown = openFailure; openFailure = undefined;
+        if (shown) setView(value => value.error === shown ? { ...value, error: '' } : value);
+        resolveStartup(adopted);
+      });
     });
-    const openBaseline = () => w.openState().then(adopted => {
-      const shown = openFailure; openFailure = undefined;
-      if (shown) setView(value => value.error === shown ? { ...value, error: '' } : value);
-      resolveStartup(adopted);
-    }, cause => {
+    const failedState = (cause: unknown) => {
       if (closed || w.disposed || w.disconnected || source !== current) return;
-      w.closeState(); current.close();
+      source = undefined; w.closeState(); current.close();
       if (transportFailure(cause)) setView(value => ({ ...value, connected: false, connecting: true }));
       else {
-        const reason = businessErrorData(cause, cause instanceof Error ? cause.name : 'UNKNOWN').code;
-        const shown = openFailure = { code: 'SESSION_STATE_UNREADABLE', params: { reason } };
+        const reason = decodeBusinessError(cause)?.code ?? (cause instanceof Error ? cause.name : 'UNKNOWN');
+        const shown = openFailure = { code: 'SESSION_STATE_UNREADABLE' as const, params: { reason }, details: {} };
         setView(value => ({ ...value, connected: false, connecting: true, error: shown }));
       }
       reconnect();
-    });
+    };
     listen('agent-requests', ({ requests }) => setView(value => ({ ...value, agentRequests: requests })));
     listen('selection', value => w.receiveSelection(value));
-    listen('flush-request', async () => {
+    listen('flush-request', async ({ reason, documentKey }) => {
+      if (reason === 'command' && typeof documentKey === 'string') return w.flush(documentKey);
       await w.flush();
-      await sessionRequest(BRIDGE_HTTP_PATHS.flushed, { browserId: w.browserId });
+      if (reason === 'takeover') await sessionRequest(BRIDGE_HTTP_PATHS.flushed, { browserId: w.browserId });
     });
     listen('taken-over', () => {
       w.disconnected = true; close();
@@ -141,16 +156,14 @@ export function connectBridge<View extends ConnectionView>({ w, error, setView }
       let response;
       try { response = { ok: true, result: command.operation === 'flushSelection' ? await w.flushLiveSelection() : await w.runViewportCommand(command) }; }
       catch (cause) {
-        const { code } = businessErrorData(cause, 'VIEWPORT_COMMAND_FAILED');
-        const params = cause !== null && typeof cause === 'object' && 'params' in cause ? cause.params : undefined;
-        response = { ok: false, code, params }; error(cause);
+        response = { ok: false, ...businessErrorData(cause, 'VIEWPORT_COMMAND_FAILED') }; error(cause);
       }
       await sessionRequest(bridgePath('browserCommandAck', { requestId, sessionId: getSessionId() }), { ...response, browserId: w.browserId });
     });
     current.onerror = () => {
       if (!closed && !w.disposed && !w.disconnected && source === current) {
         w.closeState();
-        setView(value => ({ ...value, connected: false, connecting: false, error: { code: 'SESSION_DISCONNECTED', params: {} } }));
+        setView(value => ({ ...value, connected: false, connecting: false, error: { code: 'SESSION_DISCONNECTED', params: {}, details: {} } }));
         // Rejected HTTP responses close native EventSource instead of scheduling its ordinary reconnect.
         if (current.readyState === EventSource.CLOSED) reconnect();
       }

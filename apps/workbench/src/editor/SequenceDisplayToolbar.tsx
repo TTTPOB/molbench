@@ -1,5 +1,5 @@
 import React from 'react';
-import { useWorkbenchView } from '@molbench/ui/components/WorkbenchViewContext';
+import { useDocumentViewport } from '@molbench/ui/components/WorkbenchViewContext';
 import { useTranslation } from '@molbench/i18n';
 import AttentionDot from '@molbench/ui/components/AttentionDot';
 import { Box, Divider, IconButton, Stack, Tooltip, Typography } from '@mui/material';
@@ -26,7 +26,7 @@ const comparable = (value: EnzymeDisplayFilter) => ({ ...value, names: value.sou
 
 export default function SequenceDisplayToolbar({ editorName = 'mainEditor', disabled = false, mapLayout, filterControl, displaySettings }: ToolbarProps) {
   const { t } = useTranslation('collab');
-  const { getDocumentViewState } = useWorkbenchView();
+  const { getDocumentViewState } = useDocumentViewport();
   const source = useCurrentEditorSource();
   const analysis = useSequenceAnalysis();
   const sourceColoring = analysis.phase === 'ready' ? analysis.sourceColoring : null;

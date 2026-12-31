@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import type { SearchQuery } from '@molbench/core/editor/search';
+import type { SearchQuery } from '@molbench/core/sequenceSearch';
 import type { FindState } from '@molbench/core/editor/viewTypes';
 import { useBackgroundTask } from '@molbench/ui/background';
 import { createEditorSearchClient } from '../searchClient.ts';

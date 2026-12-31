@@ -1,0 +1,54 @@
+{
+  "categories": {
+    "correctness": "off"
+  },
+  "plugins": [
+    "react"
+  ],
+  "ignorePatterns": [
+    "**/node_modules/**",
+    "**/build/**",
+    "dist/**",
+    "coverage/**",
+    "vendor/**",
+    ".tools/**"
+  ],
+  "overrides": [
+    {
+      "files": [
+        "**/*.{ts,tsx,cts,mts}"
+      ],
+      "rules": {
+        "no-debugger": "error",
+        "no-control-regex": "error"
+      }
+    },
+    {
+      "files": [
+        "apps/workbench/src/**/*.{ts,tsx}",
+        "packages/{ui,i18n}/src/**/*.{ts,tsx}"
+      ],
+      "rules": {
+        "react/rules-of-hooks": "error",
+        "react/exhaustive-deps": "warn"
+      }
+    },
+    {
+      "files": [
+        "packages/**/*.{ts,tsx,cts}",
+        "apps/*/src/**/*.{ts,tsx}"
+      ],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              "**/node_modules/**",
+              "**/apps/**"
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

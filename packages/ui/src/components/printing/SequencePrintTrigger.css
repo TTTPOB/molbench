@@ -1,4 +1,9 @@
+/* Unlike a transform, zoom participates in pagination of the legend. */
 .ve-print {
-  height: fit-content !important;
-  transform: scale(2.3) translateX(34%) translateY(32%);
+  margin: 0;
+  zoom: 1.5;
+}
+
+.ve-print [data-ove-print-content] {
+  margin-inline: auto;
 }

@@ -1,6 +1,7 @@
+import { mapCountBadge } from '@molbench/core/editor/annotationLabelLayout';
 import { cleavageEndpoint } from '@molbench/core/editor/fragmentSelection';
 import React from 'react';
-import { projectMapPrimerSymbols } from '@molbench/core/editor/primerGeometry/mapPrimerMarker';
+import { mapPrimerStyle, projectMapPrimerSymbols } from '@molbench/core/editor/primerGeometry/mapPrimerMarker';
 import { mapBackbone, mapTickNumberOffset, mapTickSpacing, mapTicks } from '@molbench/core/editor/mapAxis';
 import AnnotationLabelGroup from "../annotations/AnnotationLabelGroup";
 import EnzymeTooltip from "../annotations/EnzymeTooltip";
@@ -14,8 +15,9 @@ import { primerDetails, primerLocationText } from '@molbench/core/editor/primerP
 import type { PositionedPrimerColumn } from '@molbench/core/editor/primerGeometry/types';
 import type { Location } from '@molbench/protocol/schema';
 import { toDisplay } from '@molbench/protocol/coordinates';
-import type { CanonicalAnnotationIntent } from '@molbench/core/editor/interactions';
-import { cutsiteLabelStyle, type RowIndex, type RowModel, type RowGlyph } from '@molbench/core/editor/rowLayout';
+import { extendsAnnotationSelection, type CanonicalAnnotationIntent } from '@molbench/core/editor/interactions';
+import { cutsiteLabelStyle, type RowIndex, type RowModel } from '@molbench/core/editor/rowLayout';
+import type { RowGlyph } from '@molbench/core/editor/rowGlyphs';
 import type { SourceColorRun } from '@molbench/core/editor/types';
 
 const keepRowStrandsClear=(target:Element)=>Array.from(target.closest('svg[data-row-number]')?.querySelectorAll('text[data-sequence-strand]')??[],node=>node.getBoundingClientRect());
@@ -39,7 +41,7 @@ function Primer({glyph,index,row,overview,hideLabel}:{glyph:RowGlyph;index:RowIn
   const location=glyph.paint?.templateLocation??glyph.ref.annotation.location,parts=location?.parts.filter(part=>part.span)??[],strand=glyph.paint?.strand??parts[0]?.strand??0;
   const marker=overview?projectMapPrimerSymbols({segments:glyph.segments,location,strand,rowStart:row.sourceSpan.start,rowEnd:row.sourceSpan.end,length:index.length,charWidth:index.metrics.charWidth,xStart:glyph.xStart,y:geometry?geometry.body.y+geometry.body.height/2-3:0}).map(symbol=>symbol.path).join(' '):null;
   return <g data-primer-id={String(glyph.ref.annotation.id)} data-primer-strand={glyph.paint?.strand??glyph.ref.annotation.location?.parts[0]?.strand??0}>
-    {overview?<path data-primer-map-footprint="true" data-binding-start={parts[0]?.span?.start} data-binding-end={parts.at(-1)?.span?.end} d={marker??''} fill="none" stroke="#7e22ce" strokeWidth={1.5} strokeDasharray={strand===0?'3 2':undefined} vectorEffect="non-scaling-stroke"/>:geometry&&<>
+    {overview?<path data-primer-map-footprint="true" data-binding-start={parts[0]?.span?.start} data-binding-end={parts.at(-1)?.span?.end} d={marker??''} fill="none" stroke={mapPrimerStyle.color} strokeWidth={mapPrimerStyle.strokeWidth} strokeDasharray={strand===0?'3 2':undefined} vectorEffect="non-scaling-stroke"/>:geometry&&<>
     {geometry.bindingBands.length>0&&<rect data-primer-glyph-box="body" {...geometry.body} fill="transparent" />}
     {geometry.runs.map((run,i)=><rect key={i} data-primer-glyph-box={i} x={run.x} y={run.y} width={run.width} height={run.height} fill="transparent"/>)}
     <path data-primer-outline="true" d={geometry.outline} fill={annotationColor(glyph.ref.annotation)} fillOpacity={.25}/><path data-primer-stroke-outline="true" d={geometry.strokeOutline} fill="none" stroke={annotationColor(glyph.ref.annotation)} strokeWidth={1}/>
@@ -49,7 +51,7 @@ function Primer({glyph,index,row,overview,hideLabel}:{glyph:RowGlyph;index:RowIn
     {!hideLabel&&label&&<><text data-primer-name={glyph.ref.annotation.name??''} x={label.x} y={label.y} dominantBaseline="central">{label.text}</text><PrimerComparisonDot glyph={glyph} label={label}/></>}
   </g>;
 }
-function Translation({glyph,index,onAnnotation,onAnnotationContextMenu}:{glyph:RowGlyph;index:RowIndex;onAnnotation?:(intent:CanonicalAnnotationIntent)=>void;onAnnotationEdit?:(intent:CanonicalAnnotationIntent)=>void;onAnnotationContextMenu?:(intent:CanonicalAnnotationIntent,event:React.MouseEvent)=>void}) {
+function Translation({glyph,index,onAnnotation}:{glyph:RowGlyph;index:RowIndex;onAnnotation?:(intent:CanonicalAnnotationIntent)=>void}) {
   return <>{glyph.residues?.map((residue,i)=>{
     const first=residue.sliver,aa=first.aminoAcid;
     if(!aa||first.aminoAcidIndex===null)return null;
@@ -57,7 +59,7 @@ function Translation({glyph,index,onAnnotation,onAnnotationContextMenu}:{glyph:R
     const fill=aminoAcidFillColor(aa.value,mode,mode==='byFamily'?aa.colorByFamily:aa.color),arrow=Math.min(4,residue.width/3);
     const parts=glyph.ref.annotation.location?.parts,firstSpan=parts?.find(part=>part.span)?.span,lastSpan=parts?.findLast(part=>part.span)?.span;
     const location:Location={operator:'join',parts:[{span:local,strand:glyph.forward?1:-1}]};
-    return <g key={i} data-translation-residue={first.aminoAcidIndex} onPointerDown={event=>{if(event.button!==0)return;event.preventDefault();event.stopPropagation();onAnnotation?.({location,ref:glyph.ref,translationKind:glyph.translationKind,additive:event.shiftKey});}} onContextMenu={event=>{if(onAnnotationContextMenu){event.preventDefault();event.stopPropagation();onAnnotationContextMenu({location,ref:glyph.ref,translationKind:glyph.translationKind,additive:event.shiftKey},event);}}}>
+    return <g key={i} data-translation-residue={first.aminoAcidIndex} onPointerDown={event=>{if(event.button!==0)return;event.preventDefault();event.stopPropagation();onAnnotation?.({location,ref:glyph.ref,translationKind:glyph.translationKind,additive:extendsAnnotationSelection(event)});}}>
       <title>{t('ove:translationTooltip',{name:aa.name,index:aminoAcidIndex+1,hydrophobicity:aa.hydrophobicity,mass:aa.mass,type:t(glyph.translationKind==='CDS Feature'?'ove:translationKindCds':glyph.translationKind==='ORF'?'ove:translationKindOrf':'ove:translationKindUserCreated'),start:(firstSpan?.start??local.start)+1,end:lastSpan?.end??local.end,count:glyph.aminoAcidCount??0,unit:t('ove:translationUnitAAs')})}</title>
       <path d={glyph.forward
         ? 'M'+residue.x+' 0 h'+(residue.width-arrow)+' l'+arrow+' 10 -'+arrow+' 10 H'+residue.x+' l'+arrow+' -10 Z'
@@ -90,7 +92,7 @@ function AnnotationShape({glyph,row,index,readOnly,externalLabel}:{glyph:RowGlyp
     return <EnzymeTooltip enzyme={enzyme} svg title={tooltipTitle} details={{title:name,coordinates:formatCutsiteCoordinates({recognition,top:site.top?.position,bottom:site.bottom?.position}),readOnly}} keepClear={keepRowStrandsClear}><g data-testid="sequence-enzyme-label" data-enzyme-name={enzyme?.name ?? name} data-enzyme-names={(recorded ? [name] : site.memberEnzymeNames ?? [site.enzyme.name]).join(' ')}>
       <rect data-enzyme-label-background="true" {...background} rx={3} fill={annotationColor(glyph.ref.annotation)}/ >
       {badge&&<rect {...badge} rx={5} fill="none" stroke={annotationColor(glyph.ref.annotation)} strokeWidth={1} strokeDasharray="2 2"/>}
-      <text data-annotation-name={glyph.ref.annotation.name??''} x={glyph.label.x} y={glyph.label.y} fill={labelTextColor(annotationColor(glyph.ref.annotation))} fontFamily={cutsiteLabelStyle.fontFamily} fontSize={cutsiteLabelStyle.fontSize} fontStyle="italic" dominantBaseline="central">{glyph.label.text}</text>
+      <text data-annotation-name={glyph.ref.annotation.name??''} x={glyph.label.x} y={glyph.label.y} fill={labelTextColor(annotationColor(glyph.ref.annotation))} fontFamily={index.metrics.fontFamily} fontSize={cutsiteLabelStyle.fontSize} fontStyle="italic" dominantBaseline="central">{glyph.label.text}</text>
     </g></EnzymeTooltip>;
   }
   const labelPosition=row.sourceSpan.start+(glyph.xStart+glyph.label.x+glyph.label.width/2)/index.metrics.charWidth;
@@ -127,22 +129,24 @@ function DuplexRuler({ row, charWidth, runs }: { row: RowModel; charWidth: numbe
   })}</g>;
 }
 
-export const RowScene=React.memo(function RowScene({row,index,viewKind='sequence',sourceColors,onAnnotation,onAnnotationEdit,onAnnotationContextMenu,onCutsiteHover,axisLabel}:{viewKind?:'sequence'|'linear';row:RowModel;index:RowIndex;sourceColors?:readonly SourceColorRun[];onAnnotation?:(intent:CanonicalAnnotationIntent)=>void;onAnnotationEdit?:(intent:CanonicalAnnotationIntent)=>void;onAnnotationContextMenu?:(intent:CanonicalAnnotationIntent,event:React.MouseEvent)=>void;onCutsiteHover?:(id:string|null)=>void;axisLabel?:(position:number)=>string|number}) {
+export const RowScene=React.memo(function RowScene({row,index,viewKind='sequence',sourceColors,onAnnotation,onAnnotationEdit,onAnnotationContextMenu,onCutsiteHover,axisLabel,legendTitle,standalone}:{legendTitle?:string;standalone?:boolean;viewKind?:'sequence'|'linear';row:RowModel;index:RowIndex;sourceColors?:readonly SourceColorRun[];onAnnotation?:(intent:CanonicalAnnotationIntent)=>void;onAnnotationEdit?:(intent:CanonicalAnnotationIntent)=>void;onAnnotationContextMenu?:(intent:CanonicalAnnotationIntent,event:React.MouseEvent)=>void;onCutsiteHover?:(id:string|null)=>void;axisLabel?:(position:number)=>string|number}) {
   useTranslation();
   const legend=row.mapLegend;
   const externalNames = new Set(row.mapLabels?.flatMap(label => label.items.map(({ glyph }) => glyph.key)));
   const activate = (glyph: RowGlyph, event: React.MouseEvent) => {
     const location = interactionLocation(glyph, event);
-    if (location) onAnnotation?.({ location, ref: glyph.ref, cleavage: interactionCleavage(glyph, event), translationKind: glyph.translationKind, additive: event.shiftKey });
+    if (location) onAnnotation?.({ location, ref: glyph.ref, cleavage: interactionCleavage(glyph, event), translationKind: glyph.translationKind, additive: extendsAnnotationSelection(event) });
   };
   const edit = (glyph: RowGlyph, event: React.MouseEvent) => {
     if (glyph.kind === 'cutsite' || !onAnnotationEdit) return;
     const location = interactionLocation(glyph, event);
-    if (location) { event.preventDefault(); event.stopPropagation(); onAnnotationEdit({ location, ref: glyph.ref, translationKind: glyph.translationKind, additive: event.shiftKey }); }
+    if (location) { event.preventDefault(); event.stopPropagation(); onAnnotationEdit({ location, ref: glyph.ref, translationKind: glyph.translationKind, additive: extendsAnnotationSelection(event) }); }
   };
   const context = (glyph: RowGlyph, event: React.MouseEvent) => {
-    const location = interactionLocation(glyph, event);
-    if (location && onAnnotationContextMenu) { event.preventDefault(); event.stopPropagation(); onAnnotationContextMenu({ location, ref: glyph.ref, translationKind: glyph.translationKind, additive: event.shiftKey }, event); }
+    if (event.shiftKey) return;
+    const site = glyph.cutsite;
+    const location = site && !('recorded' in site) ? site.recognition : interactionLocation(glyph, event);
+    if (location && onAnnotationContextMenu) { event.preventDefault(); event.stopPropagation(); onAnnotationContextMenu({ location, ref: glyph.ref, translationKind: glyph.translationKind, additive: extendsAnnotationSelection(event) }, event); }
   };
   const hover = (glyph: RowGlyph, hovered: boolean) => { if (glyph.kind === 'cutsite') onCutsiteHover?.(hovered ? String(glyph.ref.annotation.id) : null); };
   const renderLabel = (glyph: RowGlyph) => {
@@ -167,8 +171,7 @@ export const RowScene=React.memo(function RowScene({row,index,viewKind='sequence
   for(let position=Math.ceil((row.sourceSpan.start+1)/tickSpacing)*tickSpacing;position<=row.sourceSpan.end;position+=tickSpacing){
     if(position!==1)ticks.push(position-row.sourceSpan.start-1);
   }
-  return <svg data-testid="sequence-row" data-row-font-size={fontSize} data-row-has-next={row.sourceSpan.end<index.length?"true":undefined} data-row-number={row.number} data-row-start={row.sourceSpan.start} width={index.width} height={row.height} style={{position:'absolute',top:row.top,left:0,overflow:'visible',fontFamily,fontSize}}>
-    <g transform={'translate('+origin+',0)'}>
+  const paint = <g transform={'translate('+origin+',0)'}>
       {index.display.sequence!==false?<SequenceText bases={row.sequence} span={row.watsonSpan} charWidth={charWidth} y={row.sequenceY} colors={!!index.display.sequenceColors} runs={runs} data-sequence-strand={1}/>:<g data-sequence-backbone="true" aria-label={!index.isProtein&&(row.watsonSpan.end>row.watsonSpan.start||row.crickSpan.end>row.crickSpan.start)?t('ove:dnaBackbone'):undefined} strokeWidth={mapBackbone.strokeWidth}>
         {(runs??plain).map(run=>{
           const wStart=Math.max(run.start,row.watsonSpan.start),wEnd=Math.min(run.end,row.watsonSpan.end);
@@ -193,36 +196,43 @@ export const RowScene=React.memo(function RowScene({row,index,viewKind='sequence
         onDoubleClick={event=>edit(glyph,event)} onContextMenu={event=>context(glyph,event)}
         onPointerDown={event=>{if(event.button===0){event.preventDefault();event.stopPropagation();activate(glyph,event);}}}>
         <title>{glyph.ref.collection==='primers'||glyph.paint!==undefined?(()=>{const details=primerDetails(glyph.ref.annotation,glyph.paint);return [glyph.ref.annotation.name,details.calculationStatus,glyph.paint?.message,details.threePrimeText,details.comparisonText].filter(Boolean).join('\n');})():glyph.cutsite&&!('recorded' in glyph.cutsite)?glyph.ref.annotation.name+' ('+glyph.cutsite.numberOfSites+')':glyph.ref.annotation.name??''}</title>
-        {glyph.kind==='primer'?<Primer glyph={glyph} index={index} row={row} overview={viewKind==='linear'} hideLabel={row.mapLabels!==undefined}/>:glyph.kind==='translation'?<Translation glyph={glyph} index={index} onAnnotation={onAnnotation} onAnnotationContextMenu={onAnnotationContextMenu}/>:<AnnotationShape glyph={glyph} row={row} index={index} readOnly={!onAnnotationEdit} externalLabel={externalNames.has(glyph.key)}/>}
+        {glyph.kind==='primer'?<Primer glyph={glyph} index={index} row={row} overview={viewKind==='linear'} hideLabel={row.mapLabels!==undefined}/>:glyph.kind==='translation'?<Translation glyph={glyph} index={index} onAnnotation={onAnnotation}/>:<AnnotationShape glyph={glyph} row={row} index={index} readOnly={!onAnnotationEdit} externalLabel={externalNames.has(glyph.key)}/>}
       </g>)}
       {row.labelGroups.map(({ bounds, glyphs }) => <foreignObject key={glyphs[0].key} {...bounds}>
         <AnnotationLabelGroup items={glyphs} renderLabel={renderLabel} hiddenCount={glyphs.length - 1}
           heading={viewKind === 'sequence' ? t('ove:annotationGroup.rowList') : undefined}/>
       </foreignObject>)}
-      {row.mapLabels?.flatMap(label=>label.items.map(({glyph,anchorX,anchorY})=>anchorY===null?null:<line key={glyph.key} data-map-label-for={String(glyph.ref.annotation.id)} data-map-label-collection={glyph.ref.collection} x1={anchorX} y1={anchorY} x2={Math.max(label.left,Math.min(anchorX,label.left+label.width))} y2={label.top+label.height/2} stroke={glyph.kind==='primer'?'#7e22ce':'#202b33'} strokeWidth={1} opacity={glyph.kind==='primer'?.6:.25} pointerEvents="none"/>))}
+      {row.mapLabels?.flatMap(label=>label.items.map(({glyph,anchorX,anchorY})=>anchorY===null?null:<line key={glyph.key} data-map-label-for={String(glyph.ref.annotation.id)} data-map-label-collection={glyph.ref.collection} x1={anchorX} y1={anchorY} x2={Math.max(label.left,Math.min(anchorX,label.left+label.width))} y2={label.top+label.height/2} stroke={glyph.kind==='primer'?mapPrimerStyle.color:'#202b33'} strokeWidth={1} opacity={glyph.kind==='primer'?.6:.25} pointerEvents="none"/>))}
       {row.mapLabels?.map(label=>{
 
         const primary=label.items[0].glyph,cut=primary.kind==='cutsite';
-        const cutLabelWidth = Math.min(label.width, primary.label.width + 2 * cutsiteLabelStyle.padding);
+        const badge = label.printLabel?.badge, centerY = label.top + label.height / 2;
+        const nameLeft = label.left + (badge ? badge.width + mapCountBadge.gap : 0);
+        const cutLabelWidth = Math.min(label.width, (label.printLabel?.width ?? primary.label.width) + 2 * cutsiteLabelStyle.padding);
         return <g key={'map-label:'+primary.key}>
           {label.disclosure&&!index.display.mapPrimerLegend?<foreignObject x={label.left} y={label.top} width={label.width} height={label.height+4}>
             <AnnotationLabelGroup items={label.items} renderLabel={item => renderLabel(item.glyph)} primaryText={label.showName&&primary.ref.annotation.name?(primary.kind==='primer'?<PrimerName glyph={primary}/>:primary.ref.annotation.name):undefined}/ >
           </foreignObject>:<g data-testid={cut?'linear-enzyme-label':undefined} data-annotation-id={String(primary.ref.annotation.id)} data-annotation-collection={primary.ref.collection} onPointerEnter={()=>{if(cut)onCutsiteHover?.(String(primary.ref.annotation.id));}} onPointerLeave={()=>{if(cut)onCutsiteHover?.(null);}} onPointerDown={event=>{if(event.button!==0)return;event.preventDefault();event.stopPropagation();activate(primary,event);}} onDoubleClick={event=>edit(primary,event)} onContextMenu={event=>context(primary,event)}>
-            {cut?<g transform={'translate('+label.left+','+label.top+')'}><AnnotationShape glyph={{...primary,label:{...primary.label,x:cutsiteLabelStyle.padding,y:label.height/2},cutsiteLabel:{background:{x:0,y:0,width:cutLabelWidth,height:label.height},emphasis:{x:-2,y:-2,width:cutLabelWidth+4,height:label.height+4},badge:primary.cutsiteLabel.badge?{x:-2,y:-2,width:cutLabelWidth+4,height:label.height+4}:undefined}}} row={row} index={index} readOnly={!onAnnotationEdit}/></g>:<>
+            {cut?<g transform={'translate('+nameLeft+','+label.top+')'}><AnnotationShape glyph={{...primary,label:{...primary.label,text:label.printLabel?.text??primary.label.text,x:cutsiteLabelStyle.padding,y:label.height/2},cutsiteLabel:{background:{x:0,y:0,width:cutLabelWidth,height:label.height},emphasis:{x:-2,y:-2,width:cutLabelWidth+4,height:label.height+4},badge:primary.cutsiteLabel.badge?{x:-2,y:-2,width:cutLabelWidth+4,height:label.height+4}:undefined}}} row={row} index={index} readOnly={!onAnnotationEdit}/></g>:<>
               <title>{primary.kind==='primer'?primerDetails(primary.ref.annotation,primary.paint).calculationStatus:primary.ref.annotation.name}</title>
-              <text data-primer-name={primary.kind==='primer'?primary.ref.annotation.name??'':undefined} data-annotation-name={primary.kind==='primer'?undefined:primary.ref.annotation.name??''} x={label.left} y={label.top+label.height/2} fill={primary.kind==='primer'?'#7e22ce':undefined} paintOrder="stroke" stroke="white" strokeWidth={3} strokeLinejoin="round" dominantBaseline="central">{primary.ref.annotation.name}{label.disclosure?' +'+(label.items.length-1):''}</text>
+              <text data-primer-name={primary.kind==='primer'?primary.ref.annotation.name??'':undefined} data-annotation-name={primary.kind==='primer'?undefined:primary.ref.annotation.name??''} x={nameLeft} y={centerY} fill={primary.kind==='primer'?mapPrimerStyle.color:undefined} paintOrder="stroke" stroke="white" strokeWidth={3} strokeLinejoin="round" dominantBaseline="central">{label.printLabel?.text??primary.ref.annotation.name}</text>
               {primary.kind==='primer'&&<PrimerComparisonDot glyph={primary} label={{x:label.left,y:label.top+label.height/2,width:label.width}}/>}
             </>}
+            {badge && <g transform={'translate(' + label.left + ',' + centerY + ')'}>
+              <rect y={-fontSize * .68} width={badge.width} height={fontSize * 1.36} rx={fontSize * .68} {...mapCountBadge.frame}/>
+              <text x={badge.width / 2} textAnchor="middle" dominantBaseline="central" fill={mapCountBadge.ink}>{badge.text}</text>
+            </g>}
           </g>}
         </g>;
       })}
-      {legend&&<g data-map-primer-legend="true"><text y={legend.y} fontWeight="bold">{t('ove:annotationGroup.list')}</text>{legend.lines.map((line,number)=><text key={number} y={legend.y+(number+1)*fontSize*1.4}>{line}</text>)}</g>}
+      {legend&&<g data-map-primer-legend="true"><text y={legend.y} fontWeight="bold">{legendTitle ?? t('ove:annotationGroup.list')}</text>{legend.lines.map((line,number)=><text key={number} y={legend.y+(number+1)*fontSize*1.4}>{line}</text>)}</g>}
       {index.display.axis&&<g data-row-axis="true" stroke={mapTicks.color} strokeWidth={mapTicks.strokeWidth}>{index.display.sequence!==false&&<path d={'M0 '+row.axisY+' H'+length*charWidth}/>}
         {ticks.map(offset=><g key={offset}>
           <line x1={(offset+.5)*charWidth} x2={(offset+.5)*charWidth} y1={row.axisY} y2={row.axisY+mapTicks.length}/>
           {index.display.axisNumbers!==false&&<text x={(offset+.5)*charWidth} y={row.axisY+mapTickNumberOffset} stroke="none" textAnchor="middle" dominantBaseline="central" fontSize={mapTicks.numberFontSize}>{axisLabel?.(row.sourceSpan.start+offset)??row.sourceSpan.start+offset+1}</text>}
         </g>)}
       </g>}
-    </g>
-  </svg>;
+    </g>;
+  if (standalone) return <g fontFamily={fontFamily} fontSize={fontSize} transform={'translate(0,'+row.top+')'}>{paint}</g>;
+  return <svg data-testid="sequence-row" data-row-font-size={fontSize} data-row-has-next={row.sourceSpan.end<index.length?"true":undefined} data-row-number={row.number} data-row-start={row.sourceSpan.start} width={index.width} height={row.height} style={{position:'absolute',top:row.top,left:0,overflow:'visible',fontFamily,fontSize}}>{paint}</svg>;
 });

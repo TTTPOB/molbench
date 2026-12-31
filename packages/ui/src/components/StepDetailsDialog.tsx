@@ -1,6 +1,5 @@
 import { useTranslation } from '@molbench/i18n';
 import React from 'react';
-import { useSelector } from 'react-redux';
 import { Alert, Box, Button, IconButton, Link, Typography } from '@mui/material';
 import EntityTypeIcon from './EntityTypeIcon';
 import ProjectReferenceStatus from './ProjectReferenceStatus.tsx';
@@ -13,14 +12,11 @@ import { sourceDisplayName } from './sources/sourceDisplayName';
 import { isEqual } from 'lodash-es';
 import WorkbenchDialog from './dialogs/WorkbenchDialog';
 import CloningSchematic from './cloningSchematic/CloningSchematic';
-import MaterialActions from './MaterialActions';
+import MaterialActions, { stepUnavailableReason } from './MaterialActions';
 import StepProductEnds from './StepProductEnds';
 import FinishedSource from './sources/FinishedSource';
 import MaterialDangerZone from './sources/MaterialDangerZone';
-import { useWorkbenchView } from './WorkbenchViewContext';
-import type { WorkbenchView } from './WorkbenchViewContext';
-import type { ProjectSnapshotData } from '@molbench/core/sequenceProjection';
-import type { Project } from '@molbench/protocol/schema';
+import { useProjectSelector, usePublishedSequenceId, useProjectNavigation, useProjectView, type ProjectNavigation } from './WorkbenchViewContext';
 import { stepDetails } from './processGraphDetails';
 import './StepDetailsDialog.css';
 
@@ -30,7 +26,7 @@ type Details = ReturnType<typeof stepDetails>;
 type Translate = ReturnType<typeof useTranslation>['t'];
 type InputId = Parameters<NonNullable<React.ComponentProps<typeof CloningSchematic>['inputAction']>>[0];
 const inputEntrances = '.cs-branch[tabindex="0"], .step-input-detail-name';
-type SequenceId = Parameters<WorkbenchView['openSource']>[0];
+type SequenceId = Parameters<ProjectNavigation['openSource']>[0];
 interface StepDetailsDialogProps {
   sourceId: SequenceId; name: string; method: React.ReactNode;
   statuses: { key: string; tone: string; label: React.ReactNode }[];
@@ -204,11 +200,10 @@ function StepDetailsDialog({ sourceId: initialId, name, method, statuses, failed
     return stop;
   }, [sourceId, top, opener, scrollBody]);
   const { t } = useTranslation('ui');
-  const {
-    onSelectSequence, onNavigateView, openSource, openReplacement, getConfirmedSequenceData, getMaterialDisplayName, getScheme, getHasDraft, getBusy,
-  } = useWorkbenchView();
+  const { onSelectSequence, onNavigateView, openSource, openReplacement } = useProjectNavigation();
+  const { getConfirmedSequenceData, getMaterialDisplayName, getScheme, getHasDraft, getBusy } = useProjectView();
   const scheme = getScheme(), hasDraft = getHasDraft(), busy = getBusy();
-  const source = useSelector((state: { cloning: ProjectSnapshotData & Pick<Project, 'replayRecipes'> & { mainSequenceId: NonNullable<ReturnType<WorkbenchView['getEditorSelection']>>['sequenceId'] | null } }) => state.cloning.sources.find(item => item.id === sourceId), isEqual);
+  const source = useProjectSelector(cloning => cloning.sources.find(item => item.id === sourceId), isEqual);
   const materialActions = React.useContext(MaterialNodeContext);
   const reference = source?.project_reference;
   const observation = reference && materialActions?.references?.find(item => item.sourceId === sourceId);
@@ -216,12 +211,12 @@ function StepDetailsDialog({ sourceId: initialId, name, method, statuses, failed
   const rootId = location?.rootId ?? reference?.rooted?.root_id;
   const rootLabel = (rootId && materialActions?.referenceRootLabels?.get(rootId)) ?? location?.rootLabel ?? reference?.rooted?.root_label;
   const referencePath = location?.path ?? reference?.rooted?.rel_path ?? reference?.relative_path;
-  const primers = useSelector((state: { cloning: ProjectSnapshotData & Pick<Project, 'replayRecipes'> & { mainSequenceId: NonNullable<ReturnType<WorkbenchView['getEditorSelection']>>['sequenceId'] | null } }) => state.cloning.primers, isEqual);
-  const confirmed = useSelector((state: { cloning: ProjectSnapshotData & Pick<Project, 'replayRecipes'> & { mainSequenceId: NonNullable<ReturnType<WorkbenchView['getEditorSelection']>>['sequenceId'] | null } }) => state.cloning);
-  const recipe = useSelector((state: { cloning: ProjectSnapshotData & Pick<Project, 'replayRecipes'> & { mainSequenceId: NonNullable<ReturnType<WorkbenchView['getEditorSelection']>>['sequenceId'] | null } }) => state.cloning.replayRecipes?.[sourceId], isEqual);
-  const sequenceType = useSelector((state: { cloning: ProjectSnapshotData & Pick<Project, 'replayRecipes'> & { mainSequenceId: NonNullable<ReturnType<WorkbenchView['getEditorSelection']>>['sequenceId'] | null } }) => state.cloning.sequences.find(item => item.id === sourceId)?.type);
-  const sourceNames = useSelector((state: { cloning: ProjectSnapshotData & Pick<Project, 'replayRecipes'> & { mainSequenceId: NonNullable<ReturnType<WorkbenchView['getEditorSelection']>>['sequenceId'] | null } }) => Object.fromEntries(state.cloning.sources.map(item => [item.id, item.output_name])), isEqual);
-  const mainSequenceId = useSelector((state: { cloning: ProjectSnapshotData & Pick<Project, 'replayRecipes'> & { mainSequenceId: NonNullable<ReturnType<WorkbenchView['getEditorSelection']>>['sequenceId'] | null } }) => state.cloning.mainSequenceId);
+  const primers = useProjectSelector(cloning => cloning.primers, isEqual);
+  const confirmed = useProjectSelector(cloning => cloning);
+  const recipe = useProjectSelector(cloning => cloning.replayRecipes?.[sourceId], isEqual);
+  const sequenceType = useProjectSelector(cloning => cloning.sequences.find(item => item.id === sourceId)?.type);
+  const sourceNames = useProjectSelector(cloning => Object.fromEntries(cloning.sources.map(item => [item.id, item.output_name])), isEqual);
+  const mainSequenceId = usePublishedSequenceId();
   const [feedback, setFeedback] = React.useState<{ severity: 'error'; message: string } | null>(null);
   const completed = Boolean(sequenceType) && sequenceType !== 'TemplateSequence';
   const isMain = mainSequenceId === sourceId;
@@ -232,7 +227,7 @@ function StepDetailsDialog({ sourceId: initialId, name, method, statuses, failed
     if (primer?.name) return primer.name;
     const cachedName = getConfirmedSequenceData(id)?.name;
     const type = confirmed.sequences.find(item => item.id === id)?.type;
-    if (type && type !== 'TemplateSequence') return getMaterialDisplayName?.(id) || cachedName || `#${id}`;
+    if (type && type !== 'TemplateSequence') return getMaterialDisplayName(id) || cachedName || `#${id}`;
     return sourceNames?.[id] || cachedName || `#${id}`;
   }, [primers, confirmed, sourceNames, getConfirmedSequenceData, getMaterialDisplayName]);
 
@@ -305,8 +300,8 @@ function StepDetailsDialog({ sourceId: initialId, name, method, statuses, failed
   const navigateToEditor = (id: InputId) => {
     if (id == null) return;
     onClose?.();
-    onSelectSequence?.(id);
-    onNavigateView?.('sequence');
+    onSelectSequence(id);
+    onNavigateView('sequence');
   };
 
   const openStepEditor = () => {
@@ -349,8 +344,8 @@ function StepDetailsDialog({ sourceId: initialId, name, method, statuses, failed
         <div className="cloning-node-dialog-actions">
           {!hasDraft && <MaterialDangerZone sourceId={sourceId} onDeleted={onClose} onError={reportDeleteError} />}
           <MaterialActions id={sourceId} completed={completed} onEditStep={openStepEditor}
-            editStepDisabledReason={reference ? t('collab:projectReferences.noEditableStep') : hasDraft ? t('collab:shared.resolveDraft') : undefined}
-            disabled={hasDraft || busy} onReplaceMaterial={!reference && openReplacement ? () => { onClose?.(); openReplacement(sourceId); } : undefined} />
+            editStepDisabledReason={hasDraft ? t('collab:shared.resolveDraft') : busy ? t('common:loadingState.working') : stepUnavailableReason(source, completed)}
+            disabled={hasDraft || busy} onReplaceMaterial={!reference ? () => { onClose?.(); openReplacement(sourceId); } : undefined} />
           {completed && <div className="cloning-node-dialog-primary">
             <Button variant={reference && observation?.direct === 'changed' ? 'text' : 'contained'} size="small" onClick={() => navigateToEditor(sourceId)}>
               {t('ui:processGraph.openInEditor')}

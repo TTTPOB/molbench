@@ -1,0 +1,7 @@
+{
+  "errors": {
+    "operationUnavailable": "This sandbox keeps one in-memory document, so {{operation}} is not available here.",
+    "algorithmUnavailable": "This sandbox runs without the algorithm service, so analysis calls are not available here.",
+    "runtimeUnavailable": "the Workbench runtime is not connected yet"
+  }
+}

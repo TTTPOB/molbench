@@ -1,6 +1,7 @@
-import type { ValidatedProject, ValidatedState, ValidatedHistory } from './projectEnvelope.ts';
-import { validateEnvelope, readNativeDocument } from './projectEnvelope.ts';
-import { stateAt, CHECKPOINT_INTERVAL } from './timeline.ts';
+import { readNativeDocument, type ValidatedProject } from './projectModel.ts';
+import { validateEnvelope } from './projectEnvelope.ts';
+import type { ValidatedState, ValidatedHistory } from './historyModel.ts';
+import { CHECKPOINT_INTERVAL, entriesOf, entryMetadata, referencedHistoryIds, stateAt } from './timeline.ts';
 import { diffState } from './changes.ts';
 import { requireCore } from './shared.ts';
 
@@ -79,7 +80,7 @@ export function createMoleculeEnvelope(input: unknown, requestedRoot: unknown) {
     if (next.draft) next.draft.originEntryId = indexes.get(next.draft.originEntryId) || baseline.entry.id;
     const change = diffState<ValidatedState>(previous, next, 'State');
     if (change.ops.length) {
-      const { change: _change, inverse: _inverse, ...metadata } = original;
+      const metadata = entryMetadata(original);
       entries.push({ ...structuredClone(metadata), change, inverse: diffState<ValidatedState>(next, previous, 'State') });
       previous = next;
       if (entries.length % CHECKPOINT_INTERVAL === 0) checkpoints.push({ index: entries.length, state: structuredClone(next) });
@@ -90,14 +91,12 @@ export function createMoleculeEnvelope(input: unknown, requestedRoot: unknown) {
   const result = { ...envelope, project: projectView(envelope.project),
     history: { ...envelope.history, baseline, entries, checkpoints, cursor },
     document: { ...document, kind: 'molecule', rootMoleculeId } };
+  if (!baseline.state.draft) delete result.baselineDraftDismissed;
   const entryIds = new Set([baseline.entry.id, ...entries.map(entry => entry.id)]);
   const retainedById = new Map((envelope.history.retainedStates || []).map(item => [item.entryId, item.state]));
-  for (const [index, entry] of [envelope.history.baseline.entry, ...envelope.history.entries].entries()) retainedById.set(entry.id, states[index]);
-  const needed = new Set<string>();
-  for (const project of [result.project, ...states.map(state => projectView(state.project))]) {
-    for (const recipe of Object.values(project.replayRecipes || {})) if (recipe.basisHistoryId && !entryIds.has(recipe.basisHistoryId)) needed.add(recipe.basisHistoryId);
-    for (const baseline of project.keepInputBaselines || []) if (baseline.basisHistoryId && !entryIds.has(baseline.basisHistoryId)) needed.add(baseline.basisHistoryId);
-  }
+  for (const [index, entry] of entriesOf(envelope.history).entries()) retainedById.set(entry.id, states[index]);
+  const needed = referencedHistoryIds([result.project, ...states.map(state => projectView(state.project))]);
+  for (const id of entryIds) needed.delete(id);
   result.history.retainedStates = [...needed].map(entryId => {
     const state = retainedById.get(entryId);
     requireCore(state, 'RECOMPUTE_BASELINE_MISSING', 'Cannot export missing confirmed input history', { entryId });

@@ -2,13 +2,14 @@ import type { Span, Source } from '@molbench/protocol/schema';
 import { fragmentGeometry, validateFragmentShape, type FragmentEndpoint } from '@molbench/protocol/fragmentSelection';
 import { businessError } from '@molbench/protocol/errors';
 import { validateSpan } from '@molbench/protocol/coordinates';
-import { validateProject, type ValidatedProject } from '../document/projectEnvelope.ts';
+import { validateProject, type ValidatedProject } from '../document/projectModel.ts';
 import type { createApi } from '../runtime/api.ts';
 import { computeOperationCandidates } from '../executeOperation.ts';
 import { projectSequenceData, projectMolecule } from '../sequenceProjection.ts';
 import { prepareSequenceEdit } from '../sequenceOperations.ts';
 import { moleculeFromSequenceData, project as buildProject } from '../builders/index.ts';
-import { applyOperationCandidate, writeMaterialName, normalizeEditEvent } from '../document/editAdapter.ts';
+import { applyOperationCandidate, writeMaterialName } from '../document/editAdapter.ts';
+import { normalizeEditEvent } from '../document/sequenceData.ts';
 import { retainReplayRecipe } from '../document/replayProvenance.ts';
 import { sequenceSummary } from '../sequenceSummary.ts';
 import { materialName } from '@molbench/utils/sequenceValidation';
@@ -23,7 +24,7 @@ export async function prepareSelectionMaterial(project: ValidatedProject, comman
   const data = projectSequenceData(project, command.sequenceId);
   const context = { length: data.sequence.length, circular: !!data.circular };
   const name = materialName(command.name ?? uniqueMaterialName((data.name || 'DNA').replace(/\s+/g, '_') + '_fragment',
-    project.strategy.sequences.map(sequence => lookupMaterialName(sequence.id, recordMolecule(sequence), project).name ?? '')));
+    project.strategy.sequences.map(sequence => lookupMaterialName(sequence.id, recordMolecule(sequence), project) ?? '')));
   let proposed: ValidatedProject, outputId: number;
   let destination: 'new-molecule' | 'current-document';
   let warnings: unknown[] = [];

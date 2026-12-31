@@ -1,20 +1,19 @@
 import React from 'react';
 import type { DocumentViewState, EditorSource, ViewSelection } from '@molbench/core/editor/viewTypes';
-import { resolveNavigationBoundary, selectionIncludingLocation, selectionIncludingCleavage, type CanonicalAnnotationIntent } from '@molbench/core/editor/interactions';
+import { resolveNavigationBoundary, type CanonicalAnnotationIntent } from '@molbench/core/editor/interactions';
 import type { Location } from '@molbench/protocol/schema';
-import { locationEnvelope } from '@molbench/utils/coordinates';
-import { resolvePrimerSelection } from '@molbench/utils/primerSelection';
+import { activateAnnotation, annotationTarget, focusedCutsiteId, locationSelection } from '../annotationHit';
 import { cutsiteCounts } from '@molbench/core/editor/cutsites';
-import { cleavageEndpoint, endpointAtBoundary, fragmentAnchor, fragmentSelection } from '@molbench/core/editor/fragmentSelection';
+import { cleavageEndpoint, endpointAtBoundary } from '@molbench/core/editor/fragmentSelection';
 import { defaultEnzymeDisplayFilter, selectEnzymeNames } from '@molbench/utils/enzymeDisplayFilter';
 import { useEnzymeGroups } from '@molbench/utils/enzymeGroups';
 import { visibleSearchResults } from '@molbench/core/editor/search';
 import { useTranslation } from '@molbench/i18n';
 import { Alert } from '@mui/material';
-import { useWorkbenchView, type WorkbenchView } from '../../components/WorkbenchViewContext';
+import { useDocumentViewport, useEditorSourceView, useSelectionActions } from '../../components/WorkbenchViewContext';
 import defaultMainEditorProps from '../../config/defaultMainEditorProps';
 import { useSequenceAnalysis, type SequenceAnalysis } from '../SequenceAnalysisContext';
-import { useEditorContextMenu, type EditorAnnotationTarget } from '../EditorContextMenu';
+import { useEditorContextMenu } from '../EditorContextMenu';
 import useCanonicalSequenceInput from '../useCanonicalSequenceInput';
 import RowView, { type RowInputSlot } from './RowView';
 import { createRowMetrics, MAIN_CHAR_WIDTH, MAIN_ROW_FONT_SIZE } from './mainRowMetrics';
@@ -38,21 +37,9 @@ function selectedLocation(selection:ViewSelection|null|undefined,source:EditorSo
     : null;
 }
 
-function annotationSelection(intent:CanonicalAnnotationIntent,shared:ReadyAnalysis):ViewSelection|undefined {
-  const boundary=intent.location.parts[0]?.boundary,sequenceId=shared.source.sequenceId;
-  if(boundary)return {sequenceId,location:null,boundary,...(intent.cleavage?{cleavage:intent.cleavage}:{})};
-  const span=locationEnvelope(intent.location,{length:shared.analysis.content.length,circular:shared.analysis.content.circular});
-  return span?{sequenceId,location:{operator:'join',parts:[{span,strand:0}]},boundary:null,activeEnd:'end'}:undefined;
-}
-
-function storedCollection(intent:CanonicalAnnotationIntent):string|null {
-  const collection=intent.ref.collection;
-  return collection==='cutsites'||collection==='orfs'||collection==='translations'&&intent.translationKind!=='User Created'?null:collection;
-}
-
-function editorTarget(intent:CanonicalAnnotationIntent,source:EditorSource):EditorAnnotationTarget|null {
-  const collection=storedCollection(intent),id=intent.ref.annotation.id;
-  return collection&&id!=null?{ref:{sequenceId:source.sequenceId,collection,id},annotation:intent.ref.annotation}:null;
+function editorTarget(intent: CanonicalAnnotationIntent, source: EditorSource) {
+  const { collection, annotation } = intent.ref;
+  return annotation.id == null ? null : annotationTarget(source, collection, annotation, intent.location, intent.translationKind);
 }
 
 function MainInput({source,readOnly,copyOptions,slot,inputRef}:{source:EditorSource;readOnly:boolean;copyOptions:Readonly<Record<string,boolean>>;slot:RowInputSlot;inputRef:React.RefObject<HTMLTextAreaElement>}) {
@@ -73,14 +60,18 @@ function MainInput({source,readOnly,copyOptions,slot,inputRef}:{source:EditorSou
   </>;
 }
 
-function MainRow({shared,owner,context,paneId,readOnly,displayToolbar,columns,baseSpacing=MAIN_CHAR_WIDTH,viewKind='sequence'}:CanonicalMainRowProps&{shared:ReadyAnalysis;owner:DocumentViewState;context:Pick<WorkbenchView,'onSelectionPendingChange'|'getAgentSelection'>}) {
+function MainRow({shared,owner,paneId,readOnly,displayToolbar,columns,baseSpacing=MAIN_CHAR_WIDTH,viewKind='sequence'}:CanonicalMainRowProps&{shared:ReadyAnalysis;owner:DocumentViewState}) {
+  const { getAgentSelection } = useEditorSourceView();
+  const { onSelectionPendingChange } = useSelectionActions();
   const read=React.useMemo(()=>({
     selection:()=>owner.read('selection'),
+    annotationFocus:()=>owner.read('focus'),
     camera:()=>owner.read('camera',paneId),
     navigation:()=>owner.read('navigation'),
-    agent:()=>context.getAgentSelection(),
-  }),[owner,paneId,context]);
+    agent:getAgentSelection,
+  }),[owner,paneId,getAgentSelection]);
   const selection=React.useSyncExternalStore(owner.subscribe,read.selection,read.selection);
+  const annotationFocus=React.useSyncExternalStore(owner.subscribe,read.annotationFocus,read.annotationFocus);
   const paneCamera=React.useSyncExternalStore(owner.subscribe,read.camera,read.camera);
   const navigation=React.useSyncExternalStore(owner.subscribe,read.navigation,read.navigation);
   const agentSelection=React.useSyncExternalStore(owner.subscribe,read.agent,read.agent);
@@ -89,12 +80,12 @@ function MainRow({shared,owner,context,paneId,readOnly,displayToolbar,columns,ba
   const inputRef=React.useRef<HTMLTextAreaElement>(null);
   const copyOptions=shared.display.copyOptions??defaultMainEditorProps.copyOptions;
   const menu=useEditorContextMenu(()=>({molecule:source.molecule,sequenceId:source.sequenceId,selection:owner.read('selection'),copyOptions,readOnly,linkView:viewKind}));
-  const live=React.useRef({shared,owner,context,menu,paneId,viewKind});live.current={shared,owner,context,menu,paneId,viewKind};
+  const live=React.useRef({shared,owner,onSelectionPendingChange,menu,paneId,viewKind});live.current={shared,owner,onSelectionPendingChange,menu,paneId,viewKind};
   const begin=React.useCallback(()=>live.current.owner.beginInteraction(),[]);
   const focus=React.useCallback(()=>inputRef.current?.focus({preventScroll:true}),[]);
   const beforeDrag=React.useRef<ViewSelection|null>(null);
   const pending=React.useCallback((value:boolean,cancelled=false)=>{
-    const {owner,context,paneId}=live.current;context.onSelectionPendingChange(value);
+    const {owner,onSelectionPendingChange,paneId}=live.current;onSelectionPendingChange(value);
     if(value)beforeDrag.current=owner.read('selection');
     else if(cancelled)owner.select(beforeDrag.current,'user');
     const selection=owner.read('selection');
@@ -108,33 +99,23 @@ function MainRow({shared,owner,context,paneId,readOnly,displayToolbar,columns,ba
     live.current.owner.navigate(value,held?{edge:'active',sourcePaneId:live.current.paneId,heldSourceViewKind:live.current.viewKind}:{edge:'active',sourcePaneId:live.current.paneId});
   },[]);
   const selectAnnotation=React.useCallback((intent:CanonicalAnnotationIntent)=>{
-    const {owner,shared,menu}=live.current,id=intent.ref.annotation.id;
-    let selection=annotationSelection(intent,shared);
-    if(intent.ref.collection==='cutsites'&&intent.additive){
-      const molecule=shared.source.molecule,site=shared.analysis.cutsites.find(site=>site.annotation.id===id);
-      const previous=owner.read('selection');
-      const left=fragmentAnchor(previous,molecule);
-      const boundary=intent.location.parts[0]?.boundary;
-      const right=intent.cleavage??(site?(boundary?endpointAtBoundary(site,boundary):cleavageEndpoint(site)):null);
-      const fragment=left&&right?fragmentSelection(shared.source.sequenceId,left,right,molecule):null;
-      if(fragment){owner.select(fragment,'user');owner.navigate(fragment,{edge:'active',sourcePaneId:live.current.paneId});return;}
-      if(!right){menu.reportError(t('ove:fragmentSelectionUnavailable'));return;}
-      selection={sequenceId:shared.source.sequenceId,...selectionIncludingCleavage(previous,right,{length:shared.analysis.content.length,circular:!!molecule.circular})};
+    const {owner,shared,menu,paneId}=live.current;
+    const target=editorTarget(intent,shared.source),navigation={edge:'active' as const,sourcePaneId:paneId};
+    if(!target){
+      const selection=locationSelection(shared.source.sequenceId,intent.location,shared.analysis.content);
+      if(selection){owner.select(selection,'user');owner.navigate(selection,navigation);}
+      return;
     }
-    if(intent.ref.collection==='primers'){
-      const content=shared.analysis.content;
-      const target=resolvePrimerSelection(intent.ref.annotation,shared.analysis.primers.find(item=>item.annotation.id===id)?.paint,{length:content.length,circular:content.circular});
-      if(!target.span){menu.reportError(target.message);return;}
-      selection={sequenceId:shared.source.sequenceId,location:{operator:'join',parts:[{span:target.span,strand:0}]},boundary:null,activeEnd:'end'};
-    }
-    if(intent.additive&&intent.ref.collection!=='cutsites'&&selection?.location)selection={...selection,...selectionIncludingLocation(owner.read('selection'),selection.location,{length:shared.analysis.content.length,circular:shared.analysis.content.circular})};
-    if(id!=null)owner.focusAnnotation({sequenceId:shared.source.sequenceId,collection:storedCollection(intent),id},{selection,previous:intent.additive?owner.read('focus'):null});
-    else if(selection)owner.select(selection,'user');
-    if(selection)owner.navigate(selection,{edge:'active',sourcePaneId:live.current.paneId});
-  },[t]);
+    const {collection,id}=target.ref;
+    const paint=collection==='primers'?shared.analysis.primers.find(item=>item.annotation.id===id)?.paint:undefined;
+    const site=collection==='cutsites'&&intent.additive?shared.analysis.cutsites.find(item=>item.annotation.id===id):undefined;
+    const boundary=intent.location.parts[0]?.boundary;
+    const cleavage=intent.cleavage??(site?(boundary?endpointAtBoundary(site,boundary):cleavageEndpoint(site)):undefined);
+    activateAnnotation(owner,target,{paint,cleavage,additive:intent.additive,navigation,reportError:menu.reportError});
+  },[]);
   const editAnnotation=React.useCallback((intent:CanonicalAnnotationIntent)=>{const {shared,menu}=live.current,target=editorTarget(intent,shared.source);if(target)menu.editAnnotation(target);},[]);
   const annotationMenu=React.useCallback<NonNullable<React.ComponentProps<typeof RowView>['onAnnotationContextMenu']>>((intent,event)=>{
-    const {shared,menu}=live.current,selection=annotationSelection(intent,shared);
+    const {shared,menu}=live.current,selection=locationSelection(shared.source.sequenceId,intent.location,shared.analysis.content);
     menu.open({hit:editorTarget(intent,shared.source),boundary:selection?.boundary??{position:selection?.location?.parts[0]?.span?.start??0},clientX:event.clientX,clientY:event.clientY});
   },[]);
   const backgroundMenu=React.useCallback<NonNullable<React.ComponentProps<typeof RowView>['onBackgroundContextMenu']>>((boundary,event)=>{
@@ -171,7 +152,7 @@ function MainRow({shared,owner,context,paneId,readOnly,displayToolbar,columns,ba
   return <div data-testid={viewKind==='linear'?'linear-display-panel':'sequence-display-panel'} data-pane-id={paneId} style={{display:'flex',height:'100%',minHeight:0,minWidth:0,overflow:'hidden'}}>
     {displayToolbar}
     <div data-testid={viewKind==='linear'?'linear-row-content':'display-view-content'} style={{flex:'1 1 0',height:'100%',minHeight:0,minWidth:0,overflow:'hidden'}}>
-      <RowView molecule={source.molecule} analysis={analysis} analysisLayers={layers} viewKind={viewKind} display={rowDisplay} columns={columns} fontSize={MAIN_ROW_FONT_SIZE} baseSpacing={baseSpacing} height="fill"
+      <RowView molecule={source.molecule} focusedCutsite={focusedCutsiteId(annotationFocus,source.sequenceId)} analysis={analysis} analysisLayers={layers} viewKind={viewKind} display={rowDisplay} columns={columns} fontSize={MAIN_ROW_FONT_SIZE} baseSpacing={baseSpacing} height="fill"
         minimumColumns={shared.display.minBasesPerRow&&shared.display.minBasesPerRow>0?shared.display.minBasesPerRow:undefined}
         maximumColumns={shared.display.maxBasesPerRow&&shared.display.maxBasesPerRow>0?shared.display.maxBasesPerRow:undefined}
         fragment={selection?.sequenceId===source.sequenceId?selection.fragment:undefined} agentFragment={agentSelection?.sequenceId===source.sequenceId?agentSelection.fragment:undefined} selection={selectedLocation(selection,source)} cleavage={selection?.sequenceId===source.sequenceId?selection.cleavage:undefined} agentSelection={selectedLocation(agentSelection,source)} activeEnd={selection?.activeEnd} onSelectionChange={select}
@@ -179,7 +160,7 @@ function MainRow({shared,owner,context,paneId,readOnly,displayToolbar,columns,ba
         onClearAnnotationFocus={clearAnnotationFocus} onAnnotationEdit={readOnly?undefined:editAnnotation} onAnnotationContextMenu={annotationMenu} onBackgroundContextMenu={backgroundMenu}
         camera={paneCamera} onCameraChange={camera} searchHits={searchHits}
         sourceColors={shared.display.showSourceColors && shared.sourceColoring.status === 'ready' ? shared.sourceColoring.runs : undefined}
-        getReveal={getReveal} onRevealApplied={revealApplied} ariaLabel={t('ove:sequence')}
+        centerReveal={viewKind==='sequence'&&navigation?.edge==='start'} getReveal={getReveal} onRevealApplied={revealApplied} ariaLabel={t('ove:sequence')}
         renderInput={slot=><MainInput source={source} readOnly={readOnly} copyOptions={copyOptions} slot={slot} inputRef={inputRef}/>}/>
     </div>{menu.element}
   </div>;
@@ -187,6 +168,6 @@ function MainRow({shared,owner,context,paneId,readOnly,displayToolbar,columns,ba
 
 /** Main consumes the frame's facts and the document's real viewport owner, never a native drawing DTO. */
 export default function CanonicalMainRow(props:CanonicalMainRowProps) {
-  const shared=useSequenceAnalysis(),context=useWorkbenchView(),owner=context.getDocumentViewState();
-  return shared.phase==='ready'&&owner?<MainRow key={owner.sceneKey+':'+props.paneId} {...props} shared={shared} owner={owner} context={context}/>:null;
+  const shared=useSequenceAnalysis(),owner=useDocumentViewport().getDocumentViewState();
+  return shared.phase==='ready'&&owner?<MainRow key={owner.sceneKey+':'+props.paneId} {...props} shared={shared} owner={owner}/>:null;
 }

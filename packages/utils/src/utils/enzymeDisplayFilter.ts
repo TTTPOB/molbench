@@ -1,5 +1,4 @@
-import { concreteDnaNonEmpty } from './sequenceValidation.ts';
-import type { CompleteEnzymeDefinition } from './enzymeCatalog.ts';
+import { enzymeDisplayMetadata, type CompleteEnzymeDefinition } from './enzymeCatalog.ts';
 import type { Annotation } from '@molbench/protocol/schema';
 // Display preferences select names from the authoritative catalog, never definitions.
 export interface EnzymeDisplayFilter {
@@ -28,25 +27,6 @@ export const enzymeDisplayPresets = {
   goldenGate: { ...defaultEnzymeDisplayFilter, source: "specified", count: enzymeDisplayCountModes.any,
     names: ["BsaI", "Eco31I", "BsmBI", "Esp3I", "BbsI", "BpiI", "SapI", "PaqCI"] }
 };
-
-const complement: Record<string, string> = { A: "T", T: "A", C: "G", G: "C", R: "Y", Y: "R", S: "S", W: "W", K: "M", M: "K", B: "V", V: "B", D: "H", H: "D", N: "N" };
-export function enzymeDisplayMetadata(enzyme: CompleteEnzymeDefinition) {
-  const alternatives = enzyme.site.toUpperCase().split("|");
-  const lengths = alternatives.map(site => site.length);
-  const reverseSites = alternatives.map(site => [...site].reverse().map(base => complement[base]).join(""));
-  const symmetric = [...alternatives].sort().join("|") === reverseSites.sort().join("|");
-  const cuts = enzyme.cuts;
-  const known = enzyme.cutKnown && cuts.length > 0;
-  const endTypes = new Set(cuts.map(({ top, bottom }) => top === bottom ? "blunt" : top < bottom ? "fivePrime" : "threePrime"));
-  const length = Math.min(...lengths);
-  // IIS has one pair of strand cuts on the same side, not IIB's two pairs.
-  const typeIIS = known && !symmetric && cuts.length === 1 && lengths.every(size => {
-    const { top, bottom } = cuts[0];
-    return (top > size && bottom > size) || (top < 0 && bottom < 0);
-  });
-  return { minLength: length, maxLength: Math.max(...lengths), nondegenerate: alternatives.every(site => concreteDnaNonEmpty.test(site)),
-    endType: !known ? "unknown" : endTypes.size === 1 ? [...endTypes][0] : "mixed", typeIIS };
-}
 
 type DisplayCatalog = Record<string, CompleteEnzymeDefinition & { displayMetadata?: ReturnType<typeof enzymeDisplayMetadata> }>;
 type VisibilitySite = Pick<Annotation, 'id'> & { restrictionEnzyme?: Pick<CompleteEnzymeDefinition, 'name'> };

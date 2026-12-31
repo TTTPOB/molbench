@@ -12,7 +12,7 @@ import { createRowMetrics } from '../row/mainRowMetrics.ts';
 import ViewportWindowOverlay, { type ViewportWindow } from './ViewportWindowOverlay';
 
 interface ReadonlyLinearMapProps extends Pick<React.ComponentProps<typeof RowView>,
-  'selection'|'activeEnd'|'onSelectionChange'|'onSelectionPendingChange'|'onAnnotationSelect'|'onInteractionStart'|'onAnnotationContextMenu'|'onBackgroundContextMenu'|'onCopy'> {
+  'sourceColors'|'selection'|'activeEnd'|'onSelectionChange'|'onSelectionPendingChange'|'onAnnotationSelect'|'onInteractionStart'|'onAnnotationContextMenu'|'onBackgroundContextMenu'|'onCopy'> {
   molecule:SequencedMolecule;
   width:number;
   analysis?:Analysis;

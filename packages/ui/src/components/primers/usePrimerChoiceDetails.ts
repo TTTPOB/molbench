@@ -1,5 +1,5 @@
+import { useProjectSelector } from '../WorkbenchViewContext';
 import React from 'react';
-import { useSelector } from 'react-redux';
 import { searchPrimerBindings } from '@molbench/core/primerBindingSearch';
 import { createApi } from '@molbench/core/runtime/api';
 import { endGeometry } from '@molbench/core/endState';
@@ -9,7 +9,6 @@ import useBackendRoute from '../../hooks/useBackendRoute';
 import useHttpClient from '../../hooks/useHttpClient';
 import { usePrimerDetailsEndpoints } from './primer_details/usePrimerDetailsEndpoints';
 
-type ProjectState = { cloning: ProjectSnapshotData };
 type PrimerChoice = Pick<ProjectSnapshotData['primers'][number], 'id' | 'name' | 'sequence'>;
 type IdealDetails = Pick<Awaited<ReturnType<ReturnType<typeof usePrimerDetailsEndpoints>['getPrimerDetails']>>, 'gc_content' | 'melting_temperature'>;
 type SiteDetails = Pick<PrimerBindingsResponse, 'status'> & { temperatures: number[]; count: number };
@@ -61,7 +60,7 @@ function useCalculations<Value>(cache: Cache<Value>, basis: string | null, seque
 }
 
 export default function usePrimerChoiceDetails(primers: readonly PrimerChoice[], templateId: number | null | undefined, open: boolean) {
-  const template = useSelector(({ cloning }: ProjectState) => templateId == null ? undefined : cloning.moleculesById[templateId]);
+  const template = useProjectSelector(cloning => templateId == null ? undefined : cloning.moleculesById[templateId]);
   const { getPrimerDetails, globalPrimerSettings } = usePrimerDetailsEndpoints();
   const baseUrl = useBackendRoute()('');
   const httpClient = useHttpClient();

@@ -1,29 +1,28 @@
+import { SequenceDirectionField } from '../form/DirectionField';
 import { useTaskParameter } from './sourceParameters';
 import { sourceNumberFieldSx } from './sourceFieldStyles';
 import { errorDisplayMessage, useTranslation } from '@molbench/i18n';
 import { fromDisplay, toDisplay, validateSpan } from '@molbench/protocol/coordinates';
 import React from 'react';
-import { shallowEqual, useSelector } from 'react-redux';
+import { shallowEqual } from 'react-redux';
 import ButtonWithDisabledReason from '../form/ButtonWithDisabledReason';
 import { useTemplateSelectionReason } from './useTemplateSelectionReason';
 import { Alert, Button, Checkbox, FormControlLabel, MenuItem, Stack, TextField, Typography } from '@mui/material';
-import { useWorkbenchView } from '../WorkbenchViewContext';
-import type { WorkbenchView } from '../WorkbenchViewContext';
-import type { ProjectSnapshotData } from '@molbench/core/sequenceProjection';
-import type { ValidatedProject } from '@molbench/core/document/projectEnvelope';
+import { useProjectSelector, useEditorSourceView, useProjectView, useTaskDraftActions } from '../WorkbenchViewContext';
+import type { EditorSourceView } from '../WorkbenchViewContext';
+import type { ValidatedProject } from '@molbench/core/document/projectModel';
 import { sourceDisplayName } from './sourceDisplayName';
 import { taskPrimerTemplates, primerTaskCommand } from './primerTaskRequest';
 
 // Optional generation belongs to an ordinary PCR; no template placeholder is created.
 type Template = Omit<ReturnType<typeof taskPrimerTemplates>['templates'][number], 'span'> & Pick<Parameters<typeof primerTaskCommand>[0]['templates'][number], 'span' | 'location'>;
 type TemplatePatch = Partial<Pick<Template, 'span' | 'location'>> | Pick<Template, 'strand'>;
-type Selection = ReturnType<WorkbenchView['getEditorSelection']>;
-type TaskState = { cloning: Pick<ProjectSnapshotData, 'sources' | 'sequences'> };
+type Selection = ReturnType<EditorSourceView['getEditorSelection']>;
 type SelectedLocation = NonNullable<NonNullable<Selection>['location']>;
 
 function TemplateSelectionButton({ sequenceId, pending, onUse }: { sequenceId: Template['sequenceId']; pending: boolean; onUse(location: SelectedLocation): void }) {
   const { t } = useTranslation('ui');
-  const { getEditorSelection } = useWorkbenchView();
+  const { getEditorSelection } = useEditorSourceView();
   const reason = useTemplateSelectionReason(sequenceId, false);
   return <ButtonWithDisabledReason disabled={pending} disabledReason={reason} onClick={() => {
     const selection = getEditorSelection();
@@ -33,8 +32,9 @@ function TemplateSelectionButton({ sequenceId, pending, onUse }: { sequenceId: T
 
 export default function TaskPrimerDesign({ source }: { source: ValidatedProject['strategy']['sources'][number] }) {
   const { t } = useTranslation('ui');
-  const { designTaskPrimers, openTaskTemplate, getConfirmedSequenceData } = useWorkbenchView();
-  const strategy = useSelector(({ cloning }: TaskState) => ({ sources: cloning.sources, sequences: cloning.sequences }), shallowEqual);
+  const { designTaskPrimers, openTaskTemplate } = useTaskDraftActions();
+  const { getConfirmedSequenceData } = useProjectView();
+  const strategy = useProjectSelector(cloning => ({ sources: cloning.sources, sequences: cloning.sequences }), shallowEqual);
   const [assemblyId, setAssemblyId] = useTaskParameter<number | ''>('assemblyId', '');
   const [tm, setTm] = useTaskParameter<number | string>('tm', 60);
   const [annealing, setAnnealing] = useTaskParameter<number | string>('annealing', 15);
@@ -66,9 +66,7 @@ export default function TaskPrimerDesign({ source }: { source: ValidatedProject[
   const generate = async () => {
     setError(''); setPending(true);
     try {
-      const handler = designTaskPrimers;
-      if (!handler) throw new Error(t('ui:generate_candidates_within_the_collaboration_workbench'));
-      await handler(primerTaskCommand({ templates: templates.map((item, index) => {
+      await designTaskPrimers(primerTaskCommand({ templates: templates.map((item, index) => {
         if (!roiInputs[index]) return item;
         const { location, ...rest } = item;
         return { ...rest, span: validateSpan(fromDisplay({ start: Number(roiInputs[index].start), end: Number(roiInputs[index].end) }, item), item) };
@@ -100,7 +98,7 @@ export default function TaskPrimerDesign({ source }: { source: ValidatedProject[
         <TextField size="small" type="number" sx={sourceNumberFieldSx} label={t('ui:template_roi_end', { number: index + 1 })} value={roiDisplay(item, index).end} disabled={pending} onChange={event => editRoi(item, index, 'end', event.target.value)} />
         <TemplateSelectionButton sequenceId={item.sequenceId} pending={pending} onUse={location => { update(index, location.parts.length === 1 && location.parts[0].span ? { location: undefined, span: location.parts[0].span } : { span: undefined, location }); setRoiInputs(previous => { const next = { ...previous }; delete next[index]; return next; }); }} />
       </div>}
-      <TextField select size="small" label={t('ui:template_direction', { number: index + 1 })} value={item.strand} disabled={pending} onChange={event => update(index, { strand: Number(event.target.value) })}><MenuItem value={1}>{t('ui:forward')}</MenuItem><MenuItem value={-1}>{t('ui:reverse_complement')}</MenuItem></TextField>
+      <SequenceDirectionField label={t('ui:template_direction', { number: index + 1 })} value={item.strand} disabled={pending} onChange={strand => update(index, { strand })} />
     </Stack>)}
     <TextField size="small" label={t('ui:target_annealing_tm_c')} type="number" sx={sourceNumberFieldSx} value={tm} disabled={pending} onChange={event => setTm(event.target.value)} />
     <TextField size="small" label={t('ui:minimum_generated_annealing_length_bp')} type="number" sx={sourceNumberFieldSx} value={annealing} disabled={pending} onChange={event => setAnnealing(event.target.value)} />

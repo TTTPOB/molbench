@@ -1,5 +1,6 @@
+import { getNextUniqueId } from './projectGraph.ts';
 import type { Annotations, BindingEvidence, Molecule, PrimerBinding, PrimerCheck } from '@molbench/protocol/schema';
-import type { ValidatedProject } from './projectEnvelope.ts';
+import type { ValidatedProject } from './projectModel.ts';
 import { MOLECULE_ANNOTATION_COLLECTIONS } from '@molbench/protocol/schema';
 import { enumerateCurrentPrimerReferences } from './primerReferences.ts';
 
@@ -36,7 +37,7 @@ export function remapCopiedBranch(project: ValidatedProject, rootId: number) {
   }
   const primers = strategy.primers.filter(primer => primerIds.has(primer.id));
   const selectedIds = [...sources, ...sequences, ...primers].map(record => record.id);
-  const shift = Math.max(0, ...strategy.sources.map(source => source.id), ...strategy.sequences.map(sequence => sequence.id), ...strategy.primers.map(primer => primer.id)) + 1 - Math.min(...selectedIds);
+  const shift = getNextUniqueId(strategy) - Math.min(...selectedIds);
   const idMap = new Map<unknown, number>(selectedIds.map(id => [id, id + shift]));
   const remap = <Id>(id: Id) => idMap.get(id) ?? id;
   const fields = (object: Record<string, unknown> | null | undefined, keys: readonly string[]) => {

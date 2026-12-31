@@ -1,6 +1,7 @@
 import { businessError } from '@molbench/protocol/errors';
 import { comparisonTrack, type compareMaterials } from '@molbench/core/materialComparison';
-import { createAlignmentTrack, type AlignmentDifference } from '@molbench/core/editor/alignmentLayout';
+import { createAlignmentTrack } from '@molbench/core/editor/alignmentTrack';
+import type { AlignmentDifference } from '@molbench/core/editor/alignmentDifferences';
 import { createEffectiveContent } from '@molbench/core/editor/effectiveContent';
 import { createRowAnalysis } from '@molbench/core/editor/analysis';
 

@@ -1,8 +1,8 @@
 import React, { useLayoutEffect, useMemo, useRef } from 'react';
 import { sortedIndex } from 'lodash-es';
 import { t, useTranslation } from '@molbench/i18n';
-import type { AlignmentTrace } from '@molbench/core/editor/alignmentLayout';
-import type { AlignmentColumnMap, ColumnRange } from '@molbench/core/editor/alignmentColumns';
+import type { AlignmentTrace } from '@molbench/core/editor/alignmentTrack';
+import type { AlignmentColumnMap, ColumnRange } from '@molbench/core/alignmentColumns';
 import { paintChromatogram, TRACE_HEIGHT } from './paintChromatogram.ts';
 
 interface Props extends ColumnRange {

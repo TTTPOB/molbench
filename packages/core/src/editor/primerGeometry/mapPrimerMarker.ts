@@ -1,10 +1,12 @@
 import type { Location, Span } from '@molbench/protocol/schema';
 
+export const mapPrimerStyle = { color: '#7e22ce', strokeWidth: 1.5, minimumWidth: 16, hookWidth: 5 } as const;
+
 /** Mature map markers show a physical footprint, with a visible symbol anchored at its true terminal. */
 export function mapPrimerMarker({x=0,y=0,width,height=6,forward,terminal,minX,maxX}:{x?:number;y?:number;width:number;height?:number;forward:boolean;terminal:boolean;minX:number;maxX:number}) {
   const available=forward?x-minX:maxX-x-width;
-  const extra=terminal?Math.min(Math.max(0,16-width),Math.max(0,available)):0,left=x-(forward?extra:0),size=width+extra,center=y+height/2;
-  const path='M '+left+','+center+' H '+(left+size)+(terminal?' M '+(left+(forward?Math.max(0,size-5):Math.min(size,5)))+','+(center+(forward?-3:3))+' L '+(left+(forward?size:0))+','+center:'');
+  const extra=terminal?Math.min(Math.max(0,mapPrimerStyle.minimumWidth-width),Math.max(0,available)):0,left=x-(forward?extra:0),size=width+extra,center=y+height/2;
+  const path='M '+left+','+center+' H '+(left+size)+(terminal?' M '+(left+(forward?Math.max(0,size-mapPrimerStyle.hookWidth):Math.min(size,mapPrimerStyle.hookWidth)))+','+(center+(forward?-3:3))+' L '+(left+(forward?size:0))+','+center:'');
   return {x:left,width:size,path};
 }
 

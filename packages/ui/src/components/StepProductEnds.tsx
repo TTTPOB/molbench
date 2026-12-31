@@ -2,11 +2,10 @@ import React from 'react';
 import { Alert, Button } from '@mui/material';
 import { errorDisplayMessage, useTranslation } from '@molbench/i18n';
 import { displayPhosphorylation, projectTerminalColumns, validateEndDisplay } from '@molbench/utils/sequenceEndDisplay';
-import { useWorkbenchView } from './WorkbenchViewContext';
-import type { WorkbenchView } from './WorkbenchViewContext';
+import { useProjectView, type ProjectView } from './WorkbenchViewContext';
 import type { Molecule } from '@molbench/protocol/schema';
 
-type Inspect = NonNullable<ReturnType<WorkbenchView['getInspectTerminalState']>>;
+type Inspect = NonNullable<ReturnType<ProjectView['getInspectTerminalState']>>;
 type Inspection = Awaited<ReturnType<Inspect>>;
 type Duplex = Extract<ReturnType<typeof validateEndDisplay>, { duplex: unknown }>['duplex'];
 interface StepProductEndsProps { sequenceId: Parameters<Inspect>[0]['sequenceId']; sequenceData?: Molecule; contextBases?: number }
@@ -44,7 +43,7 @@ function CombinedDuplex({ t, sequenceData, duplex, contextBases }: { t: Translat
 // backend DTO and column projector as the main editor's physical end panel.
 export default function StepProductEnds({ sequenceId, sequenceData, contextBases = 2 }: StepProductEndsProps) {
   const { t } = useTranslation('ui');
-  const { getInspectTerminalState } = useWorkbenchView();
+  const { getInspectTerminalState } = useProjectView();
   const inspectTerminalState = getInspectTerminalState();
   const [result, setResult] = React.useState<DisplayResult | null>(null);
   const [retry, setRetry] = React.useState(0);

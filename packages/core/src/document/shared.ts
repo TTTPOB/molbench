@@ -1,15 +1,23 @@
+import { businessError, type SimpleErrorCode, type FailureDetails } from '@molbench/protocol/errors';
 import { current, isDraft } from 'immer';
 import type { ExtensionMap, ExtensionValue } from '@molbench/protocol/schema';
 
-export class CoreError extends Error {
-  declare code: string;
-  declare details: Record<string, unknown>;
+export type Refine<T, Fields> = { [Key in keyof T as Key extends keyof Fields ? never : Key]: T[Key] } & Fields;
+export const integer = (value: unknown): value is number => Number.isInteger(value);
 
-  constructor(code: string, message: string | undefined, details: Record<string, unknown> = {}) {
+export const commandFields = (value: unknown): value is Record<string, unknown> => value !== null && (typeof value === 'object' || typeof value === 'function');
+export const objectRecord = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === 'object';
+export const field = (value: unknown, key: string): unknown => value == null ? undefined : Reflect.get(Object(value), key);
+
+export class CoreError extends Error {
+  declare code: SimpleErrorCode;
+  declare params: Record<string, never>;
+  declare details: FailureDetails;
+
+  constructor(code: SimpleErrorCode, message: string | undefined, details: Record<string, unknown> = {}) {
     super(message);
     this.name = 'CoreError';
-    this.code = code;
-    this.details = details;
+    Object.assign(this, businessError(code, {}, details));
   }
 }
 
@@ -32,7 +40,7 @@ export function sameContent(a: unknown, b: unknown): boolean {
   return false;
 }
 
-export function requireCore(condition: unknown, code: string, message: string, details?: Record<string, unknown>): asserts condition {
+export function requireCore(condition: unknown, code: SimpleErrorCode, message: string, details?: Record<string, unknown>): asserts condition {
   if (!condition) throw new CoreError(code, message, details);
 }
 

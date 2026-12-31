@@ -1,5 +1,5 @@
 import { t } from '@molbench/i18n';
-import type { DocumentData, WorkspaceData } from '../session/createRuntime.ts';
+import type { DocumentData, WorkspaceTab } from '../session/viewportState.ts';
 import materialDisplayName from '@molbench/ui/hooks/materialDisplayName';
 import { recordMolecule } from '@molbench/utils/sequenceRecord';
 import { supersededMaterialIds } from '@molbench/utils/projectMaterials';
@@ -8,10 +8,11 @@ type Project = DocumentData['snapshot']['project'];
 export type MaterialRow = { name: string; choicePrefix?: string; length: number; id: Project['strategy']['sequences'][number]['id']; circular: boolean };
 
 // Sidebar and tab material rows are derived from immutable project snapshots; cache per snapshot.
-const materialRows = new WeakMap<Project, MaterialRow[]>();
-export function projectMaterials(project: Project | null | undefined): MaterialRow[] {
-  if (!project) return [];
-  const cached = materialRows.get(project);
+export type ProjectChoices = { materials: MaterialRow[]; sources: Project['strategy']['sources'] };
+const choices = new WeakMap<Project, ProjectChoices>();
+export function projectChoices(project: Project | null | undefined): ProjectChoices {
+  if (!project) return { materials: [], sources: [] };
+  const cached = choices.get(project);
   if (cached) return cached;
   const superseded = supersededMaterialIds({ ...project.strategy, target: project.target, replayRecipes: project.replayRecipes, keepInputBaselines: project.keepInputBaselines });
   const counts = new Map<string, number>();
@@ -24,13 +25,15 @@ export function projectMaterials(project: Project | null | undefined): MaterialR
       });
   // A leading material ID is stable across tab reordering. Keep it out of names used by file actions.
   for (const row of rows) if ((counts.get(row.name) ?? 0) > 1) row.choicePrefix = `#${row.id} `;
-  materialRows.set(project, rows);
-  return rows;
+  const result = { materials: rows, sources: project.strategy.sources.filter(source => !superseded.has(source.id)) };
+  choices.set(project, result);
+  return result;
 }
 
-export function tabLabel(document: WorkspaceData['documents'][number], session: DocumentData | null | undefined, rootLabels: ReadonlyMap<string, string>) {
+type LabelDocument = Pick<DocumentData, 'binding' | 'snapshot'>;
+function tabLabel(document: WorkspaceTab, session: LabelDocument | undefined, rootLabels: ReadonlyMap<string, string>) {
   const binding = session?.binding;
-  const material = document.kind === 'project-node' ? projectMaterials(session?.snapshot.project).find(row => row.id === document.sequenceId) : undefined;
+  const material = document.kind === 'project-node' ? projectChoices(session?.snapshot.project).materials.find(row => row.id === document.sequenceId) : undefined;
   const location = binding?.rootLocation;
   // An open file can keep its binding after the folder is removed from the sidebar.
   const rootLabel = location && rootLabels.get(location.rootId);
@@ -94,4 +97,51 @@ export function documentQualifiers(documents: readonly PathEntry[]) {
     });
   }
   return labels;
+}
+
+type TabDocument = LabelDocument & { selectedData: (id: WorkspaceTab['sequenceId']) => { circular?: boolean | null } };
+
+/** The strip, project return link and close prompt must agree on duplicate names. */
+export function openViewLabels(views: readonly WorkspaceTab[], sessions: ReadonlyMap<string, LabelDocument> | undefined, roots: ReadonlyMap<string, string>) {
+  const tabs = views.map(view => ({ ...view, ...tabLabel(view, sessions?.get(view.sessionKey), roots) }));
+  const qualifiers = documentQualifiers(tabs);
+  return tabs.map(tab => ({ ...tab, fullName: qualifiers.get(tab.key)?.fullName ?? tab.name }));
+}
+
+export function openDocumentList(views: readonly WorkspaceTab[], sessions: ReadonlyMap<string, TabDocument> | undefined, roots: ReadonlyMap<string, string>) {
+  const tabs = openViewLabels(views, sessions, roots).map(tab => {
+    const session = sessions?.get(tab.sessionKey);
+    return {
+      ...tab,
+      circular: tab.kind === 'project' ? undefined : session?.selectedData(tab.sequenceId)?.circular,
+      identity: tab.kind === 'molecule' ? t('collab:documentSessions.independentDna')
+        : tab.kind === 'project-node' ? t('collab:workbenchShell.projectMaterial', { v1: tab.sequenceId })
+          : t('collab:workbenchShell.cloningProject'),
+    };
+  });
+  // Material views are navigation entries, not additional files.
+  const files = tabs.flatMap(tab => {
+    if (tab.kind === 'project-node') return [];
+    const project = tab.kind === 'project' ? sessions?.get(tab.sessionKey)?.snapshot.project : undefined;
+    return [{ key: tab.sessionKey, kind: tab.kind, name: tab.fullName, circular: tab.circular, materials: projectChoices(project).materials }];
+  });
+  return { tabs, files };
+}
+
+type ProjectedTab = ReturnType<typeof openDocumentList>['tabs'][number];
+export type TabEntry = Pick<ProjectedTab, 'key' | 'name'>
+  & Partial<Pick<ProjectedTab, 'sessionKey' | 'kind' | 'sequenceId' | 'path' | 'identity' | 'circular' | 'dirty' | 'hasDraft'
+    | 'agentModified' | 'uploadSource' | 'contentRevision' | 'historyEntryId' | 'lastChange'>>
+  & { shortPath?: string; fileStatus?: Pick<NonNullable<ProjectedTab['fileStatus']>, 'binding'> };
+
+// Unread changes belong to a session, unlike each material's dirty and draft state.
+export function assignTabNotices(views: readonly TabEntry[]) {
+  const owners = new Map<string, TabEntry>();
+  for (const view of views) {
+    if (!view.agentModified) continue;
+    const key = view.sessionKey ?? view.key;
+    if (view.kind === 'project' || !owners.has(key)) owners.set(key, view);
+  }
+  return views.map(view => view.agentModified && owners.get(view.sessionKey ?? view.key) !== view
+    ? { ...view, agentModified: false } : view);
 }

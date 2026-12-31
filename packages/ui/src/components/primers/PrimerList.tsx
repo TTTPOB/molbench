@@ -2,14 +2,13 @@ import WorkbenchDialog from '../dialogs/WorkbenchDialog';
 import { useTranslation } from '@molbench/i18n';
 import React from 'react';
 import AddIcon from '@mui/icons-material/Add';
-import { shallowEqual, useSelector } from 'react-redux';
+import { shallowEqual } from 'react-redux';
 import { Alert, Button, DialogContentText, Typography, Stack, TableBody, TableCell, TableHead, TableRow } from '@mui/material';
 import DataTable from '../DataTable';
 import ToolPanel from '../ToolPanel';
 import PrimerForm from './PrimerForm';
 import PrimerTableRow from './PrimerTableRow';
-import { useWorkbenchView } from '../WorkbenchViewContext';
-import type { WorkbenchView } from '../WorkbenchViewContext';
+import { useProjectSelector, usePrimerTools, useProjectChanges, useProjectView, type PrimerTools } from '../WorkbenchViewContext';
 import type { ProjectSnapshotData } from '@molbench/core/sequenceProjection';
 import type { Command } from '@molbench/protocol';
 
@@ -20,26 +19,26 @@ import useMultiplePrimerDetails from './primer_details/useMultiplePrimerDetails'
 import { usePCRDetails } from './primer_details/usePCRDetails';
 import RequestStatusWrapper from '../form/RequestStatusWrapper';
 
-type Props = { onFindBindingSites?: WorkbenchView['openExistingPrimerBindings'] };
+type Props = { onFindBindingSites?: PrimerTools['openExistingPrimerBindings'] };
 type LibraryChange = Omit<Command<'previewPrimerLibraryChange'>, 'operation'>;
 type PrimerId = ProjectSnapshotData['primers'][number]['id'];
-type LibraryState = { cloning: Pick<ProjectSnapshotData, 'primers' | 'sources'> };
-type Deletion = { id: PrimerId; impact: ReturnType<WorkbenchView['primerDeletionImpact']> };
+type Deletion = { id: PrimerId; impact: ReturnType<PrimerTools['primerDeletionImpact']> };
 
 function PrimerList({ onFindBindingSites }: Props = {}) {
   const { t } = useTranslation('ui');
   const scopeId = React.useId();
-  const context = useWorkbenchView();
-  const findBindingSites = onFindBindingSites || context.openExistingPrimerBindings;
-  const primers = useSelector((state: LibraryState) => state.cloning.primers, shallowEqual);
-  const { commitProjectChange } = context;
-  const readOnly = context.getHasDraft();
+  const { openExistingPrimerBindings, primerDeletionImpact } = usePrimerTools();
+  const { commitProjectChange } = useProjectChanges();
+  const { getHasDraft } = useProjectView();
+  const findBindingSites = onFindBindingSites || openExistingPrimerBindings;
+  const primers = useProjectSelector(cloning => cloning.primers, shallowEqual);
+  const readOnly = getHasDraft();
   const [error, setError] = React.useState('');
   const [deletion, setDeletion] = React.useState<Deletion | null>(null);
   const [deleting, setDeleting] = React.useState(false);
   const changeLibrary = (change: LibraryChange) => commitProjectChange({ operation: 'previewPrimerLibraryChange', ...change });
   const deletePrimer = async (id: PrimerId) => {
-    const impact = context.primerDeletionImpact([id]);
+    const impact = primerDeletionImpact([id]);
     if (impact.blockedUses.length) {
       try { await changeLibrary({ deleteIds: [id], baseState: impact.baseState }); }
       catch (cause) { if (!(cause instanceof Error)) throw cause; setError(cause.message); }
@@ -59,12 +58,12 @@ function PrimerList({ onFindBindingSites }: Props = {}) {
   const [form, setForm] = React.useState<{ mode: 'add' } | { mode: 'edit'; id: PrimerId } | null>(null);
   const [saving, setSaving] = React.useState(false);
   const editingPrimer = form?.mode === 'edit' ? primers.find(p => p.id === form.id) : undefined;
-  const editingUsage = editingPrimer ? context.primerDeletionImpact([editingPrimer.id]) : null;
+  const editingUsage = editingPrimer ? primerDeletionImpact([editingPrimer.id]) : null;
   const closeForm = () => setForm(null);
   React.useEffect(() => {
     if (form?.mode === 'edit' && !editingPrimer) setForm(null);
   }, [form, editingPrimer]);
-  const sources = useSelector((state: LibraryState) => state.cloning.sources);
+  const sources = useProjectSelector(cloning => cloning.sources);
   const pcrSources = React.useMemo(() => sources
     .filter((source) => recordedPCR(source) || isCompleteOligoHybridizationSource(source)), [sources]);
   const { primerDetails, retryGetPrimerDetails, requestStatus: primerDetailsRequestStatus } = useMultiplePrimerDetails(primers);

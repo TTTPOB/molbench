@@ -1,13 +1,17 @@
 import { contentValue, omittedContent } from '@molbench/protocol/content';
-import type { DocumentSession } from './session.ts';
+import type { SessionStateUpdate } from '@molbench/protocol';
+import type { ProjectedSession } from './session-projection.ts';
+import type { Controller } from './session-state.ts';
+import type { SessionRuntime } from './load-runtime.ts';
 
-export function workspaceContent(session: DocumentSession, content?: unknown) {
-  const state = session.summary(), { workspace } = state;
+export function workspaceContent(state: SessionStateUpdate<ProjectedSession>, getState: (key: string) => ReturnType<Controller['getState']>,
+  describeScheme: SessionRuntime['describeScheme'], content?: unknown) {
+  const { workspace } = state;
   if (contentValue(content, ['meta', 'full'], 'meta') === 'full') {
     const openedDocuments = workspace.openedDocuments.map(document => {
       if (document.kind !== 'project') return document;
-      const { project, descriptionDraft } = session.requireRecord(document.documentKey).c.getState();
-      const projectDetails = { name: project.name ?? null, description: project.strategy.description ?? '', scheme: session.runtime.describeScheme(project) };
+      const { project, descriptionDraft } = getState(document.documentKey);
+      const projectDetails = { name: project.name ?? null, description: project.strategy.description ?? '', scheme: describeScheme(project) };
       return { ...document, projectDetails, hasDescriptionDraft: descriptionDraft != null };
     });
     return { ...state, workspace: { ...workspace, openedDocuments } };

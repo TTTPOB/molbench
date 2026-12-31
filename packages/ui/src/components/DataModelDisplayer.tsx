@@ -1,15 +1,14 @@
+import { useProjectSelector } from './WorkbenchViewContext';
 import React from 'react';
-import { shallowEqual, useSelector } from 'react-redux';
+import { shallowEqual } from 'react-redux';
 import { Alert, Box, Button, Stack, Typography } from '@mui/material';
 import ContentCopy from '@mui/icons-material/ContentCopy';
 import { useTranslation } from '@molbench/i18n';
-import type { ProjectSnapshotData } from '@molbench/core/sequenceProjection';
-import type { ValidatedProject } from '@molbench/core/document/projectEnvelope';
 import { supersededMaterialIds } from '@molbench/utils/projectMaterials';
 
 function DataModelDisplayer() {
   const { t } = useTranslation('ui');
-  const cloning = useSelector(({ cloning }: { cloning: ProjectSnapshotData & Pick<ValidatedProject, 'target' | 'replayRecipes'> & Partial<Pick<ValidatedProject, 'keepInputBaselines'>> }) => ({
+  const cloning = useProjectSelector(cloning => ({
     sources: cloning.sources, sequences: cloning.sequences, primers: cloning.primers,
     // These content fields determine the superseded flags in the displayed model.
     target: cloning.target, replayRecipes: cloning.replayRecipes, keepInputBaselines: cloning.keepInputBaselines,

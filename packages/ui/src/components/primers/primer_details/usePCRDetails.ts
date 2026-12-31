@@ -1,12 +1,11 @@
+import { useProjectSelector } from '../../WorkbenchViewContext';
 import { t } from '@molbench/i18n';
 import error2String from '@molbench/utils/error2String';
 import React from 'react';
 import { isEqual } from 'lodash-es';
-import { useSelector } from 'react-redux';
 import { getPrimerBindingInfoFromSource } from '@molbench/core/document/projectGraph';
 import { usePrimerDetailsEndpoints } from './usePrimerDetailsEndpoints';
 
-import type { ProjectSnapshotData } from '@molbench/core/sequenceProjection';
 import type RequestStatusWrapper from '../../form/RequestStatusWrapper';
 
 type BindingInfo = ReturnType<typeof getPrimerBindingInfoFromSource>;
@@ -18,7 +17,6 @@ type PCRDetail = Pick<BindingInfo, 'sourceId' | 'sourceType'> & {
   heterodimer: Awaited<ReturnType<Endpoints['getHeterodimerDetails']>>;
 };
 type RequestStatus = React.ComponentProps<typeof RequestStatusWrapper>['requestStatus'];
-type PCRState = { cloning: Pick<ProjectSnapshotData, 'primers'> };
 
 export function usePCRDetails(sources: readonly Parameters<typeof getPrimerBindingInfoFromSource>[1][]) {
   const [pcrDetails, setPcrDetails] = React.useState<PCRDetail[]>([]);
@@ -27,8 +25,8 @@ export function usePCRDetails(sources: readonly Parameters<typeof getPrimerBindi
   const retryGetPCRDetails = () => { setPcrDetails([]); setRequestStatus({ status: 'loading' }); setConnectionAttempt(prev => prev + 1); };
 
   const { getPrimerDetails, getHeterodimerDetails } = usePrimerDetailsEndpoints();
-  const bindingInfos = useSelector((state: PCRState) => {
-    const { primers } = state.cloning;
+  const bindingInfos = useProjectSelector(cloning => {
+    const { primers } = cloning;
 
     return sources.map((source) => {
       const bindingInfo = getPrimerBindingInfoFromSource(primers, source);

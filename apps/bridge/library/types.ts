@@ -15,4 +15,4 @@ export type LibraryCommand =
   | { method: 'retire'; now?: number }
   | { method: 'close' };
 export type WorkerRequest = LibraryCommand & { id: number };
-export type WorkerReply = { id: number; result?: unknown; error?: { code: string; params: unknown; details: Record<string, unknown> } };
+export type WorkerReply = { id: number; result?: unknown; error?: import('@molbench/protocol/errors').BusinessErrorData };

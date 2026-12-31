@@ -1344,6 +1344,7 @@ class Envelope(OpenDTO):
     attachments: list[Attachment] = Field(default_factory=list)
     document: Document | None = None
     recovery: RecoveryState = None
+    baselineDraftDismissed: bool = None
     history: History
 
 

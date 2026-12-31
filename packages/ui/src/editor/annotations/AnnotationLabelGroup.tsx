@@ -108,7 +108,7 @@ export function AnnotationLabelMenu({ labels, trigger, pinned, onClose, heading,
       {labels.map((label, index) => <button key={label.id ?? index} role="menuitem" type="button" title={label.title} style={{ color: label.color }}
         onMouseEnter={() => hover(label)} onMouseLeave={clearHover} onFocus={() => hover(label)} onBlur={clearHover}
         onDoubleClick={label.onDoubleClick}
-        onContextMenu={event => { if (label.onContextMenu) { label.onContextMenu(event); close(); } }}
+        onContextMenu={event => { if (event.shiftKey) close(); else if (label.onContextMenu) { label.onContextMenu(event); close(); } }}
         onClick={event => { event.stopPropagation(); label.onSelect?.(event); close(); }}>{label.name}</button>)}
     </div>
   </div>, document.body);
@@ -137,6 +137,11 @@ export default function AnnotationLabelGroup<Item>({ items, renderLabel, primary
       aria-label={expand} title={open ? undefined : expand} aria-haspopup="menu" aria-expanded={open}
       // A portal disappearing can expose another chip beneath a stationary pointer.
       onPointerMove={() => setOpen(true)}
+      onContextMenu={event => {
+        if (event.shiftKey) { close(); return; }
+        if (!renderLabel(items[0]).onContextMenu) return;
+        event.preventDefault(); event.stopPropagation(); setOpen(true); setPinned(true);
+      }}
       onPointerDown={event => event.stopPropagation()}
       onKeyDownCapture={event => {
         if (event.key === "Escape" && !open) return;

@@ -4,10 +4,12 @@ import type { ReferenceObservation } from '@molbench/core/document/index';
 import type { Command, LibraryRoot } from '@molbench/protocol';
 import { businessError } from '@molbench/protocol/errors';
 import type { SessionRuntime } from './load-runtime.ts';
-import type { SessionRecord } from './session.ts';
+import type { SessionRecord } from './session-state.ts';
 
-export function referenceCapability(runtime: SessionRuntime, record: SessionRecord, command: Command, roots: LibraryRoot[]) {
-  const binding = record.binding, pack = command.referenceReadPackage;
+type ReferenceRecord = Readonly<Pick<SessionRecord, 'key' | 'binding'> & { c: Pick<SessionRecord['c'], 'getContentVersion' | 'getState'> }>;
+
+export function referenceCapability(runtime: SessionRuntime, binding: SessionRecord['binding'], command: Command, roots: LibraryRoot[]) {
+  const pack = command.referenceReadPackage;
   if (!binding) return { unavailable: 'holder-unsaved' };
   if (!pack) return { unavailable: 'viewport-unavailable' };
   if (pack.bindingId !== binding.bindingId || (binding.owner === 'browser') !== (command.viewport === 'browser')) {
@@ -30,19 +32,19 @@ type ObservationState = { bindingId?: string; contentVersion: number; check: Ref
 export class ProjectReferenceObservations {
   private readonly values = new Map<string, ObservationState>();
 
-  current(record: SessionRecord) {
+  current(record: ReferenceRecord) {
     const value = this.values.get(record.key);
     return value && value.bindingId === record.binding?.bindingId && value.contentVersion === record.c.getContentVersion() ? value.check : null;
   }
 
-  blocks(record: SessionRecord, runtime: SessionRuntime): LocatedBlock[] {
+  blocks(record: ReferenceRecord, runtime: SessionRuntime): LocatedBlock[] {
     const value = this.values.get(record.key);
     if (!value?.blocks.length || value.bindingId !== record.binding?.bindingId) return [];
     const edges = runtime.projectReferenceEdges(record.c.getState().project);
     return value.blocks.filter(block => edges.some(({ sourceId, reference }) => sourceId === block.sourceId && sameLocator(reference, block.locator)));
   }
 
-  prune(records: Map<unknown, SessionRecord>, runtime: SessionRuntime) {
+  prune(records: ReadonlyMap<unknown, ReferenceRecord>, runtime: SessionRuntime) {
     for (const [key, value] of this.values) {
       const record = records.get(key);
       if (!record || record.binding?.bindingId !== value.bindingId) this.values.delete(key);
@@ -50,12 +52,12 @@ export class ProjectReferenceObservations {
     }
   }
 
-  checkCandidate(record: SessionRecord) {
+  checkCandidate(record: ReferenceRecord) {
     const stale = this.values.get(record.key)?.stalePreviewId;
     if (stale && record.c.getState().preview?.previewId === stale) throw businessError('STALE_PREVIEW');
   }
 
-  rememberStructure(record: SessionRecord, error: unknown, runtime: SessionRuntime) {
+  rememberStructure(record: ReferenceRecord, error: unknown, runtime: SessionRuntime) {
     const discovered = runtime.referenceStructureFailure(error);
     if (!discovered) return false;
     const prior = this.blocks(record, runtime);
@@ -77,7 +79,7 @@ export class ProjectReferenceObservations {
     return [...blocks.values()];
   }
 
-  publish(record: SessionRecord, check: ReferenceInspection, runtime: SessionRuntime) {
+  publish(record: ReferenceRecord, check: ReferenceInspection, runtime: SessionRuntime) {
     const blocks = this.mergeBlocks(this.blocks(record, runtime), check, runtime, true);
     const priorStale = this.values.get(record.key)?.stalePreviewId;
     const preview = record.c.getState().preview;

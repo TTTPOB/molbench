@@ -1,10 +1,9 @@
 import type { Entry, SystemTitle } from '@molbench/protocol/schema';
 import { lookupMaterialName } from '@molbench/utils/materialNames';
-import type { ValidatedProject } from './projectEnvelope.ts';
+import type { ValidatedProject } from './projectModel.ts';
 
 type Projection = {
   system?: (label: SystemTitle) => string | null | undefined;
-  material?: (name: string, recordIndex: number | null) => string;
   combine?: (operation: string, materials: readonly string[]) => string;
 };
 
@@ -19,8 +18,8 @@ export function displayLabel(entry: Pick<Entry, 'title' | 'system_title' | 'targ
     const sequence = project.strategy.sequences.find(sequence => sequence.id === id);
     const source = project.strategy.sources.find(source => source.id === id);
     if (!sequence && !source) return [];
-    const { name, recordIndex } = lookupMaterialName(id, sequence?.molecular_content ?? {}, project);
-    return name ? [format.material?.(name, recordIndex) ?? name + (recordIndex === null ? '' : ' [' + recordIndex + ']')] : [];
+    const name = lookupMaterialName(id, sequence?.molecular_content ?? {}, project);
+    return name ? [name] : [];
   }))] : [];
   return names.length ? format.combine?.(operation, names) ?? operation + ' · ' + names.join(', ') : operation;
 }

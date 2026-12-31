@@ -1,4 +1,5 @@
-import { cloneDeep } from 'lodash-es';
+import { cloneDeep, isEqual } from 'lodash-es';
+import { cdsTranslationPolicy, parseCodonStart, parseTranslationTable } from '@molbench/utils/translation';
 import type { Annotation, Location, LocationPart, Molecule } from '@molbench/protocol/schema';
 
 import { fromDisplay, toDisplay, rangeLength, CoordinateError } from '@molbench/protocol/coordinates';
@@ -27,7 +28,7 @@ export type FeatureSubmitProps = {
   annotationVisibilityShow?: (collection: 'features') => unknown;
   hideModal?: () => void;
 };
-type FeatureErrors = Partial<Record<'name' | 'type' | 'start' | 'end', string>> & {
+type FeatureErrors = Partial<Record<'name' | 'type' | 'start' | 'end' | 'codon_start' | 'transl_table', string>> & {
   locations?: Array<{ start?: string; end?: string }>;
 };
 
@@ -79,9 +80,37 @@ export function featureLength(values: FeatureEditorValues, sequenceData: Feature
   catch (error) { if (error instanceof CoordinateError && error.code.startsWith('COORDINATE_')) return null; throw error; }
 }
 
-// These are coordinate checks, not biological rules or translation heuristics.
-export function validateFeature(values: FeatureEditorValues, { sequenceData = {} }: { sequenceData?: FeatureSequence } = {}) {
+// Assigned NCBI genetic code IDs, not an assertion of local translation support.
+// https://www.ncbi.nlm.nih.gov/Taxonomy/Utils/wprintgc.cgi
+const tableIds = new Set([1, 2, 3, 4, 5, 6, 9, 10, 11, 12, 13, 14, 15, 16, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33]);
+const entries = (raw: unknown): unknown[] => Array.isArray(raw) ? (raw.length ? raw : [null]) : raw === undefined ? [] : [raw];
+export function qualifierIssues(values: FeatureEditorValues, initial?: FeatureEditorValues) {
+  const issues: Array<{ key: 'codon_start' | 'transl_table'; source: 'notes' | 'extra'; index: number; message: string; blocking: boolean }> = [];
+  for (const key of ['codon_start', 'transl_table'] as const) {
+    for (const source of ['notes', 'extra'] as const) {
+      const current = source === 'notes' ? values.notes?.[key] : values[key];
+      const original = source === 'notes' ? initial?.notes?.[key] : initial?.[key];
+      entries(current).forEach((raw, index) => {
+        const valid = key === 'codon_start' ? parseCodonStart(raw) !== null
+          : tableIds.has(parseTranslationTable(raw) ?? 0);
+        if (valid) {
+          if (key === 'transl_table' && !cdsTranslationPolicy({ transl_table: raw }).supported)
+            issues.push({ key, source, index, message: 'unsupportedTable', blocking: false });
+          return;
+        }
+        const retained = initial?.id != null && (Array.isArray(current) && Array.isArray(original) && current.length && original.length
+          ? isEqual(raw, original[index]) : isEqual(current, original));
+        const message = key === 'codon_start' ? 'invalidCodon' : 'invalidTable';
+        issues.push({ key, source, index, message: retained ? 'retainedQualifier' : message, blocking: !retained });
+      });
+    }
+  }
+  return issues;
+}
+
+export function validateFeature(values: FeatureEditorValues, { sequenceData = {}, initialValues }: Pick<FeatureSubmitProps, 'sequenceData' | 'initialValues'> = {}) {
   const errors: FeatureErrors = {};
+  for (const issue of qualifierIssues(values, initialValues)) if (issue.blocking) errors[issue.key] = issue.message;
   const length = featureSequenceLength(sequenceData);
   const validateRange = (range: FeatureFormRange) => {
     if (range.boundary || range.position !== undefined) {

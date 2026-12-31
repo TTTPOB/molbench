@@ -1,5 +1,5 @@
 import type { Metrics } from '@molbench/core/editor/types';
-import { createCanvasTextMeasurer } from '@molbench/ove/utils/canvasTextWidth';
+import { createCanvasTextMeasurer } from '../canvasTextWidth.ts';
 
 /** Shared main-canvas typography; frozen views and every pane use the same physical character cell. */
 export const MAIN_CHAR_WIDTH = 14.5;

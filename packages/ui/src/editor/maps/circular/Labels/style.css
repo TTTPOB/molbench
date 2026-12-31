@@ -1,0 +1,45 @@
+.veCircularViewLabelText {
+  pointer-events: bounding-box;
+  cursor: pointer;
+}
+
+g[aria-hidden="true"] .veCircularViewLabelText {
+  pointer-events: none;
+}
+
+.veCircularLabelGroup {
+  cursor: pointer;
+}
+
+.veCircularLabelGroupCount,
+.veCircularLabelGroupArrow {
+  font-weight: normal;
+}
+
+.veCircularLabelGroup:hover .veCircularLabelGroupBadge,
+.veCircularLabelGroup[aria-expanded="true"] .veCircularLabelGroupBadge {
+  fill: #dce9f4;
+  stroke: #7f9db8;
+}
+
+.veCircularLabelGroup:focus-visible {
+  outline: none;
+}
+
+.veCircularLabelGroup:focus-visible .veCircularLabelGroupBadge {
+  stroke: #367cb0;
+  stroke-width: 2;
+}
+
+.veCircularLabelGroup[aria-expanded="true"] .veCircularLabelGroupArrow {
+  transform: rotate(90deg);
+}
+
+/* The overlay must use the same glyph advances as the static label. */
+.veCircularViewLabelText.veAnnotationHovered,
+.veAnnotationHovered .veCircularViewInternalLabelText {
+  stroke: currentColor;
+  stroke-width: 0.04em;
+  stroke-linejoin: round;
+  text-decoration: underline;
+}

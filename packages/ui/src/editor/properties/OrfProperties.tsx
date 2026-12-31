@@ -2,11 +2,12 @@ import React, { useEffect, useMemo } from 'react';
 import { useTranslation, errorDisplayMessage } from '@molbench/i18n';
 import type { Orf } from '@molbench/core/editor/orfs';
 import { getOrfColor } from '@molbench/core/editor/orfFrameToColorMap';
-import { locationEnvelope } from '@molbench/utils/coordinates';
-import { useWorkbenchView } from '../../components/WorkbenchViewContext';
+import { activateAnnotation, annotationTarget } from '../annotationHit';
+import { useDocumentViewport } from '../../components/WorkbenchViewContext';
 import LoadingState from '../../components/LoadingState';
 import { useSequenceAnalysis, type SequenceAnalysis } from '../SequenceAnalysisContext';
 import MainAnalysisControls from '../controls/MainAnalysisControls';
+import { ReadonlyAnnotationMenuItems } from '../AnnotationMenuItems';
 import PropertyTable, { type PropertyTableColumn } from './PropertyTable';
 import { annotationPropertyId, annotationPropertyLocation, annotationPropertySize } from './annotationPropertyData';
 
@@ -24,7 +25,7 @@ export default function OrfProperties({ active = true }: { active?: boolean }) {
 }
 
 function Orfs({ frame, records }: { frame: ReadyAnalysis; records: readonly Orf[] }) {
-  const { t } = useTranslation(), owner = useWorkbenchView().getDocumentViewState();
+  const { t } = useTranslation(), owner = useDocumentViewport().getDocumentViewState();
   const context = useMemo(() => ({ length: frame.analysis.content.sequence.length, circular: frame.analysis.content.circular }), [frame.analysis.content]);
   const columns = useMemo<PropertyTableColumn<Orf>[]>(() => [
     { id: 'color', label: t('ove:color'), copyHeader: 'Color', width: 120, value: getOrfColor,
@@ -36,14 +37,12 @@ function Orfs({ frame, records }: { frame: ReadyAnalysis; records: readonly Orf[
     { id: 'strand', label: t('ove:strand'), copyHeader: 'Strand', numeric: true, width: 100, value: orf => orf.annotation.location?.parts[0]?.strand ?? null },
   ], [context, t]);
   const activate = ({ annotation }: Orf) => {
-    const id = annotation.id, location = annotation.location;
-    if (!owner || id == null || !location) return;
-    const span = locationEnvelope(location, context);
-    if (!span) return;
-    const selection = { sequenceId: frame.source.sequenceId, location: { operator: 'join', parts: [{ span, strand: 0 }] }, boundary: null };
-    owner.focusAnnotation({ sequenceId: frame.source.sequenceId, collection: 'orfs', id }, { selection });
-    owner.navigate(selection, { edge: 'start', sourcePaneId: null });
+    if (!owner || annotation.id == null) return;
+    activateAnnotation(owner, annotationTarget(frame.source, 'orfs', annotation),
+      { navigation: { edge: 'start', sourcePaneId: null } });
   };
   return <PropertyTable label={t('ove:annotationTypes.orfs')} records={records} columns={columns} getRowId={rowId} rowLabel={orf => annotationPropertyLocation(orf.annotation, context)}
+    recordMenu={(orf, close, reportError) => <ReadonlyAnnotationMenuItems target={annotationTarget(frame.source, 'orfs', orf.annotation)}
+      onSelect={() => activate(orf)} close={close} reportError={reportError} />}
     onActivate={activate} toolbar={<MainAnalysisControls section="orfs" />} />;
 }

@@ -3,10 +3,11 @@ import { fileActionReason } from './fileActionReason.ts';
 import React, { useRef, useState } from 'react';
 import { LocalFilePicker } from '@molbench/ui/components';
 import { DOCUMENT_FILE_ACCEPT, SEQUENCE_FILE_ACCEPT } from '@molbench/utils/sequenceFileSelection';
-import { Alert, Box, Button, Chip, Divider, Menu, MenuItem, Snackbar, Tooltip, type MenuItemProps } from '@mui/material';
+import { Alert, Box, Button, Divider, Menu, MenuItem, Snackbar, Tooltip, type MenuItemProps } from '@mui/material';
 
 import { BrowserFileContext } from '@molbench/ui/components/BrowserFileContext.tsx';
 import useFileShortcuts from './useFileShortcuts.ts';
+import { SequenceFileCommands } from '../editor/SequenceFileCommands';
 import { hasUncommittedSequenceInput } from '../editor/editorComposition.ts';
 import { fileShortcuts } from '../workspace/workbenchShortcuts.ts';
 
@@ -14,7 +15,7 @@ type PickerProps = React.ComponentProps<typeof LocalFilePicker>;
 type Severity = NonNullable<React.ComponentProps<typeof Alert>['severity']>;
 type Action<Args extends unknown[] = []> = (...args: Args) => void | Promise<unknown>;
 type Props = {
-  dirty?: boolean; busy?: boolean; hasDraft?: boolean; requiresDraftResolution?: boolean; documentKind?: 'project' | 'molecule'; noDocument?: boolean;
+  dirty?: boolean; busy?: boolean; commandPending?: boolean; hasDraft?: boolean; requiresDraftResolution?: boolean; documentKind?: 'project' | 'molecule'; noDocument?: boolean;
   onNewProject?: Action; onDuplicateProject?: Action; onOpenFolder?: Action;
   onOpenFiles?: Action<Parameters<PickerProps['onFiles']>>; onOpenHandles?: PickerProps['onOpenHandles']; beforePickOpen?: PickerProps['beforePick'];
   openPickerOptions?: PickerProps['pickerOptions']; onSave?: Action; onSaveAs?: Action; onSaveMolecule?: Action;
@@ -39,6 +40,11 @@ const toMessages = (status: unknown, fallback: Severity = 'info'): { severity: S
   ];
 };
 
+export function FileStatusNotices({ status }: Pick<Props, 'status'>) {
+  return <>{toMessages(status).filter(({ severity }) => severity === 'warning' || severity === 'error').map(({ severity, message }, index) =>
+    <Alert key={index} severity={severity} data-testid={`files-status-message-${index}`}>{message}</Alert>)}</>;
+}
+
 // Keep the actual MenuItem in place when a command changes availability.
 const FileMenuItem = React.forwardRef<HTMLLIElement, MenuItemProps & { reason: string }>(
   function FileMenuItem({ reason, disabled, onClick, onKeyDown, ...props }, ref) {
@@ -51,7 +57,7 @@ const FileMenuItem = React.forwardRef<HTMLLIElement, MenuItemProps & { reason: s
 
 // File contents, transactions and save receipts belong to the integration.
 export default function ProjectFilesPanel({
-  dirty = false, busy = false, hasDraft = false, requiresDraftResolution = hasDraft, documentKind = 'project', noDocument = false,
+  dirty = false, busy = false, commandPending, hasDraft = false, requiresDraftResolution = hasDraft, documentKind = 'project', noDocument = false,
   onNewProject, onDuplicateProject, onOpenFolder,
   onOpenFiles, onOpenHandles, beforePickOpen, openPickerOptions, onSave, onSaveAs, onSaveMolecule, onExportProject, onExportSequence, onExportPrimers, onImportMaterials, status, fileLocation, historyNavigation, editorCommands, onError,
 }: Props) {
@@ -91,7 +97,6 @@ export default function ProjectFilesPanel({
     else invoke(command === 'saveAs' ? onSaveAs : onSave, command);
   }, (id, event) => !shortcutReason(id, event));
   const messages = toMessages(status);
-  const importFormats = isRecord(status) && Array.isArray(status.importFormat) ? status.importFormat.filter((dialect): dialect is string => typeof dialect === 'string') : [];
   const statusState = isRecord(status) && !Array.isArray(status) ? status.state : undefined;
   // Only a disk-save receipt is saved; a backup download never clears dirty state.
   const time = isRecord(status) ? status.time : undefined;
@@ -105,16 +110,20 @@ export default function ProjectFilesPanel({
   const saveReason = fileActionReason({ busy, hasDraft: requiresDraftResolution, noDocument });
   const fileAction = (labelKey: string, handler: Action | undefined, context: string, shortcut?: string, reason = draftReason) =>
     <FileMenuItem key={context} reason={reason} disabled={!!reason} onClick={() => invoke(handler, context)}>{t(labelKey)}{shortcut && shortcutLabel(shortcut)}</FileMenuItem>;
+  const sequenceCommands = React.useContext(SequenceFileCommands);
+  const sequenceReason = (id: 'print' | 'exportLocalSequence') => noDocument ? t('collab:documentSessions.noDocument')
+    : sequenceCommands?.[id].isDisabled() ?? t('collab:sequenceToolCommands.openDnaForOutput');
+  const sequenceAction = (id: 'print' | 'exportLocalSequence', label: string) => fileAction(label, async () => {
+    if (!sequenceReason(id)) await sequenceCommands?.[id].handler();
+  }, id, undefined, sequenceReason(id) || '');
+  const exportReason = sequenceReason('exportLocalSequence') ? saveReason : '';
   const statusDetails = [fileLocation || (isRecord(status) ? status.fileName : undefined), ...messages.map(message => message.message)].filter(Boolean).join('\n');
   return <Box className="workbench-file-actions" data-testid="files-panel">
     <Button ref={fileMenuRef} aria-haspopup="menu" aria-expanded={Boolean(menuAnchor)} disabled={busy} onClick={event => setMenuAnchor(event.currentTarget)}>{t('collab:projectFiles.file')}</Button>
     {editorCommands}
     <Tooltip title={saveReason}><span><Button variant="text" data-shortcut="save" aria-keyshortcuts="Control+S Meta+S" aria-description={saveReason || undefined} data-testid="files-save" disabled={!!saveReason} onClick={() => invoke(onSave, 'save')}>{t('collab:projectFiles.save')}</Button></span></Tooltip>
     {historyNavigation}
-    {!noDocument && <span className="workbench-save-status" data-testid="files-status" data-dirty={dirty} title={statusDetails} role="status">{label}</span>}
-    {!noDocument && importFormats.map(dialect => <Tooltip key={dialect} title={t('ui:genbankDialect.' + dialect + '.tooltip')}>
-      <Chip size="small" variant="outlined" data-testid="files-import-format" label={t('ui:genbankDialect.' + dialect + '.label')} />
-    </Tooltip>)}
+    {!noDocument && <span className="workbench-save-status" data-testid="files-status" aria-busy={commandPending} data-dirty={dirty} title={statusDetails} role="status">{label}</span>}
     <Snackbar autoHideDuration={6000} open={!!shortcutError} anchorOrigin={{ vertical: 'top', horizontal: 'center' }} onClose={() => setShortcutError(null)}><Alert severity="warning" onClose={() => setShortcutError(null)}>{shortcutError}</Alert></Snackbar>
     <Menu keepMounted autoFocus={false} anchorEl={menuAnchor} open={Boolean(menuAnchor)} onClose={closeMenu} disableEnforceFocus={Boolean(exportAnchor)}
       TransitionProps={{
@@ -139,10 +148,11 @@ export default function ProjectFilesPanel({
       {onSaveAs && fileAction('collab:projectFiles.saveAs', onSaveAs, 'saveAs', 'saveAs', saveReason)}
       {onDuplicateProject && fileAction('collab:projectFiles.duplicateProject', onDuplicateProject, 'duplicateProject')}
       <Divider />
-      <FileMenuItem ref={exportTriggerRef} reason={saveReason} disabled={!!saveReason} aria-haspopup="menu" aria-expanded={Boolean(exportAnchor)}
+      <FileMenuItem ref={exportTriggerRef} reason={exportReason} disabled={!!exportReason} aria-haspopup="menu" aria-expanded={Boolean(exportAnchor)}
         onClick={event => setExportAnchor(event.currentTarget)} onKeyDown={event => { if (event.key === 'ArrowRight') { event.preventDefault(); setExportAnchor(event.currentTarget); } }}>
         {t('collab:projectFiles.standardExports')}<span aria-hidden="true" style={{ marginLeft: 'auto', paddingLeft: 24 }}>▸</span>
       </FileMenuItem>
+      {sequenceAction('print', 'collab:sequenceToolCommands.print')}
       <LocalFilePicker presentation="menu" onFolderOpen={closeMenu} label={t('collab:projectFiles.importMaterials')} accept={SEQUENCE_FILE_ACCEPT} multiple disabled={!!draftReason} disabledReason={draftReason}
         onFiles={async files => { await invoke(onImportMaterials, 'importMaterials', files); }} inputProps={{ 'data-testid': 'files-import-input' }} />
     </Menu>
@@ -154,10 +164,10 @@ export default function ProjectFilesPanel({
       {fileAction('collab:projectFiles.exportGenbank', () => onExportSequence?.('genbank'), 'exportGenbank')}
       {fileAction('collab:projectFiles.exportFasta', () => onExportSequence?.('fasta'), 'exportFasta')}
       {fileAction('collab:projectFiles.exportPrimers', onExportPrimers, 'exportPrimers')}
+      {sequenceAction('exportLocalSequence', 'collab:sequenceToolCommands.exportImage')}
       <Divider />
       {fileAction(documentKind === 'molecule' ? 'collab:projectFiles.moleculeBackup' : 'collab:projectFiles.downloadBackup', onExportProject, 'exportProject', undefined, saveReason)}
       {documentKind !== 'molecule' && onSaveMolecule && fileAction('collab:projectFiles.saveMolecule', onSaveMolecule, 'saveMolecule')}
     </Menu>
-    {messages.filter(message => ['warning', 'error'].includes(message.severity)).map((message, index) => <Alert className="workbench-file-messages" key={index} severity={message.severity} sx={{ py: 0 }} data-testid={`files-status-message-${index}`}>{message.message}</Alert>)}
   </Box>;
 }

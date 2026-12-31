@@ -1,115 +1,61 @@
 import { historyImpact } from '@molbench/protocol/deletionImpact';
 import { dnaNonEmpty, dna } from '@molbench/utils/sequenceValidation';
-import { businessError } from '@molbench/protocol/errors';
+import { businessError, displayId } from '@molbench/protocol/errors';
 import { sessionPreviewMetadata } from '@molbench/protocol/session';
 import { Immer, freeze } from 'immer';
-import { copy, snapshot, equal, requireCore, CoreError } from './shared.ts';
+import { copy, snapshot, equal, sameContent as sameRevision, requireCore, CoreError, commandFields } from './shared.ts';
 import { displayLabel } from './historyLabel.ts';
 const transactions = new Immer({ autoFreeze: true });
-import { createTimeline, makeEntry, appendSteps, requireHistoryConsent, entriesOf, historyEntry,
+import { createTimeline, makeEntry, appendSteps, requireHistoryConsent, entriesOf, entryMetadata, historyEntry,
   entryIndex, stateAt, storedState, storedDraft, referencedState } from './timeline.ts';
 import { diffState, applyChange, type Delta } from './changes.ts';
-import { validateProject, validateEnvelope, validateDraftShape, validateHistoryEntry, readNativeDocument, type NativeDocumentKind } from './projectEnvelope.ts';
+import { validateProject, readNativeDocument, type NativeDocumentKind, type ValidatedProject } from './projectModel.ts';
+import { validateDraftShape, validateDraftSteps, type ValidatedDraft } from './draftModel.ts';
+import { validateEnvelope } from './projectEnvelope.ts';
 import { createAttachmentRegistry, registerAttachment, validateAttachmentRefs } from './attachmentRegistry.ts';
-import type { normalizeAttachment } from './attachmentRegistry.ts';
-import { normalizeSequenceData, normalizeEditEvent, readSequenceData, readCanonicalSequenceData, readEditEvent, readCanonicalEditEvent, normalizeEffectiveEdit, applyOperationCandidate, confirmSequenceDraft, assertContentEditable, writeInPlaceSequenceData } from './editAdapter.ts';
+import { normalizeSequenceData, normalizeEditEvent, readSequenceData, readCanonicalSequenceData, readEditEvent, readCanonicalEditEvent } from './sequenceData.ts';
+import { normalizeEffectiveEdit, applyOperationCandidate, confirmSequenceDraft, assertContentEditable, writeInPlaceSequenceData } from './editAdapter.ts';
 import { normalizePrimerChange, applyPrimerChange, hasSequenceEdit } from './primerEdits.ts';
 import { endGeometry } from '../endState.ts';
 import { applyCanonicalSequenceEdit } from '@molbench/utils/canonicalSequenceEdits';
 import { projectSequenceData } from '../sequenceProjection.ts';
-import { withAnnotationsHidden, visibilityCollections } from './annotationVisibility.ts';
-import { annotationList } from './sequenceDataAnnotations.ts';
+import { annotationVisibilityChange } from './annotationVisibility.ts';
 import { validateAnnotationGeometry } from './annotationGeometry.ts';
 import { retainReplayRecipe, pruneReplayRecipes } from './replayProvenance.ts';
 import { buildPrimerProposals } from '../primerProposals.ts';
-import { isDeferredHistory, resolveNativeHistory, nativeAttachment, nativeStorageWarnings, validateNativeEnvelope } from './nativeStorage.ts';
-import { initialProjectPrimerSettings } from './projectConstruction.ts';
+import { resolveNativeHistory } from './nativeHistory.ts';
+import { nativeAttachment, nativeStorageWarnings, restoreAttachmentFailures } from './nativeAttachment.ts';
+import { isDeferredHistory, validateNativeEnvelope, type NativeEnvelope } from './nativeStorage.ts';
+import { emptyProject } from './projectConstruction.ts';
 import { readCanonicalDto } from '@molbench/protocol/messageCodec';
 import { inputImpact, requireInputImpactConsent } from './inputImpact.ts';
 import { biologicalContentChanged, downstreamIds, retainInputBaseline } from './projectTarget.ts';
 import { materialContentDirty } from './materialStatus.ts';
 
 
-import type { Attachment, EditStep, Entry, Molecule, Revision, Source } from '@molbench/protocol/schema';
-import type { ValidatedProject, ValidatedState, ValidatedDraft, ValidatedEntry, ValidatedHistory } from './projectEnvelope.ts';
-import type { EditEventInput } from './editAdapter.ts';
+import type { Attachment, EditStep, Entry, Molecule, Revision } from '@molbench/protocol/schema';
+import { validateHistoryEntry, type ValidatedState, type ValidatedEntry, type ValidatedHistory } from './historyModel.ts';
+import type { CheckedPreview, PreviewSubmission, StoredCandidate } from './candidateContracts.ts';
+import { readTaskDraft, type TaskDraft, type TaskPreparationSelection } from './taskDraft.ts';
 import type { IdentifiedMolecule as CheckedContent } from './annotationGeometry.ts';
 
-export function draftPreviewCandidate({ candidateId, targetId, outputId, draftVersion, project, affectedSteps = [] }: {
+function draftPreviewCandidate({ candidateId, targetId, outputId, draftVersion, project, affectedSteps = [] }: {
   candidateId: string; targetId: number; outputId: ReturnType<typeof confirmSequenceDraft>['outputId']; draftVersion: number;
   project: ValidatedProject; affectedSteps?: ReturnType<typeof inputImpact>;
 }) {
   const candidate = { kind: 'draft', candidateId, targetId, outputId, draftVersion, project, affectedSteps } satisfies { kind: 'draft' } & Record<string, unknown>;
   return candidate;
 }
-export function openProjectPreviewCandidate({ candidateId, envelope }: { candidateId: string; envelope?: unknown }) {
+function openProjectPreviewCandidate({ candidateId, envelope }: { candidateId: string; envelope?: unknown }) {
   const candidate = { kind: 'open-project', candidateId, envelope } satisfies { kind: 'open-project' } & Record<string, unknown>;
   return candidate;
 }
-export function newProjectPreviewCandidate({ candidateId, envelope }: { candidateId: string; envelope?: unknown }) {
+function newProjectPreviewCandidate({ candidateId, envelope }: { candidateId: string; envelope?: unknown }) {
   const candidate = { kind: 'new-project', candidateId, envelope } satisfies { kind: 'new-project' } & Record<string, unknown>;
   return candidate;
 }
-type ProducedCandidate = Awaited<ReturnType<typeof import('../executeOperation.ts').computeOperationCandidates>>['candidates'][number]
- | Extract<Awaited<ReturnType<typeof import('../operations/operationTask.ts').prepareOperationTask>>, { status: 'ready' }>['candidates'][number]
- | ReturnType<typeof import('../operations/projectChanges.ts').prepareProjectChange>
-  | Awaited<ReturnType<typeof import('./referenceChanges.ts').prepareAddProjectReference>>
-  | Awaited<ReturnType<typeof import('./referenceChanges.ts').prepareAdoptProjectReference>>
-  | ReturnType<typeof import('./referenceChanges.ts').prepareDetachProjectReference>
- | ReturnType<typeof import('../operations/primerLibrary.ts').preparePrimerLibraryChange>
- | ReturnType<typeof import('../operations/materials.ts').prepareMaterialImport>
- | Awaited<ReturnType<typeof import('../operations/selectionMaterial.ts').prepareSelectionMaterial>>
- | ReturnType<typeof import('../operations/verification.ts').prepareVerificationCandidate>
- | ReturnType<typeof import('../operations/verification.ts').prepareRemoveAttachment>
- | ReturnType<typeof import('../execution/commands.ts').operationPreviewCandidate>
- | ReturnType<typeof import('../execution/commands.ts').editPreviewCandidate>
- | ReturnType<typeof import('../execution/commands.ts').replayPreviewCandidate>
- | ReturnType<typeof import('../execution/commands.ts').recomputePreviewCandidate>
- | ReturnType<typeof import('../execution/commands.ts').primerDesignPreviewCandidate>
- | ReturnType<typeof draftPreviewCandidate> | ReturnType<typeof openProjectPreviewCandidate> | ReturnType<typeof newProjectPreviewCandidate>;
-type CandidateKeys<U> = U extends unknown ? keyof U : never;
-type CandidateValue<U, K> = U extends unknown ? K extends keyof U ? U[K] : never : never;
-type CandidateMetadataSources = CheckedCandidate<ProducedCandidate> | Pick<ReturnType<typeof import('../execution/commands.ts').withCandidateHistory>, 'historyImpact'>;
-type MaterialCandidate = ReturnType<typeof import('../operations/materials.ts').prepareMaterialImport>;
-type MaterialSelection = Pick<MaterialCandidate, 'materialRecords' | 'selectedRecords'>;
-type AbsentMaterialSelection = { [K in keyof MaterialSelection]?: undefined };
-type IndependentCandidateFields<U> = { [K in keyof U as K extends keyof MaterialSelection ? never : K]?: K extends 'attachments' ? ReturnType<typeof normalizeAttachment>[] : U[K] };
-type CandidateMetadata<Kind> = { [K in CandidateKeys<CandidateMetadataSources> as K extends keyof MaterialSelection ? never : K]?: K extends 'attachments' ? ReturnType<typeof normalizeAttachment>[] : K extends 'historyImpact' ? CandidateValue<CandidateMetadataSources, K> : CandidateValue<Extract<CheckedCandidate<ProducedCandidate>, { kind: Kind }>, K> };
-type GuardedCandidateKeys<Kind> = 'kind' | (Kind extends 'operation' ? 'source' | 'sequence'
-  : Kind extends 'primers' ? CandidateKeys<Extract<ProducedCandidate, { kind: Kind }>>
-  : Kind extends 'project' ? 'project'
-  : Kind extends 'edit' ? 'targetId' | 'sequenceData' | 'events'
-  : Kind extends 'draft' ? 'targetId' | 'draftVersion' | 'project'
-  : Kind extends 'open-project' | 'new-project' ? 'envelope' : never);
-type IdentifiedCandidate<U> = U extends { kind: infer Kind }
-  ? IndependentCandidateFields<U> & Pick<U, Extract<GuardedCandidateKeys<Kind>, keyof U>> & Omit<CandidateMetadata<Kind>, keyof U> & { candidateId: string } & Record<string, unknown>
-    & (U extends MaterialSelection ? MaterialSelection & Pick<MaterialCandidate, 'warnings'> : AbsentMaterialSelection) : never;
-type OperationComputation = Awaited<ReturnType<typeof import('../executeOperation.ts').computeOperationCandidates>>;
-type OperationSource = Extract<OperationComputation['candidates'][number], { kind: 'operation' }>['source'];
-type ProducedRequest = OperationComputation['request'] | ReturnType<typeof import('../operations/materialRequests.ts').buildMaterialRequest>['requestDescriptor'];
-type RequestCandidate<U, CandidateSource = Partial<Source>> = U extends { kind: 'operation' }
-  ? { [K in keyof U]: K extends 'source' ? CandidateSource : U[K] }
-  : U extends { kind: 'edit' }
-    ? { [K in keyof U]: K extends 'sequenceData' | 'baseSequenceData' ? Partial<Molecule> : K extends 'events' ? EditEventInput[] : U[K] } : U;
-type CheckedCandidate<U> = U extends { kind: 'edit' }
-  ? { [K in keyof U]: K extends 'sequenceData' ? ReturnType<typeof replayEdits>['sequenceData'] : K extends 'baseSequenceData' ? ReturnType<typeof normalizeSequenceData> : K extends 'events' ? ReturnType<typeof replayEdits>['events'] : U[K] }
-  : U extends { kind: 'project' | 'primers' | 'draft' }
-  ? { [K in keyof U]: K extends 'project' ? ValidatedProject : U[K] }
-  : U extends { kind: 'open-project' | 'new-project' }
-    ? { [K in keyof U]: K extends 'envelope' ? import('./nativeStorage.ts').NativeEnvelope : U[K] } : U;
-type IncomingCandidate = IdentifiedCandidate<RequestCandidate<ProducedCandidate>>;
-type StoredCandidate = IdentifiedCandidate<CheckedCandidate<RequestCandidate<ProducedCandidate>>>;
 export type BaseState = ReturnType<typeof baseState>;
-type PreviewFields<Basis = BaseState> = Partial<Omit<ReturnType<typeof import('../execution/commands.ts').operationPreview>, 'candidates' | 'raw' | 'request' | 'baseState' | 'method' | 'label' | 'inputs'>> & {
-  baseState: Basis; method?: unknown; label?: unknown;
-  inputs?: OperationComputation['inputs'] | ReturnType<typeof import('../integrationOperations.ts').buildPrimerDesign>['templates']
-    | Partial<{ [Key in keyof Pick<ReturnType<typeof import('../sequenceOperations.ts').prepareSequenceEdit>, 'sequenceData' | 'baseSequenceData'>]: Parameters<typeof normalizeSequenceData>[0] }> & Record<string, unknown>;
-} & Record<string, unknown>;
-type PreviewCandidates<Minimal, Requested> = { request?: undefined; candidates: Minimal[] }
-  | { request: ProducedRequest; candidates: Requested[] };
-type RequestedCandidate = IdentifiedCandidate<CheckedCandidate<RequestCandidate<ProducedCandidate, OperationSource>>>;
-type PreviewInput = PreviewFields & PreviewCandidates<StoredCandidate, RequestedCandidate>;
-type PreviewSubmission = PreviewFields<Revision> & PreviewCandidates<IncomingCandidate, IdentifiedCandidate<RequestCandidate<ProducedCandidate, OperationSource>>>;
+type PreviewInput = CheckedPreview<BaseState>;
 type MetadataPreviewInput = ReturnType<typeof sessionPreviewMetadata<PreviewInput>>;
 type StoredPreview = ReturnType<typeof computingPreview> | ReturnType<typeof readyPreview> | ReturnType<typeof stalePreview>;
 export type Candidate = ReturnType<typeof publicCandidate>;
@@ -133,7 +79,7 @@ const publicMetadataAttachment = (attachment: PreviewMetadataAttachment) => stru
 const publicPreviewAttachment = (attachment: PreviewAttachment) => 'bytes' in attachment && attachment.bytes instanceof Uint8Array
   ? publicAttachment({ ...attachment, bytes: attachment.bytes }) : publicMetadataAttachment(attachment);
 const attachmentSummary = ({ bytes: _bytes, nativeSegment: _segment, ...metadata }: Partial<Attachment>) => metadata;
-const publicEnvelope = (envelope: import('./nativeStorage.ts').NativeEnvelope | NonNullable<MetadataPreviewInput['candidates'][number]['envelope']>) => isDeferredHistory(envelope.history) ? { ...envelope,
+const publicEnvelope = (envelope: NativeEnvelope | NonNullable<MetadataPreviewInput['candidates'][number]['envelope']>) => isDeferredHistory(envelope.history) ? { ...envelope,
   history: { cursor: envelope.history.cursor, limit: envelope.history.limit, trimmedCount: envelope.history.trimmedCount,
     entries: envelope.history.entries, baseline: { entry: envelope.history.baseline.entry } },
   attachments: envelope.attachments.map(attachmentSummary) }
@@ -146,19 +92,9 @@ const publicCandidate = (candidate: StoredCandidate | MetadataPreviewInput['cand
 const publicPreview = (preview: StoredPreview | null) => preview && { ...preview, candidates: preview.candidates.map(publicCandidate) };
 
 type ControllerDraft = ValidatedDraft & { baseProject?: ValidatedProject };
-export type TaskPreparationSelection = Pick<Extract<Awaited<ReturnType<typeof import('../operations/operationTask.ts').prepareOperationTask>>, { status: 'selection_required' }>, 'inputIndex' | 'candidates' | 'warnings'>;
-export type TaskDraft = { method: string; targetSourceId: number | null; inputIds: number[]; parameters: Record<string, unknown> & { preparationSelection?: TaskPreparationSelection }; previewId: string | null };
-function readTaskDraft(value: unknown): TaskDraft | null {
-  if (value == null) return null;
-  const task = readCanonicalDto('TaskDraft', value);
-  requireCore(typeof task.method === 'string' && (task.targetSourceId === null || Number.isSafeInteger(task.targetSourceId))
-    && Array.isArray(task.inputIds) && task.inputIds.every(Number.isSafeInteger)
-    && commandFields(task.parameters), 'INVALID_COMMAND', 'Task draft needs method, target, input references and parameters');
-  return { method: task.method, targetSourceId: task.targetSourceId as number | null, inputIds: task.inputIds, parameters: task.parameters, previewId: task.previewId ?? null };
-}
-type RuntimeHistory = import('./nativeStorage.ts').NativeEnvelope['history'];
-type DocumentEnvelope = import('./nativeStorage.ts').NativeEnvelope & { document?: ReturnType<typeof readNativeDocument> };
-function withReadDocument(envelope: import('./nativeStorage.ts').NativeEnvelope): DocumentEnvelope {
+type RuntimeHistory = NativeEnvelope['history'];
+type DocumentEnvelope = NativeEnvelope & { document?: ReturnType<typeof readNativeDocument> };
+function withReadDocument(envelope: NativeEnvelope): DocumentEnvelope {
   const { document, ...native } = envelope;
   if (!Object.hasOwn(envelope, 'document')) return native;
   if (document === undefined) readCanonicalDto('Document', document);
@@ -175,7 +111,6 @@ type Runtime = {
   savedBaseState: Revision | null; savedHistoryEntryId: string | null; savedMaterialState: ValidatedState | null; serial: number; boundary: boolean;
 };
 type ActionMetadata = { actor?: string; title?: string; allowTrim?: boolean; allowTruncate?: boolean; boundary?: boolean };
-const commandFields = (value: unknown): value is Record<string, unknown> => value !== null && (typeof value === 'object' || typeof value === 'function');
 type CandidateCommand = ActionMetadata & { confirmAffectedSteps?: boolean; detachReference?: boolean; baseState?: Revision | null; candidateId?: string; targetId?: number; envelope?: unknown; baseSequenceData?: Partial<Molecule> };
 type ApplicableCandidate = Extract<StoredCandidate, { kind: 'operation' | 'project' | 'primers' }>;
 function defaultApplyCandidate(candidate: ApplicableCandidate, project: ValidatedProject) {
@@ -223,7 +158,7 @@ function validatePreviewPayload(preview: StoredPreview | null, context: PreviewC
 function validatePreviewPayload(preview: ReadySubmission | StoredPreview | null, context: PreviewContext) {
   if (preview === null) return null;
   requireCore(preview.status === 'computing' || preview.status === 'ready' || preview.status === 'stale', 'INVALID_PREVIEW', 'Unsupported preview status');
-  if (preview.status !== 'stale' && !equal(preview.baseState, context.baseState)) throw businessError('STALE_PREVIEW');
+  if (preview.status !== 'stale' && !sameRevision(preview.baseState, context.baseState)) throw businessError('STALE_PREVIEW');
   if (preview.status === 'computing') {
     requireCore(Array.isArray(preview.candidates) && preview.candidates.length === 0, 'INVALID_PREVIEW', 'Computing preview cannot have candidates');
     return computingPreview(copy(preview));
@@ -263,8 +198,9 @@ function validatePreviewPayload(preview: ReadySubmission | StoredPreview | null,
       requireCore(candidate.event === undefined && Array.isArray(candidate.events) && candidate.events.length > 0
         && candidate.events.every(event => typeof event?.kind === 'string' && event.events === undefined),
       'INVALID_EDIT', 'An edit candidate needs ordered primitive events');
-      requireCore(context.project.strategy.sequences.some((sequence) => sequence.id === candidate.targetId),
-        'MISSING_TARGET', `Edit candidate ${candidate.candidateId} target ${candidate.targetId} is missing`);
+      if (!context.project.strategy.sequences.some(sequence => sequence.id === candidate.targetId)) {
+        throw businessError('MISSING_TARGET', { v0: displayId(candidate.targetId) });
+      }
       requireCore(candidate.sequenceData && typeof candidate.sequenceData.sequence === 'string'
         && dna.test(candidate.sequenceData.sequence),
       'INVALID_EDIT_CANDIDATE', `Candidate ${candidate.candidateId} needs complete valid edited OVE sequenceData`);
@@ -293,11 +229,6 @@ function validatePreviewPayload(preview: ReadySubmission | StoredPreview | null,
   return readyPreview(normalized as PreviewInput);
 }
 
-function emptyProject(): ValidatedProject {
-  return { strategy: { sources: [], sequences: [], primers: [], files: [], sourcesWithHiddenAncestors: [], description: '',
-    globalPrimerSettings: initialProjectPrimerSettings() },
-    attachmentRefs: [], primerDesigns: [], pendingRecompute: [], keptCurrentVersion: [], materialFiles: [], keepInputBaselines: [] };
-}
 function recoveryCounter(value: unknown, field: string) {
   requireCore(typeof value === 'number' && Number.isInteger(value) && value >= 0, 'INVALID_RECOVERY', 'Invalid recovery counter: ' + field);
   return value;
@@ -330,12 +261,12 @@ function recoveryDraftBase(value: unknown, documentKind: NativeDocumentKind) {
     dirty: recoveryBoolean(value.dirty, 'draftBase.dirty') };
 }
 
-function hydrate({ project = emptyProject(), envelope, recovery, transientPreview, snapshotPreview, historyLimit = 100 }: ControllerOptions, timestamp: number): Runtime {
+function hydrate({ project = emptyProject(), envelope, recovery, transientPreview, snapshotPreview, historyLimit }: ControllerOptions, timestamp: number): Runtime {
   requireCore(!commandFields(envelope) || !envelope.recovery, 'SESSION_SNAPSHOT', 'Restore browser snapshots with createCollabController({ recovery })');
   envelope = recovery || envelope;
   const preview = transientPreview;
   // Transient candidates may carry attachment bytes; they are not native envelope JSON.
-  let initial: import('./nativeStorage.ts').NativeEnvelope;
+  let initial: NativeEnvelope;
   let resume: Record<string, unknown> | undefined;
   if (recovery) {
     requireCore(commandFields(recovery) && commandFields(recovery.recovery) && recovery.recovery.version === 1, 'INVALID_RECOVERY', 'Unsupported or incomplete controller recovery state');
@@ -352,16 +283,18 @@ function hydrate({ project = emptyProject(), envelope, recovery, transientPrevie
     initial = { schemaVersion: 1, project: copy(checkedProject),
       history: createTimeline(checkedProject, { limit: historyLimit, timestamp }), attachments: [] };
   }
-  const { recovery: _recovery, ...persistentEnvelope } = withReadDocument(initial);
+  // This file-only choice is consumed on open. Recovery already records the active draft separately.
+  const { recovery: _recovery, baselineDraftDismissed, ...persistentEnvelope } = withReadDocument(initial);
   const cursorState = isDeferredHistory(initial.history) ? initial.history.currentState : stateAt(initial.history, initial.history.cursor);
   // A saved cursor may point at a retained editable overlay, without new pending edits.
   const restored: Runtime = { envelope: persistentEnvelope, project: initial.project, history: initial.history, cursorState,
     attachments: createAttachmentRegistry(initial.attachments), taskDraft: null, draft: null, draftBase: null, descriptionDraft: null,
     pending: [], pendingCursor: -1, preview: null, revision: 0, draftVersion: 0, stateEpoch: 0, contentVersion: 0,
     dirty: false, savedRevision: null, savedBaseState: null, savedHistoryEntryId: historyEntry(initial.history, initial.history.cursor).id,
-    savedMaterialState: cursorState, serial: 1 + initial.history.entries.length, boundary: true };
+    savedMaterialState: baselineDraftDismissed ? { project: initial.project, draft: null } : cursorState,
+    serial: 1 + initial.history.entries.length, boundary: true };
   if (!resume) {
-    if (cursorState.draft) {
+    if (cursorState.draft && !baselineDraftDismissed) {
       const history = isDeferredHistory(restored.history) ? resolveNativeHistory(initial) : restored.history;
       restored.history = history;
       const draft = restoreDraft(restored, history.cursor, cursorState.draft, history);
@@ -371,6 +304,7 @@ function hydrate({ project = emptyProject(), envelope, recovery, transientPrevie
     }
     return restored;
   }
+  if (commandFields(recovery)) restoreAttachmentFailures(recovery.attachments, restored.attachments);
   Object.assign(restored, recoveryMetadata(resume));
   if (resume.savedMaterialState !== undefined) {
     if (resume.savedMaterialState === null) restored.savedMaterialState = null;
@@ -415,9 +349,9 @@ function hydrate({ project = emptyProject(), envelope, recovery, transientPrevie
     const draft = validateDraftShape(resume.draft, restored.draftBase.project, 'recovery.draft');
     restored.draft = { ...restoreDraft(restored, history.cursor, draft, restored.history), baseProject: restored.draftBase.project };
   }
-  requireCore(equal(baseState(restored), resume.baseState), 'INVALID_RECOVERY', 'Recovery baseState does not match the retained cursor');
+  requireCore(sameRevision(baseState(restored), resume.baseState), 'INVALID_RECOVERY', 'Recovery baseState does not match the retained cursor');
   if (restored.draftBase && atSavedCursor(restored, restored.draftBase.cursor)) restored.draftBase.dirty = false;
-  if (!requiresDraftResolution(restored) && atSavedCursor(restored, restored.history.cursor)) restored.dirty = false;
+  if (!requiresDraftResolution(restored) && atSavedCursor(restored, restored.history.cursor, !!restored.draft)) restored.dirty = false;
   if (snapshotPreview !== undefined) restored.preview = validatePreviewPayload(snapshotPreview, { project: restored.project, draft: restored.draft, baseState: baseState(restored), documentKind: restored.envelope.document?.kind ?? 'project' });
   return restored;
 }
@@ -425,7 +359,7 @@ function hydrate({ project = emptyProject(), envelope, recovery, transientPrevie
 function previousLiveState(runtime: Runtime) {
   // Pending fine steps are diffed against their retained cursor state.
   if (runtime.pending.length && runtime.pendingCursor >= 0) {
-    return pendingState(runtime, runtime.history.cursor + runtime.pendingCursor + 1);
+    return pendingState(runtime, baseState(runtime).cursor);
   }
   return runtime.cursorState;
 }
@@ -453,8 +387,7 @@ function restoreDraft(runtime: Runtime, index: number, draft: ValidatedDraft, hi
   const originIndex = entryIndex(runtime.history, draft.originEntryId);
   requireCore(originIndex >= 0, 'MISSING_DRAFT_BASELINE', `Draft baseline ${draft.originEntryId} is no longer retained`);
   const events = (draft.events || []).map(summary => ({ ...summary }));
-  requireCore(events.length === index - originIndex, 'INVALID_DRAFT_HISTORY',
-    'Draft fine steps do not match the retained change log', { events: events.length, steps: index - originIndex });
+  validateDraftSteps(events.length, index, originIndex);
   let state = visibleState(runtime, originIndex, history);
   const baseProject = state.project;
   let before = draft.historyBaseSequenceData ?? draft.baseSequenceData;
@@ -476,11 +409,9 @@ function visibleEntries(runtime: Runtime) {
   return [...committed.slice(0, runtime.history.cursor + 1), ...runtime.pending.map(step => step.entry)];
 }
 
-/** @param {{ revision: number, history: { cursor: number }, pending: readonly unknown[], pendingCursor: number, draftVersion: number, stateEpoch: number }} runtime */
 function baseState(runtime: Pick<Runtime, 'revision' | 'history' | 'pending' | 'pendingCursor' | 'draftVersion' | 'stateEpoch'>) {
-  /** @satisfies {Pick<import('@molbench/protocol/schema').Revision, 'revision' | 'cursor' | 'draftVersion' | 'stateEpoch'>} */
   const state = { revision: runtime.revision, cursor: runtime.history.cursor + (runtime.pending.length ? runtime.pendingCursor + 1 : 0),
-    draftVersion: runtime.draftVersion, stateEpoch: runtime.stateEpoch };
+    draftVersion: runtime.draftVersion, stateEpoch: runtime.stateEpoch } satisfies Revision;
   return state;
 }
 
@@ -491,9 +422,15 @@ function invalidate(runtime: Runtime, reason: string, { draft = false } = {}) {
   if (runtime.preview) runtime.preview = stalePreview(runtime.preview, reason);
 }
 
+// A new draft opened after cancellation does not inherit the trimmed overlay's replay origin.
+function editingRetainedOverlay(runtime: Runtime) {
+  return !!runtime.cursorState.draft && !!runtime.draft
+    && (!runtime.cursorState.draft.historyBaseSequenceData || !!runtime.draft.historyBaseSequenceData);
+}
+
 function requiresDraftResolution(runtime: Runtime) {
   // Retained overlays remain history navigation until a new content step exists.
-  return !!runtime.draft && (runtime.pending.length > 0 || !runtime.cursorState.draft);
+  return !!runtime.draft && (runtime.pending.length > 0 || !editingRetainedOverlay(runtime));
 }
 
 function noDraft(runtime: Pick<Runtime, 'draft'>) {
@@ -507,6 +444,7 @@ function requireActiveDraft(draft: Runtime['draft'], targetId: unknown): asserts
 
 function nextId(runtime: Runtime) {
   const used = new Set([...entriesOf(runtime.history), ...runtime.pending.map(step => step.entry)].map(entry => entry.id));
+  for (const state of runtime.history.retainedStates ?? []) if (state.entryId) used.add(state.entryId);
   let id;
   do { id = `step-${runtime.serial++}`; } while (used.has(id));
   return id;
@@ -534,13 +472,14 @@ function discardDraft(runtime: Runtime, history: ValidatedHistory) {
 
 // Materialize from the frozen base runtime, then assign into the Immer draft:
 // reading history through a draft would leak draft proxies into retained states.
-function atSavedCursor(runtime: Runtime, cursor: number) {
-  // Entry identity survives cursor shifts after trimming, but not a replacement redo branch.
-  return runtime.savedHistoryEntryId != null && historyEntry(runtime.history, cursor)?.id === runtime.savedHistoryEntryId;
+function atSavedCursor(runtime: Runtime, cursor: number, overlay = false) {
+  // The same retained entry may be saved with its draft active or cancelled.
+  return runtime.savedHistoryEntryId != null && historyEntry(runtime.history, cursor)?.id === runtime.savedHistoryEntryId
+    && !!runtime.savedMaterialState?.draft === overlay;
 }
 
-function dirtyAtCursor(runtime: Runtime, cursor: number) {
-  if (atSavedCursor(runtime, cursor)) return false;
+function dirtyAtCursor(runtime: Runtime, cursor: number, overlay = false) {
+  if (runtime.savedHistoryEntryId != null) return !atSavedCursor(runtime, cursor, overlay);
   if (runtime.draftBase?.cursor === cursor) return runtime.draftBase.dirty;
   return cursor !== runtime.history.cursor || runtime.dirty;
 }
@@ -560,7 +499,7 @@ function activateState(next: Runtime, from: Runtime, index: number, history: Val
   const pendingTarget = from.pending.length > 0 && index > from.history.cursor;
   next.cursorState = pendingTarget ? from.cursorState : stored;
   next.boundary = true;
-  next.dirty = requiresDraftResolution(next) || dirtyAtCursor(from, index);
+  next.dirty = requiresDraftResolution(next) || dirtyAtCursor(from, index, !!restoredDraft);
   invalidate(next, 'jump', { draft: true });
 }
 
@@ -609,17 +548,17 @@ function runtimeSnapshot(runtime: Runtime) {
   const visible = visibleEntries(runtime);
   const warnings = nativeStorageWarnings(runtime.attachments);
   // Entry metadata is frozen and shared; only the internal change/inverse are hidden.
-  const publicEntry = ({ change: _change, inverse: _inverse, ...metadata }: ValidatedEntry) => metadata;
-  const cursor = runtime.history.cursor + (runtime.pending.length ? runtime.pendingCursor + 1 : 0);
+  const currentBase = baseState(runtime);
+  const { cursor } = currentBase;
   const needsResolution = requiresDraftResolution(runtime);
-  const history = { entries: visible.map(publicEntry), cursor,
+  const history = { entries: visible.map(entryMetadata), cursor,
     canUndo: cursor > (needsResolution ? runtime.history.cursor : 0),
     canRedo: cursor < visible.length - 1 && (!needsResolution || runtime.pending.length > 0),
     requiresDraftResolution: needsResolution,
     limit: runtime.history.limit, trimmedCount: runtime.history.trimmedCount,
     earliest: committed[0] ? { id: committed[0].id, title: displayLabel(committed[0], runtime.project), timestamp: committed[0].timestamp } : null };
   return freeze({ project: runtime.project, history, taskDraft: runtime.taskDraft, draft: runtime.draft, descriptionDraft: runtime.descriptionDraft, preview: publicPreview(runtime.preview),
-    baseState: baseState(runtime), dirty: runtime.dirty || runtime.descriptionDraft !== null, savedRevision: runtime.savedRevision, savedBaseState: runtime.savedBaseState, savedHistoryEntryId: runtime.savedHistoryEntryId, warnings }, true);
+    baseState: currentBase, dirty: runtime.dirty || runtime.descriptionDraft !== null, savedRevision: runtime.savedRevision, savedBaseState: runtime.savedBaseState, savedHistoryEntryId: runtime.savedHistoryEntryId, warnings }, true);
   }
 
 export function createCollabController(options: ControllerOptions = {}) {
@@ -690,7 +629,9 @@ function controllerFromRuntime(initial: Runtime, now: () => number, applyCandida
           case 'updateTaskDraft': {
             const previous = next.taskDraft;
             const targetSourceId = command.targetSourceId === undefined ? previous?.targetSourceId ?? null : command.targetSourceId;
-            requireCore(targetSourceId === null || next.project.strategy.sources.some(source => source.id === targetSourceId), 'STEP_NOT_FOUND', 'Task target must exist');
+            if (targetSourceId !== null && !next.project.strategy.sources.some(source => source.id === targetSourceId)) {
+              throw businessError('STEP_NOT_FOUND', { v0: displayId(targetSourceId) });
+            }
             requireCore(!previous || previous.targetSourceId === targetSourceId, 'TASK_DRAFT_ACTIVE', 'Abandon or confirm the current task before changing its target');
             const method = command.method ?? previous?.method ?? '';
             const retained = { ...(previous?.method === method ? previous.parameters : {}) };
@@ -759,7 +700,7 @@ function controllerFromRuntime(initial: Runtime, now: () => number, applyCandida
         case 'beginDraft': {
           noDraft(next);
           const target = next.project.strategy.sequences.find(sequence => sequence.id === command.targetId);
-          if (!target) throw businessError('MISSING_TARGET', { v0: command.targetId });
+          if (!target) throw businessError('MISSING_TARGET', { v0: displayId(command.targetId) });
           requireCore(commandFields(command.sequenceData) && typeof command.sequenceData.sequence === 'string',
             'INVALID_EDIT', 'beginDraft needs complete OVE sequenceData');
           const sequenceData = readSequenceData(command.sequenceData);
@@ -775,37 +716,21 @@ function controllerFromRuntime(initial: Runtime, now: () => number, applyCandida
           if (next.draft) requireActiveDraft(next.draft, command.targetId);
           const baseline = next.draft?.sequenceData || readSequenceData(command.baseSequenceData);
           requireCore(baseline, 'INVALID_EDIT_BASELINE', 'Annotation visibility needs the target sequence data');
-          const after = withAnnotationsHidden(baseline, command.annotationIds, command.hidden);
-          // The preceding visibility parser validated the nonempty, unique scalar ID array.
-          const ids = new Set((command.annotationIds as import('@molbench/protocol/schema').Identifier[]).map(String));
-          const events = visibilityCollections.flatMap(collection => {
-            const update = annotationList(after[collection]).filter(annotation => ids.has(String(annotation.id)));
-            return update.length ? [normalizeEditEvent({ kind: 'annotations', collection, update })] : [];
-          });
+          const { after, updates } = annotationVisibilityChange(baseline, command.annotationIds, command.hidden);
+          const events = updates.map(update => normalizeEditEvent(update));
           const event = normalizeEffectiveEdit(baseline, after, { type: 'feature', events });
           if (!event) break;
           if (next.draft) {
-            requireActiveDraft(next.draft, command.targetId);
             recordDraftStep(next, next.draft, event, actor, timestamp, command, beforeState, commandType);
             break;
           }
-          const consent = historyConsent(next, command);
-          requireHistoryConsent(next.history, 1, consent);
           writeInPlaceSequenceData(next.project, command.targetId, event.after);
-          const afterState = storedState({ project: snapshot(next.project), draft: null });
           // The in-place writer just found this ID in the validated numeric node bank.
-          const entry = entryFor(next, { title: event.title, actor, targetId: command.targetId as number, boundary: true }, timestamp);
-          appendSteps(prepareHistory(next.history), [{ entry: { ...entry, hasDraft: false, editType: event.type },
-            change: diffState(beforeState, afterState, 'State'), inverse: diffState(afterState, beforeState, 'State') }],
-          { consent, baseState: beforeState, materializeAt: (index: number) => stateAt(history, index) });
-          next.cursorState = afterState;
-          next.revision += 1;
-          next.boundary = true;
-          next.dirty = true;
-          invalidate(next, command.type);
+          appendInPlaceEdit(next, beforeState, command.targetId as number, event, actor, timestamp, command, commandType);
           break;
         }
         case 'recordEdit': {
+          if (command.direct === true) noDraft(next);
           const baseline = next.draft?.sequenceData || (command.baseSequenceData ? readSequenceData(command.baseSequenceData) : projectSequenceData(next.project, command.targetId));
           if (next.draft) requireActiveDraft(next.draft, command.targetId);
           requireCore(command.sequenceData === undefined && command.event === undefined
@@ -818,7 +743,7 @@ function controllerFromRuntime(initial: Runtime, now: () => number, applyCandida
           if (!event) break;
           if (!next.draft) {
             const target = next.project.strategy.sequences.find(sequence => sequence.id === command.targetId);
-            if (!target) throw businessError('MISSING_TARGET', { v0: command.targetId });
+            if (!target) throw businessError('MISSING_TARGET', { v0: displayId(command.targetId) });
             const sequenceData = normalizeSequenceData(baseline);
             next.draftBase = { project: snapshot(next.project), cursor: next.history.cursor, dirty: next.dirty };
             next.draft = { targetId: target.id, actor, startedAt: timestamp,
@@ -841,11 +766,12 @@ function controllerFromRuntime(initial: Runtime, now: () => number, applyCandida
           break;
         }
         case 'recordPrimerEdit': {
+          if (command.direct === true) noDraft(next);
           // Open and record atomically: cancelled history consent must not leave an empty draft.
-          if (!next.draft && command.baseSequenceData) {
+          if (!next.draft && (command.baseSequenceData || command.direct === true)) {
             const target = next.project.strategy.sequences.find(sequence => sequence.id === command.targetId);
-            if (!target) throw businessError('MISSING_TARGET', { v0: command.targetId });
-            const sequenceData = readSequenceData(command.baseSequenceData);
+            if (!target) throw businessError('MISSING_TARGET', { v0: displayId(command.targetId) });
+            const sequenceData = command.baseSequenceData ? readSequenceData(command.baseSequenceData) : projectSequenceData(runtime.project, target.id);
             next.draftBase = { project: snapshot(next.project), cursor: next.history.cursor, dirty: next.dirty };
             next.draft = { targetId: target.id, actor, startedAt: timestamp,
               originEntryId: historyEntry(next.history, next.history.cursor).id,
@@ -872,9 +798,9 @@ function controllerFromRuntime(initial: Runtime, now: () => number, applyCandida
           break;
         }
         case 'jump': {
-          if (!(typeof command.cursor === 'number' && Number.isInteger(command.cursor) && command.cursor >= 0 && command.cursor < visibleEntries(next).length)) throw businessError('INVALID_HISTORY_CURSOR', { v0: command.cursor });
+          if (!(typeof command.cursor === 'number' && Number.isInteger(command.cursor) && command.cursor >= 0 && command.cursor < visibleEntries(next).length)) throw businessError('INVALID_HISTORY_CURSOR', { v0: displayId(command.cursor) });
           if (next.pending.length && command.cursor === next.history.cursor && next.draft) {
-            if (runtime.cursorState.draft) activateState(next, runtime, command.cursor, history);
+            if (editingRetainedOverlay(runtime)) activateState(next, runtime, command.cursor, history);
             else {
               next.draft.sequenceData = next.draft.baseSequenceData;
               next.draft.events = [];
@@ -882,7 +808,7 @@ function controllerFromRuntime(initial: Runtime, now: () => number, applyCandida
             }
             next.pendingCursor = -1;
             requireCore(next.draftBase, 'DANGLING_DRAFT_BASELINE', 'Active draft needs its retained project baseline');
-            next.dirty = dirtyAtCursor(runtime, command.cursor);
+            next.dirty = dirtyAtCursor(runtime, command.cursor, editingRetainedOverlay(runtime));
             next.boundary = true;
             invalidate(next, 'jumpDraft', { draft: true });
             break;
@@ -910,18 +836,51 @@ function controllerFromRuntime(initial: Runtime, now: () => number, applyCandida
     requireCore(typeof revision === 'number' && Number.isInteger(revision) && typeof historyEntryId === 'string',
       'INVALID_SAVE_RECEIPT', 'A save receipt needs its exported baseState and history entry');
     const savedIndex = visibleEntries(runtime).findIndex(entry => entry.id === historyEntryId);
-    const savedContent = materialState ?? (savedIndex >= 0 ? getStateAt(savedIndex) : null);
+    const savedContent = materialState ?? (sameRevision(baseState(runtime), savedBaseState)
+      ? { project: runtime.project, draft: runtime.draft } : savedIndex >= 0 ? getStateAt(savedIndex) : null);
     return transact(next => {
       next.savedMaterialState = savedContent ? storedState(savedContent) : null;
       next.savedRevision = revision;
       next.savedBaseState = copy(savedBaseState);
       next.savedHistoryEntryId = historyEntryId;
-      next.dirty = visibleEntries(next)[baseState(next).cursor]?.id !== historyEntryId;
+      next.dirty = next.pendingCursor >= 0 || !atSavedCursor(next, next.history.cursor, editingRetainedOverlay(next));
       if (next.draftBase) next.draftBase.dirty = !atSavedCursor(next, next.draftBase.cursor);
     });
   }
 
+  function appendInPlaceEdit(next: Runtime, beforeState: ValidatedState, targetId: number, event: Pick<EditStep, 'title' | 'type'>,
+    actor: string, timestamp: number, command: Record<string, unknown>, commandType: string) {
+    const afterState = storedState({ project: snapshot(next.project), draft: null });
+    const entry = entryFor(next, { title: event.title, actor, targetId, boundary: true }, timestamp);
+    const history = prepareHistory();
+    appendSteps(prepareHistory(next.history), [{ entry: { ...entry, hasDraft: false, editType: event.type },
+      change: diffState(beforeState, afterState, 'State'), inverse: diffState(afterState, beforeState, 'State') }],
+    { consent: historyConsent(next, command), baseState: beforeState, materializeAt: index => stateAt(history, index) });
+    next.cursorState = afterState;
+    next.revision += 1;
+    next.boundary = true;
+    next.dirty = true;
+    invalidate(next, commandType);
+  }
+
   function recordDraftStep(next: Runtime, draft: ControllerDraft, event: NonNullable<ReturnType<typeof normalizeEffectiveEdit>> | (Extract<EditStep, { kind: 'primer' }> & { type: string; before: CheckedContent; after: CheckedContent }), actor: string, timestamp: number, command: Record<string, unknown>, beforeState: ValidatedState, commandType: string) {
+    draft.sequenceData = event.after;
+    // Live events retain the before/after data needed to preserve primer identities.
+    draft.events.push({ ...event, actor, timestamp });
+    if (command.direct === true && commandType !== 'setAnnotationsHidden') {
+      const { project, affectedSteps } = projectDraft(draft, command.detachReference === true);
+      const pending = new Set(runtime.project.pendingRecompute);
+      requireInputImpactConsent(affectedSteps.filter(step => !pending.has(step.sourceId)), command.confirmAffectedSteps);
+      next.draft = null;
+      next.draftBase = null;
+      if (commandType === 'recordPrimerEdit' && equal(project, runtime.project)) {
+        next.boundary = runtime.boundary;
+        return;
+      }
+      next.project = project;
+      appendInPlaceEdit(next, beforeState, draft.targetId, event, actor, timestamp, command, commandType);
+      return;
+    }
     requireHistoryConsent(next.history, 0, historyConsent(next, { ...command, allowTrim: true }));
     if (!(next.pendingCursor === next.pending.length - 1 || command.allowTruncate)) {
       const futureCount = next.pending.length - 1 - next.pendingCursor;
@@ -930,10 +889,7 @@ function controllerFromRuntime(initial: Runtime, now: () => number, applyCandida
     next.pending = next.pending.slice(0, next.pendingCursor + 1);
     assertContentEditable(next.project, draft.targetId, draft.baseSequenceData, event.after,
       { independent: next.envelope.document?.kind === 'molecule', staging: true });
-    draft.sequenceData = event.after;
-    // Live events keep OVE before/after for confirm-time primer preservation;
-    // stored states strip them (timeline.storedDraft) and checks are derived.
-    draft.events.push({ ...event, actor, timestamp });
+
     const afterState = storedState({ project: snapshot(next.project), draft: snapshot(draft) });
     const entry = entryFor(next, { title: event.title, actor, targetId: draft.targetId }, timestamp);
     next.pending.push({ entry: { ...entry, hasDraft: true, editType: event.type },
@@ -986,20 +942,24 @@ function controllerFromRuntime(initial: Runtime, now: () => number, applyCandida
 
   function previewDraft(command: CandidateCommand = {}) {
     const currentBase = baseState(runtime);
-    if (!(!command.baseState || equal(command.baseState, currentBase))) throw businessError('STALE_PREVIEW');
+    if (command.baseState && !sameRevision(command.baseState, currentBase)) throw businessError('STALE_PREVIEW');
     requireActiveDraft(runtime.draft, command.targetId);
-    const draft = runtime.draft;
+    const projection = projectDraft(runtime.draft, command.detachReference);
+    const candidate = draftPreviewCandidate({
+      candidateId: command.candidateId || `draft-${++candidateSerial}`,
+      targetId: runtime.draft.targetId, draftVersion: runtime.draftVersion, ...projection,
+    });
+    return storePreview({ baseState: currentBase, method: 'Finalize draft', candidates: [{ ...candidate, historyImpact: historyImpact(getState().history, candidate) }] });
+  }
+
+  function projectDraft(draft: ControllerDraft, detachReference = false) {
     if (!(hasSequenceEdit(draft) || draft.primerChanges?.length)) throw businessError('EMPTY_DRAFT');
     const proposal = buildPrimerProposals(runtime.project.strategy,
       draft.sequenceData, draft.baseSequenceData, draft.primerChanges);
     const derived = hasSequenceEdit(draft) ? proposal : { newPrimers: proposal.newPrimers || [] };
-    const { project, outputId } = confirmSequenceDraft(runtime.project, draft, derived, { basisHistoryId: draft.originEntryId, independent: runtime.envelope.document?.kind === 'molecule', detachReference: command.detachReference });
-    const candidate = draftPreviewCandidate({
-      candidateId: command.candidateId || `draft-${++candidateSerial}`,
-      targetId: draft.targetId, outputId, draftVersion: runtime.draftVersion, project,
-      affectedSteps: biologicalContentChanged(draft.baseSequenceData, draft.sequenceData) ? inputImpact(runtime.project, [draft.targetId]) : [],
-    });
-    return storePreview({ baseState: currentBase, method: 'Finalize draft', candidates: [{ ...candidate, historyImpact: historyImpact(getState().history, candidate) }] });
+    const { project, outputId } = confirmSequenceDraft(runtime.project, draft, derived, { basisHistoryId: draft.originEntryId, independent: runtime.envelope.document?.kind === 'molecule', detachReference });
+    const affectedSteps = biologicalContentChanged(draft.baseSequenceData, draft.sequenceData) ? inputImpact(runtime.project, [draft.targetId]) : [];
+    return { project, outputId, affectedSteps };
   }
 
   function previewOpenProject(command: CandidateCommand = {}) {
@@ -1018,8 +978,8 @@ function controllerFromRuntime(initial: Runtime, now: () => number, applyCandida
   }
 
   function selectedCandidate(current: Runtime, command: { candidateId?: unknown; baseState?: unknown }) {
-    if (!(current.preview?.status === 'ready' && equal(current.preview.baseState, baseState(current)))) throw businessError('STALE_PREVIEW');
-    if (command.baseState) if (!(equal(command.baseState, baseState(current)))) throw businessError('STALE_PREVIEW');
+    if (!(current.preview?.status === 'ready' && sameRevision(current.preview.baseState, baseState(current)))) throw businessError('STALE_PREVIEW');
+    if (command.baseState && !sameRevision(command.baseState, baseState(current))) throw businessError('STALE_PREVIEW');
     if (!(typeof command.candidateId === 'string')) throw businessError('CANDIDATE_REQUIRED');
     const index = current.preview.candidates.findIndex((item) => item.candidateId === command.candidateId);
     const candidate = current.preview.candidates[index];
@@ -1237,6 +1197,7 @@ function controllerFromRuntime(initial: Runtime, now: () => number, applyCandida
     if (requiresDraftResolution(runtime)) noDraft(runtime);
     prepareHistory();
     const envelope = { ...copy(runtime.envelope), project: copy(runtime.project), history: copy(runtime.history),
+      ...(!runtime.draft && runtime.cursorState.draft ? { baselineDraftDismissed: true } : {}),
       attachments: readNativeAttachments(() => Object.values(runtime.attachments).map(item => nativeAttachment(item, { preserveCorrupt: true }))) };
     const { document: _document, recovery: _recovery, ...checked } = validateEnvelope(envelope);
     return Object.hasOwn(envelope, 'document') ? { ...checked, document: envelope.document } : checked;

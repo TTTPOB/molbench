@@ -1,3 +1,4 @@
+import { DirectionField } from '../form/DirectionField';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type { InjectedFormProps, WrappedFieldProps } from 'redux-form';
 import type { TextFieldProps } from '@mui/material';
@@ -6,19 +7,20 @@ import type { FeatureEditorValues, FeatureSubmitProps, FeatureCoordinateEdge, Fe
 import { CoordinateError } from '@molbench/protocol/coordinates';
 
 import { useSelector } from 'react-redux';
+import { isEqual } from 'lodash-es';
 import { Field, getFormValues, reduxForm, SubmissionError } from 'redux-form';
 import { errorDisplayMessage, useTranslation } from '@molbench/i18n';
 import { fromDisplay, toDisplay } from '@molbench/utils/coordinates';
 import { getFeatureToColorMap, getFeatureTypes } from '@molbench/utils/annotatedSequence';
 import {
   Accordion, AccordionDetails, AccordionSummary, Alert, Autocomplete, Box, Button,
-  Checkbox, Divider, FormControlLabel, MenuItem, Stack, TextField, Typography,
+  Checkbox, Divider, FormControlLabel, Stack, TextField, Typography,
 } from '@mui/material';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import WorkbenchDialog from '../dialogs/WorkbenchDialog.tsx';
 import {
   FEATURE_FORM, featureInitialValues, featureLength, featureSequenceLength,
-  formatFeatureCoordinate, parseFeatureCoordinate, setFirstQualifier, submitFeature, validateFeature,
+  formatFeatureCoordinate, parseFeatureCoordinate, qualifierIssues, setFirstQualifier, submitFeature, validateFeature,
 } from './featureEditorLogic.ts';
 
 type FeatureLabels = Record<string, string>;
@@ -32,7 +34,13 @@ export type FeatureEditorDialogProps = FeatureSubmitProps & {
   annotationTypePlural?: 'features'; upsertAnnotation?: FeatureSubmitProps['upsertFeature']; renderLocations?: boolean;
 };
 type FeatureFieldProps = FeatureEditorDialogProps & InjectedFormProps<FeatureEditorValues, FeatureEditorDialogProps, FeatureValidationError>;
+type Issues = ReturnType<typeof qualifierIssues>;
+function feedback(issues: Issues, labels: FeatureLabels) {
+  return { error: issues.some(issue => issue.blocking),
+    helperText: [...new Set(issues.map(issue => labels[issue.message]))].join(' ') || undefined };
+}
 type JsonEditorProps = {
+  error?: boolean;
   label: string; value: unknown; onChange: (value: Record<string, unknown>) => void | boolean;
   disabled?: boolean; onError: (invalid: boolean) => void; errorMessage: string; helperText?: string;
 };
@@ -46,7 +54,7 @@ function MuiField({ input, meta, errorText, ...props }: WrappedFieldProps & Text
   return <TextField {...input} {...props} value={input.value ?? ''} error={!!error} helperText={error ? errorText[error] || error : props.helperText} />;
 }
 
-function JsonEditor({ label, value, onChange, disabled, onError, errorMessage, helperText }: JsonEditorProps) {
+function JsonEditor({ label, value, onChange, disabled, onError, errorMessage, helperText, error }: JsonEditorProps) {
   const [text, setText] = useState(() => JSON.stringify(value ?? {}, null, 2));
   const [invalid, setInvalid] = useState(false);
   const serialized = JSON.stringify(value ?? {});
@@ -60,7 +68,7 @@ function JsonEditor({ label, value, onChange, disabled, onError, errorMessage, h
     }
   }, [serialized, value, onError]);
   return <TextField label={label} value={text} disabled={disabled} multiline minRows={3} maxRows={12} fullWidth
-    error={invalid} helperText={invalid ? errorMessage : helperText}
+    error={invalid || error} helperText={invalid ? errorMessage : helperText}
     onChange={event => {
       const nextText = event.target.value;
       setText(nextText);
@@ -73,10 +81,11 @@ function JsonEditor({ label, value, onChange, disabled, onError, errorMessage, h
     }} />;
 }
 
-function NotesEditor({ notes, change, disabled, labels, onJsonError }: { notes: FeatureEditorValues['notes']; change: FeatureFieldProps['change']; disabled: boolean; labels: FeatureLabels; onJsonError: (invalid: boolean) => void }) {
+function NotesEditor({ notes, change, disabled, labels, onJsonError, issues }: { issues: Issues; notes: FeatureEditorValues['notes']; change: FeatureFieldProps['change']; disabled: boolean; labels: FeatureLabels; onJsonError: (invalid: boolean) => void }) {
   const stringNotes = (value: unknown): value is Record<string, string[]> => isObject(value) && Object.values(value).every(values => Array.isArray(values) && values.every(item => typeof item === 'string'));
-  const raw = !stringNotes(notes);
-  if (raw) return <JsonEditor label={labels.rawNotes} value={notes} onChange={next => change('notes', next)}
+  const [startedRaw] = useState(!stringNotes(notes));
+  const raw = startedRaw || !stringNotes(notes);
+  if (raw) return <JsonEditor label={labels.rawNotes} {...feedback(issues, labels)} value={notes} onChange={next => change('notes', next)}
     disabled={disabled} onError={onJsonError} errorMessage={labels.invalidJson} />;
   return <Stack spacing={1.5}>
     {Object.entries(notes).map(([key, values], keyIndex) => <Box key={key} sx={{ borderLeft: 2, borderColor: 'divider', pl: 1.5 }}>
@@ -94,9 +103,14 @@ function NotesEditor({ notes, change, disabled, labels, onJsonError }: { notes: 
       </Stack>
       {values.map((value, index) => <Stack key={index} direction="row" spacing={1} sx={{ mt: 1 }}>
         <TextField label={`${key} ${labels.value} ${index + 1}`} value={value} disabled={disabled} multiline fullWidth size="small"
+          {...feedback(issues.filter(issue => issue.key === key && issue.index === index), labels)}
           onChange={event => change('notes', { ...notes, [key]: values.map((old, i) => i === index ? event.target.value : old) })} />
         <Button disabled={disabled} sx={{ flexShrink: 0, whiteSpace: 'nowrap' }} aria-label={`${labels.remove} ${key} ${labels.value} ${index + 1}`}
-          onClick={() => change('notes', { ...notes, [key]: values.filter((_, i) => i !== index) })}>{labels.remove}</Button>
+          onClick={() => {
+            const next = { ...notes, [key]: values.filter((_, i) => i !== index) };
+            if (!next[key].length && (key === 'codon_start' || key === 'transl_table')) delete next[key];
+            change('notes', next);
+          }}>{labels.remove}</Button>
       </Stack>)}
       <Button disabled={disabled} size="small" onClick={() => change('notes', { ...notes, [key]: [...values, ''] })}>{labels.addValue}</Button>
     </Box>)}
@@ -119,6 +133,8 @@ export function FeatureEditorFields(props: FeatureFieldProps) {
   const strandIntent = useRef<-1 | 1 | undefined>(undefined);
   const disabled = !!readOnly || saving || submitting;
   const notes = values.notes ?? {};
+  const issues = qualifierIssues(values, initialValues);
+  const extraFeedback = feedback(issues.filter(issue => issue.source === 'extra'), labels);
   const locations = values.locations || [];
   const joined = locations.length > 0;
   const isProtein = !!sequenceData.isProtein;
@@ -144,11 +160,11 @@ export function FeatureEditorFields(props: FeatureFieldProps) {
     format={(value: number | '' | null | undefined) => formatFeatureCoordinate(value, edge, isProtein)}
     parse={(value: string) => parseFeatureCoordinate(value, edge, isProtein)}
     inputProps={{ style: { textAlign: 'right' }, min: 1, max: isProtein ? Math.ceil(featureSequenceLength(sequenceData) / 3) : featureSequenceLength(sequenceData), step: 1 }} />;
+  const sourceOf = (key: string) => key !== 'translation' && notes[key] === undefined && values[key] !== undefined ? 'extra' : 'notes';
   const firstQualifier = (key: string) => {
-    const qualifier: unknown = notes[key];
-    const first: unknown = typeof qualifier === 'string' ? qualifier[0]
-      : Array.isArray(qualifier) ? qualifier[0] : isObject(qualifier) ? qualifier['0'] : undefined;
-    return typeof first === 'string' ? first : '';
+    const raw = sourceOf(key) === 'extra' ? values[key] : notes[key];
+    const first = Array.isArray(raw) ? raw[0] : raw;
+    return typeof first === 'string' || typeof first === 'number' ? String(first) : JSON.stringify(first) ?? '';
   };
   // Blueprint-only modal options are deliberately not forwarded to MUI Dialog.
   const { title, isOpen, onClose, width, height, isDraggable, canOutsideClickClose, canEscapeKeyClose,
@@ -157,11 +173,10 @@ export function FeatureEditorFields(props: FeatureFieldProps) {
     title={title || (initialValues.id != null ? labels.titleEdit : labels.titleNew)}
     onClose={close} closeDisabled={saving} hideCloseButton={isCloseButtonShown === false}
     disableEscapeKeyDown={saving || canEscapeKeyClose === false} maxWidth={muiDialogProps.maxWidth || 'md'}
-    actions={<>
-      {!readOnly && <Typography variant="body2" color="text.secondary" sx={{ flex: 1 }}>{labels.draft}</Typography>}
+    actions={<Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'flex-end', gap: 1, width: '100%' }}>
       <Button onClick={close} disabled={saving}>{readOnly ? labels.close : labels.cancel}</Button>
-      {!readOnly && <Button variant="contained" disabled={disabled || hasJsonErrors} onClick={save}>{labels.save}</Button>}
-    </>}>
+      {!readOnly && <Button variant="contained" disabled={disabled || hasJsonErrors || issues.some(issue => issue.blocking)} onClick={save}>{labels.save}</Button>}
+    </Box>}>
     <Box component="form" onSubmit={save} noValidate>
       <Stack spacing={2.25}>
         {typeof readOnly === 'string' && <Alert severity="info">{readOnly}</Alert>}
@@ -178,19 +193,21 @@ export function FeatureEditorFields(props: FeatureFieldProps) {
             <Field name="color" component={MuiField} errorText={labels} label={labels.color} disabled={disabled} size="small" fullWidth helperText={colors[values.type || ''] || ' '}/>
           </Box>
         </Stack>
-        {!isProtein && <TextField select label={labels.direction} value={values.strand === 0 ? 'UNSTRANDED' : allowMultipleFeatureDirections || initialValues.arrowheadType === 'NONE' ? values.arrowheadType : values.forward ? 'TOP' : 'BOTTOM'}
-          disabled={disabled} size="small" onChange={event => {
-            const direction = event.target.value;
-            strandIntent.current = direction === 'UNSTRANDED' ? undefined : direction === 'BOTTOM' ? -1 : 1;
-            change('strand', direction === 'UNSTRANDED' ? 0 : direction === 'BOTTOM' ? -1 : 1);
-            change('arrowheadType', direction === 'UNSTRANDED' ? 'NONE' : direction);
-            change('forward', direction === 'UNSTRANDED' ? undefined : direction !== 'BOTTOM');
-            if (locations.length) change('locations', locations.map(part => ({ ...part, strand: direction === 'UNSTRANDED' ? 0 : direction === 'BOTTOM' ? -1 : 1 })));
-          }}>
-          <MenuItem value="TOP">{labels.positive}</MenuItem><MenuItem value="BOTTOM">{labels.negative}</MenuItem>
-          <MenuItem value="UNSTRANDED">{labels.unstranded}</MenuItem>
-          {(allowMultipleFeatureDirections || initialValues.arrowheadType === 'NONE') && <MenuItem value="NONE">{labels.none}</MenuItem>}
-        </TextField>}
+        {!isProtein && <DirectionField label={labels.direction} value={values.strand === 0 ? 'UNSTRANDED' : allowMultipleFeatureDirections || initialValues.arrowheadType === 'NONE' ? values.arrowheadType : values.forward ? 'TOP' : 'BOTTOM'}
+          options={[
+            { value: 'TOP', label: labels.positive, icon: 'forward' },
+            { value: 'BOTTOM', label: labels.negative, icon: 'reverse' },
+            { value: 'UNSTRANDED', label: labels.unstranded, icon: 'unstranded' },
+            ...(allowMultipleFeatureDirections || initialValues.arrowheadType === 'NONE' ? [{ value: 'NONE', label: labels.none, icon: 'hidden' as const }] : []),
+          ]}
+          disabled={disabled} onChange={direction => {
+            const strand = direction === 'UNSTRANDED' ? 0 : direction === 'BOTTOM' ? -1 : 1;
+            strandIntent.current = strand || undefined;
+            change('strand', strand);
+            change('arrowheadType', strand === 0 ? 'NONE' : direction);
+            change('forward', strand === 0 ? undefined : strand === 1);
+            if (locations.length) change('locations', locations.map(part => ({ ...part, strand })));
+          }} />}
         <Divider />
         <Typography variant="subtitle2">{labels.positions}</Typography>
         <Typography variant="body2" color="text.secondary">{isProtein ? labels.proteinCoordinates : labels.coordinates}</Typography>
@@ -220,31 +237,42 @@ export function FeatureEditorFields(props: FeatureFieldProps) {
         }}>{labels.addSpan}</Button>}
         <Typography variant="body2" color="text.secondary">{labels.length}: {length ?? '—'} {isProtein ? 'nt' : 'bp'}</Typography>
         <Divider />
-        <Typography variant="subtitle2">{labels.notes}</Typography>
-        <NotesEditor notes={notes} change={change} disabled={disabled} labels={labels}
-          onJsonError={invalid => setJsonErrors(old => old.notes === invalid ? old : { ...old, notes: invalid })} />
-        <Accordion disableGutters defaultExpanded={initialValues.type === 'CDS'} elevation={0} sx={{ border: 1, borderColor: 'divider', '&:before': { display: 'none' } }}>
+        <Accordion disableGutters key={String(values.type === 'CDS')} defaultExpanded={values.type === 'CDS'} elevation={0} sx={{ border: 1, borderColor: 'divider', '&:before': { display: 'none' } }}>
           <AccordionSummary expandIcon={<ExpandMoreIcon />}><Typography variant="subtitle2">{labels.translation}</Typography></AccordionSummary>
           <AccordionDetails><Stack spacing={1.5}>
             <Typography variant="body2" color="text.secondary">{labels.translationHint}</Typography>
             {['codon_start', 'transl_table', 'translation'].map((key, index) => <TextField key={key}
               label={[labels.codon, labels.table, labels.translationValue][index]} value={firstQualifier(key)}
+              {...feedback(issues.filter(issue => issue.key === key && issue.source === sourceOf(key) && issue.index === 0), labels)}
               disabled={disabled || !isObject(notes)} multiline={key === 'translation'} size="small"
-              sx={key === 'translation' ? { width: '100%' } : { width: '22ch', maxWidth: '100%' }}
+              fullWidth
               inputProps={{ style: { textAlign: key === 'translation' ? 'left' : 'right' } }}
-              onChange={event => change('notes', setFirstQualifier(notes, key, event.target.value))} />)}
+              onChange={event => {
+                const text = event.target.value;
+                if (sourceOf(key) === 'notes') change('notes', setFirstQualifier(notes, key, text));
+                else {
+                  const previous = values[key];
+                  const tail = Array.isArray(previous) ? previous.slice(1) : [];
+                  change(key, text ? (Array.isArray(previous) ? [text, ...tail] : text) : tail.length ? tail : undefined);
+                }
+              }} />)}
           </Stack></AccordionDetails>
         </Accordion>
+        <Typography variant="subtitle2">{labels.notes}</Typography>
+        <NotesEditor issues={issues.filter(issue => issue.source === 'notes')} notes={notes} change={change} disabled={disabled} labels={labels}
+          onJsonError={invalid => setJsonErrors(old => old.notes === invalid ? old : { ...old, notes: invalid })} />
         <Accordion disableGutters defaultExpanded={!!props.advancedDefaultOpen} elevation={0} sx={{ border: 1, borderColor: 'divider', '&:before': { display: 'none' } }}>
           <AccordionSummary expandIcon={<ExpandMoreIcon />}><Typography variant="subtitle2">{labels.advanced}</Typography></AccordionSummary>
           <AccordionDetails><Stack spacing={1.5}>
             <FormControlLabel label={labels.overlaps} control={<Checkbox checked={!!values.overlapsSelf} disabled={disabled}
               onChange={event => change('overlapsSelf', event.target.checked)} />} />
-            <JsonEditor label={labels.extra} value={extras} disabled={disabled} helperText={labels.extraHint} errorMessage={labels.invalidJson}
+            <JsonEditor label={labels.extra} value={extras} disabled={disabled} error={extraFeedback.error} helperText={extraFeedback.helperText ?? labels.extraHint} errorMessage={labels.invalidJson}
               onError={invalid => setJsonErrors(old => old.extra === invalid ? old : { ...old, extra: invalid })}
               onChange={next => {
-                if (Object.keys(next).some(key => managed.has(key))) return false;
-                for (const key of new Set([...Object.keys(extras), ...Object.keys(next)])) change(key, next[key]);
+                // Redux Form interprets dots and brackets as paths. Leave imported literal keys untouched.
+                const changed = [...new Set([...Object.keys(extras), ...Object.keys(next)])].filter(key => !isEqual(extras[key], next[key]));
+                if (changed.some(key => managed.has(key) || key.includes('.') || key.includes('['))) return false;
+                for (const key of changed) change(key, next[key]);
               }} />
           </Stack></AccordionDetails>
         </Accordion>

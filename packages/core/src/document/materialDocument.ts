@@ -1,4 +1,4 @@
-import type { ValidatedProject } from './projectEnvelope.ts';
+import type { ValidatedProject } from './projectModel.ts';
 
 type MaterialView = { kind: string; sequenceId?: number | null; name?: string | null };
 

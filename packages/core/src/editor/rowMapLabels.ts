@@ -1,10 +1,22 @@
+import { fitPrimerText } from './primerGeometry/primerLayout.ts';
 import type { Span } from '@molbench/protocol/schema';
 import { layoutMapPrimerSide, type MapPrimerInput } from './primerGeometry/mapPrimerLayout.ts';
 import { projectMapPrimerSymbols } from './primerGeometry/mapPrimerMarker.ts';
-import { annotationDisclosureSize, foldAnnotationLabels } from './annotationLabelLayout.ts';
+import { annotationDisclosureSize, foldAnnotationLabels, mapCountBadge } from './annotationLabelLayout.ts';
 import { primerLocationText } from './primerPresentation.ts';
-import type { GlyphEnv } from './rowGlyphs.ts';
-import type { RowGlyph, RowMapLabel, RowModel } from './rowLayout.ts';
+import type { GlyphEnv, RowGlyph } from './rowGlyphs.ts';
+
+export type RowMapLabel = {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+  showName: boolean;
+  disclosure: boolean;
+  printLabel?: { text: string; width: number; badge?: { text: string; width: number } };
+  items: { glyph: RowGlyph; anchorX: number; anchorY: number | null }[];
+};
+export type MapLegend = { y: number; lines: string[] };
 
 type MapItemData = {
   glyph: RowGlyph;
@@ -174,27 +186,53 @@ export function placeFeatureOverflow(labels: RowMapLabel[], hidden: RowGlyph[], 
   }
   return added;
 }
-/** Wrapped text lines naming every primer whose map name was replaced by a disclosure marker. */
+/** Break long mixed-language names at code points, including names with no spaces. */
+export function wrapMapText(text: string, available: number, metrics: Pick<GlyphEnv['metrics'], 'fontFamily' | 'fontSize' | 'textWidth'>): string[] {
+  if (!text) return [];
+  if (metrics.textWidth(text, metrics.fontFamily, metrics.fontSize) <= available) return [text];
+  const lines: string[] = [];
+  let line = '';
+  for (const character of text) {
+    if (line && metrics.textWidth(line + character, metrics.fontFamily, metrics.fontSize) > available) {
+      lines.push(line);
+      line = '';
+    }
+    line += character;
+  }
+  if (line) lines.push(line);
+  return lines;
+}
+
+/** Paper has no disclosure menu. Fit the summary and retain every full name below the map. */
 export function buildMapLegend(
-  mapLabels: RowMapLabel[], env: GlyphEnv, sourceSpan: Span, top: number
-): { legend: NonNullable<RowModel['mapLegend']>; added: number } | undefined {
+  mapLabels: RowMapLabel[], placed: RowGlyph[], env: GlyphEnv, sourceSpan: Span, top: number
+): { legend: MapLegend; added: number } | undefined {
   const { metrics, length, circular } = env;
   const lines: string[] = [];
   const available = (sourceSpan.end - sourceSpan.start) * metrics.charWidth;
-  for (const label of mapLabels.filter(item => item.disclosure)) {
-    for (const { glyph } of label.items) {
-      const location = glyph.paint?.templateLocation ?? glyph.ref.annotation.location;
-      const text = (glyph.ref.annotation.name ?? '') + ' (' + primerLocationText(location, { length, circular }) + ')';
-      let line = '';
-      for (const character of text) {
-        if (line && metrics.textWidth(line + character, metrics.fontFamily, metrics.fontSize) > available) {
-          lines.push(line);
-          line = '';
-        }
-        line += character;
-      }
-      if (line) lines.push(line);
+  const listed = new Map<string, RowGlyph>();
+  for (const glyph of placed) {
+    if (glyph.kind === 'annotation' && glyph.label.text && glyph.label.text !== glyph.ref.annotation.name) {
+      listed.set(glyph.key, glyph);
     }
+  }
+  for (const label of mapLabels) {
+    const first = label.items[0].glyph;
+    if (!label.disclosure && !listed.has(first.key) && first.label.width + 6 <= label.width) continue;
+    const count = label.items.length > 1 ? '+' + (label.items.length - 1) : '';
+    const badgeWidth = count ? Math.ceil(metrics.textWidth(count, metrics.fontFamily, metrics.fontSize)) + 2 * mapCountBadge.padding : 0;
+    const padding = first.kind === 'cutsite' ? 6 : 0;
+    const space = label.width - padding - (count ? badgeWidth + mapCountBadge.gap : 0);
+    const name = fitPrimerText(first.label.text, space, metrics.fontFamily, metrics.fontSize, metrics.textWidth);
+    label.printLabel = { ...name, badge: count ? {
+      text: count, width: badgeWidth,
+    } : undefined };
+    for (const { glyph } of label.items) listed.set(glyph.key, glyph);
+  }
+  for (const glyph of listed.values()) {
+    const location = glyph.paint?.templateLocation ?? glyph.ref.annotation.location;
+    const name = glyph.kind === 'cutsite' ? glyph.label.text : glyph.ref.annotation.name ?? '';
+    lines.push(...wrapMapText(name + ' (' + primerLocationText(location, { length, circular }) + ')', available, metrics));
   }
   if (!lines.length) return undefined;
   return { legend: { y: top + metrics.fontSize, lines }, added: (lines.length + 2) * metrics.fontSize * 1.4 };

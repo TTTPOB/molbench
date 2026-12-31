@@ -1,3 +1,5 @@
+import { hasUncommittedSequenceInput } from '../editor/editorComposition';
+
 export const fileShortcuts = [
   { id: 'save', combos: ['ctrl+s', 'meta+s'], label: 'Ctrl/Cmd+S' },
   { id: 'saveAs', combos: ['ctrl+shift+s', 'meta+shift+s'], label: 'Ctrl/Cmd+Shift+S' },
@@ -23,11 +25,16 @@ export const sequenceShortcuts = [
   { id: 'viewAlignments', combos: ["ctrl+\\","meta+\\"], label: 'Ctrl/Cmd+\\', panel: 'sequencing' },
 ];
 export const helpShortcuts = [{ id: 'help', combos: ['f2'], label: 'F2' }];
-export function acceptsSequenceShortcut(event: KeyboardEvent) {
+export function acceptsSequenceShortcut(event: KeyboardEvent, binding?: { readonly id: string }) {
+  if (event.isComposing || event.keyCode === 229 || event.getModifierState?.('AltGraph')
+    || document.querySelector('[role="dialog"], [role="alertdialog"], [aria-modal="true"], dialog[open], #sequenceInputBubble input')) return false;
   const target = event.target instanceof Element ? event.target : null;
-  return !event.isComposing && event.keyCode !== 229 && !event.getModifierState?.('AltGraph')
-    && !document.querySelector('[role="dialog"], [role="alertdialog"], #sequenceInputBubble input')
-    && (!target?.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"]')
-      || target?.matches('.clipboard')
-      || (target instanceof HTMLTextAreaElement && target.matches('textarea[data-collab-sequence-input]') && target.value === ''));
+  if (target?.matches('[data-main-find]')) {
+    if (hasUncommittedSequenceInput()) return false;
+    return binding?.id === 'find' || (target.matches('[data-main-find="hit"]')
+      && (binding?.id === 'newPrimer' || binding?.id === 'newFeature'));
+  }
+  return !target?.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"]')
+    || target.matches('.clipboard')
+    || (target instanceof HTMLTextAreaElement && target.matches('textarea[data-collab-sequence-input]') && target.value === '');
 }

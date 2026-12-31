@@ -2,56 +2,23 @@ import type { Annotation, Span } from '@molbench/protocol/schema';
 import { splitSpan, rangeLength, type CoordinateContext } from '@molbench/protocol/coordinates';
 import { cutsiteAnchor, type RowCutsite } from './cutsites.ts';
 import { mergeCutsiteLabels } from './cutsiteDisplay.ts';
-import type { TranslationKind } from './translations.ts';
 import orfFrameToColorMap from './orfFrameToColorMap.ts';
 import { isGoldenGateEnzyme } from './enzymeBadges.ts';
 import { getReverseComplementSequenceString } from '@molbench/utils/sequenceManipulation';
 import { displayPhosphorylation } from '@molbench/utils/sequenceEndDisplay';
 import { packAnnotationItems } from './primerGeometry/packAnnotationItems.ts';
-import { layoutPrimerGlyphs, layoutPrimerLabelHorizontal } from './primerGeometry/primerLayout.ts';
-import type { Column } from './projectDuplex.ts';
-import { appendAnnotationGlyph, appendPrimerGlyph, type GlyphEnv } from './rowGlyphs.ts';
+import { layoutPrimerLabelHorizontal } from './primerGeometry/primerLayout.ts';
+import { appendAnnotationGlyph, appendPrimerGlyph, type GlyphEnv, type RowGlyph } from './rowGlyphs.ts';
 import { annotationLabelLanes } from './annotationLabelLayout.ts';
 import { placeRowLabelGroups, prepareRowLabelGroups, type RowLabelGroup, type RowLabelPlacements } from './rowLabelGroups.ts';
 import {
-  buildMapLegend, placeFeatureOverflow, collectMapNamedItems, collectMapPrimerItems, layoutMapSides, placeMapSide, type MapSide
+  buildMapLegend, placeFeatureOverflow, collectMapNamedItems, collectMapPrimerItems, layoutMapSides, placeMapSide, type MapSide, type RowMapLabel, type MapLegend
 } from './rowMapLabels.ts';
 import type {
-  Analysis, AnnotationRef, Metrics, Rect, RowDisplay, TranslationSliver, PrimerPaint
+  Analysis, Metrics, Rect, RowDisplay, TranslationSliver
 } from './types.ts';
 
-export type PrimerGeometry = ReturnType<typeof layoutPrimerGlyphs>;
-export type TranslationResidue = {
-  sliver: TranslationSliver;
-  span: Span;
-  x: number;
-  width: number;
-  number?: { text: string; x: number; width: number };
-};
-
-export type RowGlyph = {
-  key: string;
-  ref: AnnotationRef;
-  xStart: number;
-  bounds: Rect;
-  paintRects: Rect[];
-  minimumDistance: number;
-  translationKind?: TranslationKind;
-  aminoAcidCount?: number;
-  forward: boolean;
-  segments: { span: Span; partIndex: number; strand: number }[];
-  label: { text: string; x: number; y: number; width: number; inside: boolean };
-  geometry?: PrimerGeometry;
-  paint?: PrimerPaint;
-  baseColumns?: (Column & { displayBase: string; x: number })[];
-  status?: string;
-  residues?: TranslationResidue[];
-  y: number;
-} & (
-  | { kind: 'cutsite'; cutsite: RowCutsite; cutsiteLabel: { background: Rect; badge?: Rect; emphasis: Rect } }
-  | { kind: 'annotation' | 'translation' | 'primer' | 'orf'; cutsite?: never; cutsiteLabel?: never }
-);
-export const cutsiteLabelStyle = { fontFamily: 'monospace', fontSize: 14, height: 18, padding: 3, radius: 3 } as const;
+export const cutsiteLabelStyle = { fontSize: 14, height: 18, padding: 3, radius: 3 } as const;
 export const cutMarkStyle = { width: 3, edge: 1, arrowHalfWidth: 4, arrowDepth: 5, arrowStroke: 2 } as const;
 export type CutsiteRowGeometry = {
   site: RowCutsite;
@@ -59,15 +26,6 @@ export type CutsiteRowGeometry = {
   connectors: { line: string; edge: string }[];
   recognition: Rect[];
   labelGuides: string[];
-};
-export type RowMapLabel = {
-  left: number;
-  top: number;
-  width: number;
-  height: number;
-  showName: boolean;
-  disclosure: boolean;
-  items: { glyph: RowGlyph; anchorX: number; anchorY: number | null }[];
 };
 export type RowTerminalHint = {
   col: number;
@@ -83,7 +41,7 @@ export type RowTerminalHints = {
 export type RowModel = {
   mapLabels?: RowMapLabel[];
   labelGroups: RowLabelGroup[];
-  mapLegend?: { y: number; lines: string[] };
+  mapLegend?: MapLegend;
   cutsiteOverlays: CutsiteRowGeometry[];
   number: number;
   sourceSpan: Span;
@@ -308,11 +266,11 @@ function selectVisibleAnnotations(analysis: Analysis, display: RowDisplay): Visi
 }
 
 /** Each visible translation with its slivers grouped by the row that holds them. */
-function groupTranslationsByRow(analysis: Analysis, display: RowDisplay, columns: number): TranslationRows {
+function groupTranslationsByRow(analysis: Analysis, display: RowDisplay, grid: RowGrid): TranslationRows {
   return analysis.translations.filter(track => isTranslationVisible(track, display)).map(track => {
     const byRow = new Map<number, TranslationSliver[]>();
     for (const sliver of track.slivers) {
-      const row = Math.floor(sliver.sequenceIndex / columns);
+      const row = grid.rowAt(sliver.sequenceIndex);
       const values = byRow.get(row) ?? [];
       values.push(sliver);
       byRow.set(row, values);
@@ -322,11 +280,29 @@ function groupTranslationsByRow(analysis: Analysis, display: RowDisplay, columns
   });
 }
 
+// Shift the grid, never the molecule. Disjoint and origin-crossing windows keep
+// their native rows so a shared row is still drawn only once, in window order.
+function rowGrid(length: number, columns: number, target?: Span) {
+  let origin = 0;
+  if (target) {
+    const size = target.end - target.start;
+    const capacity = Math.ceil(size / columns) * columns;
+    const start = target.start - Math.floor((capacity - size) / 2);
+    origin = Math.max(0, Math.min(start, length - capacity));
+  }
+  return {
+    count: Math.max(1, Math.ceil((length - origin) / columns)),
+    rowAt: (position: number) => Math.floor((position - origin) / columns),
+    startOf: (number: number) => origin + number * columns,
+  };
+}
+type RowGrid = ReturnType<typeof rowGrid>;
+
 /** Row numbers in the order they are produced: window order, de-duplicated. */
-function orderedRowNumbers(length: number, columns: number, count: number, windows?: Span[]): number[] {
+function orderedRowNumbers(length: number, grid: RowGrid, windows?: Span[]): number[] {
   const ordered: number[] = [];
   for (const range of windows ?? [{ start: 0, end: length }]) {
-    for (let n = Math.max(0, Math.floor(range.start / columns)); n < count && n * columns < range.end; n++) {
+    for (let n = Math.max(0, grid.rowAt(range.start)); n < grid.count && grid.startOf(n) < range.end; n++) {
       if (!ordered.includes(n)) ordered.push(n);
     }
   }
@@ -336,7 +312,7 @@ function orderedRowNumbers(length: number, columns: number, count: number, windo
 
 /** Assigns each cut site's label and its sequence-level geometry to the rows they touch. */
 function assignCutsitesToRows(
-  analysis: Analysis, display: RowDisplay, ordered: number[], columns: number, count: number
+  analysis: Analysis, display: RowDisplay, ordered: number[], grid: RowGrid
 ) {
   const { length, circular } = analysis.content;
   const wanted = new Set(ordered);
@@ -346,7 +322,7 @@ function assignCutsitesToRows(
   for (const site of [...merged, ...analysis.recordedCutsites ?? []]) {
     if (display.cutsites) {
       const anchor = cutsiteAnchor(site);
-      const number = anchor === length ? count - 1 : Math.floor(anchor / columns);
+      const number = anchor === length ? grid.count - 1 : grid.rowAt(anchor);
       if (wanted.has(number)) {
         const labels = labelsByRow.get(number) ?? [];
         labels.push(site);
@@ -357,12 +333,12 @@ function assignCutsitesToRows(
     const plan = prepareCutsiteProjection(site, { length, circular });
     const numbers = new Set<number>();
     for (const mark of plan.marks) {
-      const number = mark.position === length ? count - 1 : Math.floor(mark.position / columns);
+      const number = mark.position === length ? grid.count - 1 : grid.rowAt(mark.position);
       if (wanted.has(number)) numbers.add(number);
     }
     for (const spans of [plan.connectors, plan.recognition]) {
       for (const span of spans) {
-        for (let number = Math.floor(span.start / columns); number < count && number * columns < span.end; number++) {
+        for (let number = Math.max(0, grid.rowAt(span.start)); number < grid.count && grid.startOf(number) < span.end; number++) {
           if (wanted.has(number)) numbers.add(number);
         }
       }
@@ -385,7 +361,7 @@ function appendCutsiteLabelGlyphs(glyphs: RowGlyph[], env: GlyphEnv, sourceSpan:
       && (anchor < sourceSpan.end || anchor === length && sourceSpan.end === length);
     if (!inRow) continue;
     const text = cutsite.annotation.name;
-    const width = metrics.textWidth(text, cutsiteLabelStyle.fontFamily, cutsiteLabelStyle.fontSize);
+    const width = metrics.textWidth(text, metrics.fontFamily, cutsiteLabelStyle.fontSize);
     const anchorX = (anchor - sourceSpan.start) * metrics.charWidth;
     // Fit the complete label paint with the shared placement rule; the biological cut stays anchored.
     const frame = layoutPrimerLabelHorizontal({
@@ -521,13 +497,13 @@ function rowSequence(sequence: string, sequenceCase: RowDisplay['sequenceCase'])
 
 /** Lays out one row and grows `extent` to include its glyphs' paint. */
 function layoutRow(
-  context: RowContext, number: number, top: number, extent: RowExtent,
+  context: RowContext, number: number, start: number, top: number, extent: RowExtent,
   cutsites: { labels: RowCutsite[]; plans: CutsiteProjection[] }, space?: { above: number; below: number }
 ): { row: RowModel; extent: RowExtent } {
   const { analysis, env } = context;
   const { content } = analysis;
   const { metrics, columns, display, length, linearMap } = env;
-  const sourceSpan = { start: number * columns, end: Math.min(length, (number + 1) * columns) };
+  const sourceSpan = { start, end: Math.min(length, start + columns) };
   const glyphs = buildRowGlyphs(context, sourceSpan, number, cutsites.labels);
   const rowWidth = (sourceSpan.end - sourceSpan.start) * metrics.charWidth;
   const groups: RowLabelPlacements = new Map();
@@ -566,7 +542,7 @@ function layoutRow(
   }
   let mapLegend: RowModel['mapLegend'];
   if (display.mapPrimerLegend) {
-    const legend = buildMapLegend(mapLabels, env, sourceSpan, height);
+    const legend = buildMapLegend(mapLabels, placed, env, sourceSpan, height);
     if (legend) {
       mapLegend = legend.legend;
       height += legend.added;
@@ -689,7 +665,7 @@ function layoutRow(
 /** Pure wrapped layout. Pixel bounds include labels, junctions and the complete physical oligo. */
 export function layoutRows(
   analysis: Analysis, metrics: Metrics, columns: number, requestedDisplay: RowDisplay, windows?: Span[],
-  restrictionSiteHeight = 0, viewKind: 'sequence' | 'linear' = 'sequence', minimumBands?: RowBandSpace
+  restrictionSiteHeight = 0, viewKind: 'sequence' | 'linear' = 'sequence', minimumBands?: RowBandSpace, centerWindow = false
 ): RowIndex {
   const { content } = analysis;
   const length = content.length;
@@ -697,23 +673,23 @@ export function layoutRows(
   const env: GlyphEnv = {
     metrics, columns, display, length, circular: content.circular, linearMap: viewKind === 'linear'
   };
+  const grid = rowGrid(length, columns, centerWindow && windows?.length === 1 ? windows[0] : undefined);
   const context: RowContext = {
     analysis,
     env,
     visible: selectVisibleAnnotations(analysis, display),
-    translationRows: groupTranslationsByRow(analysis, display, columns),
+    translationRows: groupTranslationsByRow(analysis, display, grid),
     restrictionSiteHeight
   };
-  const count = Math.max(1, Math.ceil(length / columns));
-  const ordered = orderedRowNumbers(length, columns, count, windows);
-  const { labelsByRow, cutsByRow } = assignCutsitesToRows(analysis, display, ordered, columns, count);
+  const ordered = orderedRowNumbers(length, grid, windows);
+  const { labelsByRow, cutsByRow } = assignCutsitesToRows(analysis, display, ordered, grid);
   const rows: RowModel[] = [];
   let top = 0;
   const edgePadding = rowViewEdgePadding(content.molecule, display, metrics);
   let extent: RowExtent = { left: edgePadding, right: columns * metrics.charWidth + edgePadding };
   for (const number of ordered) {
     const cutsites = { labels: labelsByRow.get(number) ?? [], plans: cutsByRow.get(number) ?? [] };
-    const laid = layoutRow(context, number, top, extent, cutsites, minimumBands?.get(number));
+    const laid = layoutRow(context, number, grid.startOf(number), top, extent, cutsites, minimumBands?.get(number));
     rows.push(laid.row);
     extent = laid.extent;
     top += laid.row.height;
@@ -771,6 +747,7 @@ type RowWidthOptions = {
   minimumColumns?: number;
   maximumColumns?: number;
   windows?: Span[];
+  centerWindow?: boolean;
   restrictionSiteHeight?: number;
   viewKind?: 'sequence' | 'linear';
   minimumBands?: RowBandSpace;
@@ -785,7 +762,8 @@ export function layoutRowsToWidth(
   const { windows, restrictionSiteHeight = 0, viewKind = 'sequence', minimumBands } = options;
   const edgePadding = rowViewEdgePadding(analysis.content.molecule, display, metrics);
   const count = columnsForWidth(width, metrics.charWidth, { columns, minimumColumns, maximumColumns, edgePadding });
-  return layoutRows(analysis, metrics, count, display, windows, restrictionSiteHeight, viewKind, minimumBands);
+  const fitted = options.centerWindow ? Math.min(count, Math.max(1, analysis.content.length)) : count;
+  return layoutRows(analysis, metrics, fitted, display, windows, restrictionSiteHeight, viewKind, minimumBands, options.centerWindow);
 }
 
 export function visibleRows(index: RowIndex, scrollTop: number, height: number) {

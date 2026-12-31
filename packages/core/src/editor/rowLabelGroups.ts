@@ -1,5 +1,5 @@
 import { annotationDisclosureSize, annotationLabelLanes, foldAnnotationLabels } from './annotationLabelLayout.ts';
-import type { RowGlyph } from './rowLayout.ts';
+import type { RowGlyph } from './rowGlyphs.ts';
 import type { Metrics, Rect } from './types.ts';
 
 export type RowLabelGroup = { bounds: Rect; glyphs: readonly RowGlyph[] };

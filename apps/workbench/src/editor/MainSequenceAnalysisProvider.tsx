@@ -7,9 +7,8 @@ import SequenceAnalysisContext, { type AnalysisDemand, type SequenceAnalysis } f
 import type { RequestedFacts } from '@molbench/ui/background';
 import type { Analysis } from '@molbench/core/editor/types';
 import { useSourceColoring } from '@molbench/ui/editor/sourceColoring';
-import { useWorkbenchView } from '@molbench/ui/components/WorkbenchViewContext';
-import type { WorkbenchView } from '@molbench/ui/components/WorkbenchViewContext';
-type DocumentSource = NonNullable<ReturnType<WorkbenchView['getCurrentEditorSource']>>;
+import { useDocumentViewport, useEditorSourceView, type EditorSourceView } from '@molbench/ui/components/WorkbenchViewContext';
+type DocumentSource = NonNullable<ReturnType<EditorSourceView['getCurrentEditorSource']>>;
 import PrimerDisplayContext, { primerPaintMatchesTemplate } from '@molbench/ui/components/primers/PrimerDisplayContext';
 import { useEnzymeCatalog } from "@molbench/ui/providers/EnzymeCatalogContext";
 import { projectRowDisplay } from '@molbench/core/editor/display';
@@ -18,7 +17,8 @@ const unavailable: SequenceAnalysis = { phase: 'unavailable' };
 
 /** The application supplies the effective draft source and the existing document owner, not a native drawing DTO. */
 export default function MainSequenceAnalysisProvider({ children }: React.PropsWithChildren) {
-  const { getDocumentViewState, getCurrentEditorSource, subscribeEditorSource } = useWorkbenchView();
+  const { getDocumentViewState } = useDocumentViewport();
+  const { getCurrentEditorSource, subscribeEditorSource } = useEditorSourceView();
   const currentOwner = getDocumentViewState();
   const subscribeOwner = React.useCallback((listener: () => void) => {
     const unsubscribeView = currentOwner?.subscribe(listener), unsubscribeSource = subscribeEditorSource(listener);
@@ -78,7 +78,7 @@ function OwnedSequenceAnalysis({ owner, getSource, subscribeSource, children }: 
   const content = React.useMemo(() => molecule ? derive(molecule) : null, [derive, molecule]);
   // External-store DNA can advance before its parent publishes matching primer paint.
   const projections = primerPaintMatchesTemplate(paint, sequenceId, molecule) ? paint?.projections : undefined;
-  const facts = useBackgroundRowAnalysis(content, undefined, projections, settings);
+  const facts = useBackgroundRowAnalysis(content, projections, settings);
   const sequence = content?.sequence, circular = content?.circular, isProtein = molecule?.isProtein, proteinSequence = molecule?.proteinSequence;
   const searchInput = React.useMemo(() => sequence === undefined || circular === undefined ? null : { sequence, circular, isProtein, proteinSequence },
     [sequence, circular, isProtein, proteinSequence]);

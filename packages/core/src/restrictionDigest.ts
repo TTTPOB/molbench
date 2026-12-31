@@ -1,12 +1,12 @@
 import { getVirtualDigest } from '@teselagen/sequence-utils';
 import type { Boundary, EnzymeDefinition, Span } from '@molbench/protocol/schema';
-import type { CanonicalCutsite } from './editor/cutsites.ts';
+import type { RestrictionSite } from './restrictionSites.ts';
 
-export type DigestCleavage = { site: CanonicalCutsite; boundary: Boundary; upstream: boolean };
+export type DigestCleavage = { site: RestrictionSite; boundary: Boundary; upstream: boolean };
 export type DigestEndpoint = { kind: 'cut' | 'start' | 'end'; position: number; cleavages: readonly DigestCleavage[] };
 export type DigestFragment = { id: string; span: Span; length: number; left: DigestEndpoint; right: DigestEndpoint };
 export interface RestrictionDigestInput {
-  sites: readonly CanonicalCutsite[]; sequenceLength: number; circular: boolean; partial: boolean;
+  sites: readonly RestrictionSite[]; sequenceLength: number; circular: boolean; partial: boolean;
 }
 export interface RestrictionDigestResult {
   fragments: readonly DigestFragment[]; cutCount: number;

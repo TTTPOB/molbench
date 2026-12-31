@@ -1,5 +1,6 @@
+import type { ProjectSnapshotData } from '@molbench/core/sequenceProjection';
 import React from 'react';
-import { shallowEqual, useSelector } from 'react-redux';
+import { shallowEqual } from 'react-redux';
 import { errorDisplayMessage, useTranslation } from '@molbench/i18n';
 import { Alert, Box, Button, Popover, Typography } from '@mui/material';
 import FolderOpen from '@mui/icons-material/FolderOpen';
@@ -12,11 +13,9 @@ import LayoutSkeleton from '../LayoutSkeleton';
 
 import { useSequencingDisplay } from '../../editor/alignment/useAlignmentPreferences.ts';
 import { VerificationFilesPanel } from './VerificationFileDialog';
-import { useWorkbenchView } from '../WorkbenchViewContext';
-import type { CloningProjectionState } from '../../state/cloning';
+import { useProjectSelector, usePublishedSequenceId, useVerificationActions } from '../WorkbenchViewContext';
 import useSequencingProjection from '../../hooks/useSequencingProjection';
 
-type AlignmentState = { cloning: CloningProjectionState };
 function SequencingFiles({ id, count, onSelectRead, renderVisibility }: React.ComponentProps<typeof VerificationFilesPanel> & { count: number }) {
   const { t } = useTranslation('ui');
   const [anchor, setAnchor] = React.useState<HTMLElement | null>(null);
@@ -34,17 +33,17 @@ function SequencingFiles({ id, count, onSelectRead, renderVisibility }: React.Co
 }
 
 type ReadingMemory = { current: AlignmentReadingState | null };
-type Files = CloningProjectionState['files'];
+type Files = ProjectSnapshotData['files'];
 export type SequencingReading = WeakMap<Files[number], { files: Files; memory: ReadingMemory }>;
 
 export default function SequencingAlignmentPanel({ reading }: { reading?: SequencingReading }) {
   const { t } = useTranslation('ui');
   const frame = useSequenceAnalysis();
-  const id = useSelector((state: AlignmentState) => state.cloning.mainSequenceId);
-  const files = useSelector((state: AlignmentState) => state.cloning.files.filter(file => file.sequence_id === id), shallowEqual);
+  const id = usePublishedSequenceId();
+  const files = useProjectSelector(cloning => cloning.files.filter(file => file.sequence_id === id), shallowEqual);
   const source = frame.phase === 'ready' && frame.source.sequenceId === id ? frame.source : null;
   // Only the committed material determines how saved reads wrap. A topology draft changes the mapping alone.
-  const circular = useSelector((state: AlignmentState) => id != null && !!state.cloning.moleculesById[id]?.circular);
+  const circular = useProjectSelector(cloning => id != null && !!cloning.moleculesById[id]?.circular);
   const { tracks, differences, mapped, status } = useSequencingProjection(files, circular, source);
   const reference = React.useMemo(() => mapped && frame.phase === 'ready' ? { molecule: frame.analysis.content.molecule, analysis: frame.analysis } : undefined, [frame, mapped]);
   // Reading coordinates belong to the saved rows, not the current draft's mapping.
@@ -57,7 +56,7 @@ export default function SequencingAlignmentPanel({ reading }: { reading?: Sequen
   }, [reading, files, memory]);
   const [display, onDisplayChange] = useSequencingDisplay(id);
   const pending = useDelayedProgress(status.phase === 'pending');
-  const { realignVerification } = useWorkbenchView();
+  const { realignVerification } = useVerificationActions();
   const [realigning, setRealigning] = React.useState(false);
   const [realignError, setRealignError] = React.useState('');
   const realign = async () => {

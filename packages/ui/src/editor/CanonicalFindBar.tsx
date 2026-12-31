@@ -1,11 +1,14 @@
+import { Alert, Snackbar } from '@mui/material';
+import { activateAnnotation, annotationTarget } from './annotationHit';
 import React from 'react';
 import annotationSearchSelector, { searchableTypes, annotationNameMatches } from '@molbench/utils/annotationSearchSelector';
-import { useWorkbenchView } from '../components/WorkbenchViewContext';
+import { useDocumentViewport } from '../components/WorkbenchViewContext';
 import { useSequenceAnalysis, type SequenceAnalysis } from './SequenceAnalysisContext';
 import FindBar, { type AnnotationSearchMatch } from './controls/FindBar';
+import { useEditorSelection } from './useEditorSelection';
 import { useFindNavigation } from './useFindNavigation';
 import { defaultFindState, type FindState, type ViewSelection } from '@molbench/core/editor/viewTypes';
-import type { SearchHit } from '@molbench/core/editor/search';
+import type { SearchHit } from '@molbench/core/sequenceSearch';
 
 import { cutsiteCounts } from '@molbench/core/editor/cutsites';
 import { useBackgroundTask } from '../background/index.ts';
@@ -17,8 +20,8 @@ import { useEnzymeCatalog } from '../providers/EnzymeCatalogContext';
 
 type ReadyAnalysis = Extract<SequenceAnalysis, { phase: 'ready' }>;
 
-function ReadyFindBar({ frame }: { frame: ReadyAnalysis }) {
-  const owner = useWorkbenchView().getDocumentViewState();
+function ReadyFindBar({ frame, returnFocus }: { frame: ReadyAnalysis; returnFocus: () => void }) {
+  const owner = useDocumentViewport().getDocumentViewState();
   const { source, find, search } = frame;
   const { t } = useTranslation();
   const groups = useEnzymeGroups();
@@ -81,25 +84,33 @@ function ReadyFindBar({ frame }: { frame: ReadyAnalysis }) {
     owner.navigate(selection, { edge: 'start' });
   }, [owner, sequenceId]);
   const { matchesTotal, ...navigation } = useFindNavigation({ find, search, scope, write, select, reading: owner?.interactionVersion() });
-  if (!owner || !find.isOpen) return null;
-  return <FindBar {...navigation} sequenceSearch={search} allowEnzymeSearch={canSearchEnzymes} state={{ ...find, matchesTotal }} context={{ length: sequence.length, circular }}
-    onClose={() => write({ isOpen: false })}
+  const hit = search.phase === 'ready' ? search.value.hits[find.matchNumber] : undefined;
+  const selectedHit = useEditorSelection(selection => {
+    if (!hit || selection?.sequenceId !== sequenceId || selection.location?.parts.length !== 1) return false;
+    const part = selection.location.parts[0];
+    return part.strand === hit.strand && part.span?.start === hit.span.start && part.span.end === hit.span.end;
+  });
+  const [notice, setNotice] = React.useState('');
+  if (!owner) return null;
+  return <>{find.isOpen && <FindBar {...navigation} sequenceSearch={search} allowEnzymeSearch={canSearchEnzymes} state={{ ...find, matchesTotal }} context={{ length: sequence.length, circular }}
+    mainFind={selectedHit ? 'hit' : 'query'}
+    onClose={() => { write({ isOpen: false }); returnFocus(); }}
     onFocusConsumed={() => owner.write('findTool', { ...(owner.read('findTool') ?? defaultFindState), focusInput: false }, 'projection')}
     enzymeSearchStatus={enzymeQuery ? { loading: catalogState.phase === 'loading' || (needsSites && facts.phase === 'pending'),
       error: catalogState.phase === 'error' ? errorDisplayMessage(catalogState.error) : enzymeFailure ? t('ove:enzymeNameSearchFailed', { message: errorDisplayMessage(enzymeFailure.error) }) : undefined,
       retry: catalogState.phase === 'error' ? catalogState.retry : enzymeFailure?.retry } : undefined}
     annotationMatches={matches} onAnnotationSelect={({ collection, annotation }) => {
-      if (annotation.id != null) {
-        const selection: ViewSelection = { sequenceId: source.sequenceId, location: annotation.location, boundary: null };
-        if (collection === 'cutsites') owner.select(selection, 'user');
-        else owner.focusAnnotation({ sequenceId: source.sequenceId, collection, id: annotation.id }, { selection });
-        owner.navigate(selection, { edge: 'start' });
-      }
-    }} />;
+      if (annotation.id == null) return;
+      const paint = collection === 'primers' ? frame.analysis.primers.find(item => item.annotation.id === annotation.id)?.paint : undefined;
+      activateAnnotation(owner, annotationTarget(source, collection, annotation), { paint, reportError: setNotice, navigation: { edge: 'start' } });
+    }} />}
+    <Snackbar open={!!notice} autoHideDuration={6000} onClose={() => setNotice('')}>
+      <Alert severity="warning" onClose={() => setNotice('')}>{notice}</Alert>
+    </Snackbar></>;
 }
 
 /** One frame-wide search control consumes the same facts and owner as every visible pane. */
-export default function CanonicalFindBar() {
+export default function CanonicalFindBar({ returnFocus }: { returnFocus: () => void }) {
   const frame = useSequenceAnalysis();
-  return frame.phase === 'ready' ? <ReadyFindBar frame={frame} /> : null;
+  return frame.phase === 'ready' ? <ReadyFindBar frame={frame} returnFocus={returnFocus} /> : null;
 }

@@ -1,7 +1,7 @@
 import React from 'react';
 import { SourceParametersContext } from './sourceParameters';
 import { errorDisplayMessage, useTranslation } from '@molbench/i18n';
-import { Button, Alert } from '@mui/material';
+import { Alert } from '@mui/material';
 import { sourceTaskMethod } from '@molbench/core/operations/taskMethods';
 import { file2base64 } from '@molbench/utils/browserFileReaders';
 import SourceFile from './SourceFile';
@@ -16,18 +16,18 @@ import { SourceGenomeRegion } from './SourceGenomeRegion';
 import SourceManuallyTyped from './SourceManuallyTyped';
 import SourcePolymeraseExtension from './SourcePolymeraseExtension';
 import CollectionSource from './CollectionSource';
-import { useWorkbenchView } from '../WorkbenchViewContext';
-import type { WorkbenchView } from '../WorkbenchViewContext';
-import type { ValidatedProject } from '@molbench/core/document/projectEnvelope';
+import { useTaskDraftActions } from '../WorkbenchViewContext';
+import type { PrimerTools } from '../WorkbenchViewContext';
+import type { MaterialInput, OperationInput } from './sourcePreview';
+import type { ValidatedProject } from '@molbench/core/document/projectModel';
 import type { NewSourceDraft } from '@molbench/core/operations/materialRequests';
 import SourceCopySequence from './SourceCopySequence';
 
 type StoredSource = ValidatedProject['strategy']['sources'][number];
 type FormSource = StoredSource | NewSourceDraft;
 interface SourceFormProps {
-  source: FormSource; primerPair?: ReturnType<WorkbenchView['getPrimerEnzymePair']>;
-  allowSidebarSelection?: boolean; showTypeSelector?: boolean; autoOpenFile?: boolean; hideTaskActions?: boolean; hideInputs?: boolean;
-  previewOperation: WorkbenchView['previewOperation']; previewMaterial: WorkbenchView['previewMaterial'];
+  source: FormSource; primerPair?: ReturnType<PrimerTools['getPrimerEnzymePair']>;
+  allowSidebarSelection?: boolean; showTypeSelector?: boolean; autoOpenFile?: boolean; hideInputs?: boolean;
 }
 function isStoredSource(source: FormSource): source is StoredSource { return source.id !== undefined; }
 function isSourceOfType<Type extends StoredSource['type']>(source: FormSource, type: Type): source is FormSource & { type: Type } {
@@ -36,10 +36,10 @@ function isSourceOfType<Type extends StoredSource['type']>(source: FormSource, t
 
 // There are several types of source, this components holds the common part,
 // which for now is a select element to pick which kind of source is created
-export function SourceForm({ source, primerPair, allowSidebarSelection = false, showTypeSelector = true, autoOpenFile = false, hideTaskActions = false, hideInputs = false, previewOperation: preview, previewMaterial: materialPreview }: SourceFormProps) {
-  const view = useWorkbenchView();
+export function SourceForm({ source, primerPair, allowSidebarSelection = false, showTypeSelector = true, autoOpenFile = false, hideInputs = false }: SourceFormProps) {
+  const taskDraft = useTaskDraftActions();
   const { t } = useTranslation('ui');
-  const task = React.useSyncExternalStore(view.subscribeTaskDraft ?? (() => () => {}), view.getTaskDraft ?? (() => null));
+  const task = React.useSyncExternalStore(taskDraft.subscribeTaskDraft, taskDraft.getTaskDraft);
   const targetSourceId = source.id ?? null;
   const ownTask = task?.targetSourceId === targetSourceId ? task : null;
   const sourceType = typeof ownTask?.parameters.sourceType === 'string' ? ownTask.parameters.sourceType : source.type;
@@ -51,17 +51,17 @@ export function SourceForm({ source, primerPair, allowSidebarSelection = false, 
   const [requestStatus, setRequestStatus] = React.useState<React.ComponentProps<typeof SourceRepositoryId>['requestStatus']>({ status: null, message: '' });
   const runPreview = async <Input,>(callback: (command: Input) => Promise<unknown>, command: Input) => {
     setRequestStatus({ status: 'loading', message: '' });
-    try { await view.flushTaskDraft?.(); const result = await callback(command); setRequestStatus({ status: null, message: '' }); return result; }
+    try { await taskDraft.flushTaskDraft(); const result = await callback(command); setRequestStatus({ status: null, message: '' }); return result; }
     catch (error) { setRequestStatus({ status: 'error', message: errorDisplayMessage(error) }); }
   };
-  const previewOperation = (command: Parameters<WorkbenchView['previewOperation']>[0]) => runPreview(async input => {
-    await view.updateTaskDraft?.({ method: input.method, targetSourceId: input.targetSourceId ?? null, inputIds: view.getTaskDraft()?.inputIds ?? (input.inputIds ? [...input.inputIds] : inputIds), parameters: { ...input, source: { ...input.source, type: sourceType } } });
-    return view.previewTaskDraft ? view.previewTaskDraft() : preview({ ...input, source: { ...input.source, type: sourceType } });
+  const previewOperation = (command: OperationInput) => runPreview(async input => {
+    await taskDraft.updateTaskDraft({ method: input.method, targetSourceId: input.targetSourceId ?? null, inputIds: taskDraft.getTaskDraft()?.inputIds ?? (input.inputIds ? [...input.inputIds] : inputIds), parameters: { ...input, source: { ...input.source, type: sourceType } } });
+    return taskDraft.previewTaskDraft();
   }, command);
-  const previewMaterial = (command: Parameters<WorkbenchView['previewMaterial']>[0]) => runPreview(async input => {
+  const previewMaterial = (command: MaterialInput) => runPreview(async input => {
     const file = input.file instanceof File ? { name: input.file.name, type: input.file.type, lastModified: input.file.lastModified, contentBase64: await file2base64(input.file) } : input.file;
-    await view.updateTaskDraft?.({ method: input.method, targetSourceId: input.targetSourceId ?? null, parameters: { source: input.source, formValues: input.formValues, ...(file ? { file } : {}) } });
-    return view.previewTaskDraft ? view.previewTaskDraft() : materialPreview(input);
+    await taskDraft.updateTaskDraft({ method: input.method, targetSourceId: input.targetSourceId ?? null, parameters: { source: input.source, formValues: input.formValues, ...(file ? { file } : {}) } });
+    return taskDraft.previewTaskDraft();
   }, command);
   const category = sourceTypeCategory(sourceType);
   switch (category) {
@@ -106,12 +106,6 @@ export function SourceForm({ source, primerPair, allowSidebarSelection = false, 
   return (
     <SourceParametersContext.Provider value={{ targetSourceId, method, inputIds, onError: error => setRequestStatus({ status: 'error', message: errorDisplayMessage(error) }) }}><div className="source-form">
       {task && !ownTask && <Alert severity="info">{t('taskDraft.otherTask')}</Alert>}
-      {ownTask && !hideTaskActions && <Button color="error" variant="text" onClick={() => {
-        void view.requestDecision({ title: t('taskDraft.closeTitle'), message: t('taskDraft.discardWarning'), options: [
-          { value: 'keep', label: t('ui:cancel') }, { value: 'discard', label: t('taskDraft.discard'), destructive: true, primary: true },
-        ] }).then(choice => choice === 'discard' ? view.discardTaskDraft() : undefined)
-          .catch(error => setRequestStatus({ status: 'error', message: errorDisplayMessage(error) }));
-      }}>{t('taskDraft.discard')}</Button>}
       {showTypeSelector && !templateOnlySources.some(type => type === sourceType) && (<SourceTypeSelector {...{ source }} />)}
       <React.Fragment key={`${targetSourceId}-${sourceType}`}>{specificSource}</React.Fragment>
     </div></SourceParametersContext.Provider>

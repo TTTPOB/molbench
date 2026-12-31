@@ -1,9 +1,8 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { hostname, userInfo } from 'node:os';
+import type { CliEnvironment } from '@molbench/protocol/library';
 import { CliError, EXIT } from './errors.ts';
-
-export type CliEnvironment = { id: string | null; label: string };
 
 /** Machine identity is local; only the application-specific digest crosses HTTP. */
 export function cliEnvironment({ env = process.env, platform = process.platform }: { env?: NodeJS.ProcessEnv; platform?: NodeJS.Platform } = {}): CliEnvironment {

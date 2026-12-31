@@ -2,7 +2,7 @@ import React from 'react';
 import { useSequenceAnalysis } from '@molbench/ui/editor/SequenceAnalysisContext';
 import { useTranslation } from '@molbench/i18n';
 import { Badge, IconButton, ListItemText, Menu, MenuItem, Tooltip, Typography } from '@mui/material';
-import { useWorkbenchView } from '@molbench/ui/components/WorkbenchViewContext';
+import { useDocumentViewport, useEditorChanges } from '@molbench/ui/components/WorkbenchViewContext';
 import { displayedFeatureTypes, hiddenAnnotationEntries, hiddenFeatureTypes } from '../preferences/annotationVisibility.ts';
 
 import FilterAltOutlined from '@mui/icons-material/FilterAltOutlined';
@@ -14,7 +14,8 @@ import { editorDisplayOptionsSx } from '@molbench/ui/editor/controls/EditorLayer
  */
 export default function AnnotationVisibilityMenu({ disabled = false }: { disabled?: boolean; editorName?: string }) {
   const { t } = useTranslation('collab');
-  const { setAnnotationsHidden, getDocumentViewState } = useWorkbenchView();
+  const { setAnnotationsHidden } = useEditorChanges();
+  const { getDocumentViewState } = useDocumentViewport();
   const frame = useSequenceAnalysis(), owner = getDocumentViewState();
   const visibility = frame.phase === 'ready' ? frame.display.annotationVisibility : null;
   const [anchor, setAnchor] = React.useState<HTMLButtonElement | null>(null);
@@ -30,10 +31,10 @@ export default function AnnotationVisibilityMenu({ disabled = false }: { disable
   const toggleType = (type: string) => {
     owner.write('display', { annotationVisibility: { featureTypesToHide: { [type]: !hiddenTypes.includes(type) } } }, 'user');
   };
-  const showAnnotation = (entry: typeof hiddenEntries[number]) => setAnnotationsHidden?.([entry.id], false);
+  const showAnnotation = (entry: typeof hiddenEntries[number]) => setAnnotationsHidden?.(source, [entry], false);
   const showAll = () => {
     owner.write('display', { annotationVisibility: { featureTypesToHide: Object.fromEntries(hiddenTypes.map(type => [type, false])) } }, 'user');
-    if (hiddenEntries.length) setAnnotationsHidden?.(hiddenEntries.map(entry => entry.id), false);
+    if (hiddenEntries.length) setAnnotationsHidden?.(source, hiddenEntries, false);
     setAnchor(null);
   };
   return <>

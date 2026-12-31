@@ -3,9 +3,41 @@ import { splitSpan } from '@molbench/protocol/coordinates';
 import { primerSequenceFromColumns } from '@molbench/utils/primerDuplex';
 import { getPrimerGlyphMetrics } from './primerGeometry/primerGlyphMetrics.ts';
 import { layoutPrimerGlyphs, fitPrimerText, layoutPrimerLabelHorizontal } from './primerGeometry/primerLayout.ts';
-import { projectDuplex } from './projectDuplex.ts';
-import type { PrimerGeometry, RowGlyph, TranslationResidue } from './rowLayout.ts';
-import type { AnnotationRef, Metrics, PrimerPaint, Rect, RowDisplay, TranslationSliver } from './types.ts';
+import { projectDuplex, type Column } from './projectDuplex.ts';
+import type { RowCutsite } from './cutsites.ts';
+import type { AnnotationRef, Metrics, PrimerPaint, Rect, RowDisplay, TranslationKind, TranslationSliver } from './types.ts';
+
+export type PrimerGeometry = ReturnType<typeof layoutPrimerGlyphs>;
+export type TranslationResidue = {
+  sliver: TranslationSliver;
+  span: Span;
+  x: number;
+  width: number;
+  number?: { text: string; x: number; width: number };
+};
+
+export type RowGlyph = {
+  key: string;
+  ref: AnnotationRef;
+  xStart: number;
+  bounds: Rect;
+  paintRects: Rect[];
+  minimumDistance: number;
+  translationKind?: TranslationKind;
+  aminoAcidCount?: number;
+  forward: boolean;
+  segments: { span: Span; partIndex: number; strand: number }[];
+  label: { text: string; x: number; y: number; width: number; inside: boolean };
+  geometry?: PrimerGeometry;
+  paint?: PrimerPaint;
+  baseColumns?: (Column & { displayBase: string; x: number })[];
+  status?: string;
+  residues?: TranslationResidue[];
+  y: number;
+} & (
+  | { kind: 'cutsite'; cutsite: RowCutsite; cutsiteLabel: { background: Rect; badge?: Rect; emphasis: Rect } }
+  | { kind: 'annotation' | 'translation' | 'primer' | 'orf'; cutsite?: never; cutsiteLabel?: never }
+);
 
 /** Everything a glyph builder needs that does not change from row to row. */
 export type GlyphEnv = {
@@ -118,9 +150,11 @@ function planAnnotationLabel(
   const size = (part: Fragment) => part.span.end - part.span.start;
   const largest = segments.reduce((best, part) => size(part) > size(best) ? part : best);
   const reverseMapPrimer = !!mapShape && kind === 'primer' && segments[0].strand !== 1;
+  // A printed feature label must clear the seven-pixel arrow tip on either strand.
+  const inset = display.mapPrimerLegend && mapShape && collection === 'features' ? 9 : 4;
   const inside = mapShape && kind === 'primer'
     ? false
-    : !text || (largest.span.end - largest.span.start) * metrics.charWidth >= labelWidth + 8;
+    : !text || (largest.span.end - largest.span.start) * metrics.charWidth >= labelWidth + 2 * inset;
   // Keep the existing outside placement unless its real text would leave the row.
   const outsideLabel = primerLabel ?? (!inside && text && !(linearMap && kind === 'primer')
     ? layoutPrimerLabelHorizontal({
@@ -132,7 +166,7 @@ function planAnnotationLabel(
     labelWidth = outsideLabel.width;
   }
   const labelX = inside
-    ? (largest.span.start - sourceSpan.start) * metrics.charWidth - x + 4
+    ? (largest.span.start - sourceSpan.start) * metrics.charWidth - x + inset
     : outsideLabel ? outsideLabel.x - x : 4;
   const labelY = inside ? (mapShape ? 7 : 10) : mapShape ? (reverseMapPrimer ? 14 : -8) : -12;
   return { text, width: labelWidth, inside, x: labelX, y: labelY, reverseMapPrimer };

@@ -41,7 +41,7 @@ export default function GetRequestMultiSelect<Option>({ requestFunction, resourc
   </Alert>;
   if (current.phase === 'loading') return <LoadingState label={loadingMessage} />;
   return <FormControl {...rest}>
-    {autoComplete ? <Autocomplete multiple={multiple} freeSolo forcePopupIcon options={options}
+    {autoComplete ? <Autocomplete<Option, boolean, false, true> multiple={multiple} freeSolo forcePopupIcon options={options}
       onChange={(event, value) => onChange(value, options)}
       getOptionLabel={option => typeof option === 'string' ? option : getOptionLabel(option)}
       defaultValue={multiple ? [] : ''}

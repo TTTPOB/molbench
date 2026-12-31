@@ -1,17 +1,26 @@
-import { errorDisplayMessage, t } from '@molbench/i18n';
+import { t } from '@molbench/i18n';
 import type { EditorSource, EditorViewPanel, ViewSelection } from '@molbench/core/editor/viewTypes';
 import type { Span } from '@molbench/protocol/schema';
 import type { SequencedMolecule } from '@molbench/utils/sequenceValidation';
-import type { WorkbenchView } from '@molbench/ui/components/WorkbenchViewContext';
+import type { DocumentViewport, EditorChanges, EditorSourceView, PrimerTools, ProjectView } from '@molbench/ui/components/WorkbenchViewContext';
 import { applyCanonicalSequenceEdit } from '@molbench/utils/canonicalSequenceEdits';
 import { editorPanelName, activateSequencePanel, activeSequencePanel, canSplitSequencePane, splitSequencePanel } from '@molbench/ui/config/sequenceViewPanels';
-import { CoordinateError, contiguousSpan, fromDisplay, fromOve, rangeLength, toOve, validateSpan } from '@molbench/protocol/coordinates';
-import { inverseFragmentSelection } from '@molbench/core/editor/fragmentSelection';
-import { invertRange } from '@molbench/utils/coordinates';
+import { fromDisplay, validateSpan } from '@molbench/protocol/coordinates';
+import { resolveSequenceSelection, selectedSequenceSpan } from '@molbench/ui/editor/sequenceSelectionCommands';
+import { annotationCreationReason } from '@molbench/ui/editor/annotationActions';
 import { sequenceShortcuts } from '../workspace/workbenchShortcuts.ts';
-import type { SequenceMenuCommand, SequenceMenuGroup } from './NativeSequenceMenu';
 
-type NativeEditorSource = NonNullable<ReturnType<WorkbenchView['getCurrentEditorSource']>>;
+export interface SequenceMenuItem { cmd: string; text: string; shortcut?: string }
+export interface SequenceMenuGroup { id: 'select' | 'find' | 'annotate' | 'views' | 'inspect'; text: string; submenu: readonly SequenceMenuItem[] }
+export interface SequenceMenuCommand { isDisabled: () => string | false; handler: () => unknown }
+
+export async function invokeSequenceCommand(command: SequenceMenuCommand, onError: (cause: unknown) => void) {
+  onError(null);
+  try { await command.handler(); }
+  catch (cause) { onError(cause); }
+}
+
+type NativeEditorSource = NonNullable<ReturnType<EditorSourceView['getCurrentEditorSource']>>;
 export interface SequenceToolContext {
   editorName: string; sequenceDataId?: EditorSource['sequenceId']; sequenceId: EditorSource['sequenceId'] | null;
   readOnly: boolean; disabled: boolean;
@@ -52,8 +61,6 @@ export const sequenceToolMenu = (panels?: SequenceToolContext['panelsShown']): S
 }, { id: 'inspect', text: t('collab:sequenceToolCommands.inspect'), submenu: [
     { cmd: 'compareMaterials', text: t('collab:sequenceToolCommands.compare') },
     { cmd: 'openVerification', text: t('collab:sequenceToolCommands.sequencing') },
-    { cmd: 'exportLocalSequence', text: t('collab:sequenceToolCommands.exportImage') },
-    { cmd: 'print', text: t('collab:sequenceToolCommands.print') },
   ],
 }];
   return groups.map(group => ({ ...group, submenu: group.submenu.map(item => ({ ...item,
@@ -75,19 +82,6 @@ export function sequenceToolsUnavailable(context: SequenceToolContext, source: E
   if (write && (context.sequenceId == null || source.sequenceId !== context.sequenceId)) return t('collab:sequenceToolCommands.materialMismatch');
   return false;
 }
-export function selectedSequenceSpan(selection: ViewSelection | null, source: EditorSource): { span: Span | null; error: string | false } {
-  if (!selection?.location || selection.sequenceId !== source.sequenceId || !selection.location.parts.some(part => part.span)) return { span: null, error: false };
-  try {
-    const span = contiguousSpan(selection.location, { length: source.molecule.sequence.length, circular: !!source.molecule.circular });
-    return { span, error: span ? false : t('collab:sequenceToolCommands.selectContinuousRange') };
-  }
-  catch (cause) { if (cause instanceof CoordinateError) return { span: null, error: errorDisplayMessage(cause) }; throw cause; }
-}
-export function inverseSelectionUnavailable(selection: ViewSelection | null, source: EditorSource): string | false {
-  const selected = selectedSequenceSpan(selection, source);
-  return selected.error || (!source.molecule.circular && selected.span && selected.span.start > 0 && selected.span.end < source.molecule.sequence.length
-    ? t('collab:sequenceToolCommands.disjointSelection') : false);
-}
 export function parseSequenceToolRange(from: string, to: string, data: Pick<SequencedMolecule, 'sequence' | 'circular'>): { span: Span; error?: never } | { error: string; span?: never } {
   const start = Number(from), end = Number(to), length = data.sequence.length;
   if (from.trim() === '' || to.trim() === '' || !Number.isInteger(start) || !Number.isInteger(end) || start < 1 || end < 1 || start > length || end > length)
@@ -97,26 +91,44 @@ export function parseSequenceToolRange(from: string, to: string, data: Pick<Sequ
 }
 
 /** One registry for the visible menu and the existing shared keyboard listener. */
-export function createSequenceToolCommands({ view, getContext, getSource, openRange }: {
-  view: WorkbenchView; getContext: () => SequenceToolContext; getSource: () => NativeEditorSource | null;
+export function createSequenceToolCommands({
+  getDocumentViewState, getEditorAccess, getRecordEditorEdit, getRecordPrimerEdit, getHasDraft, getContext, getSource, openRange,
+}: {
+  getDocumentViewState: DocumentViewport['getDocumentViewState'];
+  getEditorAccess: EditorChanges['getEditorAccess'];
+  getRecordEditorEdit: EditorChanges['getRecordEditorEdit'];
+  getRecordPrimerEdit: PrimerTools['getRecordPrimerEdit'];
+  getHasDraft: ProjectView['getHasDraft'];
+  getContext: () => SequenceToolContext; getSource: () => NativeEditorSource | null;
   openRange: (kind: 'select' | 'goTo') => void;
 }): Record<string, SequenceMenuCommand> {
+  const target = getDocumentViewState(), material = getContext().sequenceDataId;
   const unavailable = (id: string): string | false => {
     const context = getContext(), source = getSource();
+    if (!target || target !== getDocumentViewState() || material !== context.sequenceDataId) return t('collab:sequenceToolCommands.synchronizing');
     const write = writeCommands.has(id);
-    if (write && context.readOnly && view.getHasDraft()) return t('ui:navigationScope.draftReadOnly');
+    if (write && source) {
+      const access = getEditorAccess();
+      if (id === 'newFeature' || id === 'newPrimer') {
+        const blocked = annotationCreationReason(id === 'newFeature' ? 'features' : 'primers', source, access, !!getRecordPrimerEdit());
+        if (blocked) return blocked;
+      } else {
+        const block = id === 'reverseComplementSelection' || id === 'editSequenceEnds' ? access.contentBlock : access.annotationBlock;
+        if (block) return t(block);
+      }
+    }
     const reason = sequenceToolsUnavailable(context, source, write);
     if (reason || !source) return reason;
-    const selection = view.getDocumentViewState()?.read('selection') ?? null;
+    const selection = getDocumentViewState()?.read('selection') ?? null;
     if (id === 'splitView') return splitCandidate(context) ? false : t('collab:shortcuts.unavailable');
-    if (id === 'selectInverse') return inverseSelectionUnavailable(selection, source);
-    if ((id === 'reverseComplementSelection' || id === 'newPrimer') && source.molecule.isProtein) return t('collab:sequenceToolCommands.dnaRequired');
+    if (id === 'selectInverse' || id === 'selectAll') return resolveSequenceSelection(id, source, selection).reason;
+    if (id === 'reverseComplementSelection' && source.molecule.isProtein) return t('collab:sequenceToolCommands.dnaRequired');
     if(id==='reverseComplementSelection'&&selection?.sequenceId===source.sequenceId&&selection.fragment)return t('ove:fragmentSelectionRequiresRange');
     if (id === 'reverseComplementSelection') {
       const selected = selectedSequenceSpan(selection, source);
-      return selected.error || (!selected.span ? t('collab:sequenceToolCommands.selectContinuousRange') : !view.getRecordEditorEdit() ? t('collab:sequenceToolCommands.readOnly') : false);
+      return selected.error || (!selected.span ? t('collab:sequenceToolCommands.selectContinuousRange') : !getRecordEditorEdit() ? t('collab:sequenceToolCommands.readOnly') : false);
     }
-    if (id === 'openVerification' && view.getHasDraft()) return t('collab:workbenchShell.resolveDraftBeforeSequencingOpen');
+    if (id === 'openVerification' && getHasDraft()) return t('collab:workbenchShell.resolveDraftBeforeSequencingOpen');
     if (id === 'openVerification' && !context.onOpenVerification) return t('collab:sequenceToolCommands.sequencingDisconnected');
     const panel = sequenceShortcuts.find(shortcut => shortcut.id === id && 'panel' in shortcut)?.panel;
     if (panel && (!context.onPanelsChange || !context.panelsShown?.some(group => group.some(item => item.id === panel)))) return t('collab:shortcuts.unavailable');
@@ -125,9 +137,11 @@ export function createSequenceToolCommands({ view, getContext, getSource, openRa
     return false;
   };
   const run = (id: string) => {
-    const context = getContext(), source = getSource(), owner = view.getDocumentViewState();
+    const reason = unavailable(id);
+    if (reason) throw new Error(reason);
+    const context = getContext(), source = getSource(), owner = getDocumentViewState();
     if (!source || !owner) throw new Error(t('collab:sequenceToolCommands.synchronizing'));
-    const geometry = { length: source.molecule.sequence.length, circular: !!source.molecule.circular }, selection = owner.read('selection');
+    const selection = owner.read('selection');
     const select = (next: ViewSelection) => { context.onSelectionOrCaretChanged?.(next); owner.navigate(next, { edge: 'start' }); };
     if (id === 'select' || id === 'goTo') return openRange(id);
     if (id === 'find') return context.onFind?.();
@@ -141,21 +155,12 @@ export function createSequenceToolCommands({ view, getContext, getSource, openRa
     }
     if (id === 'openVerification') return context.onOpenVerification?.({ editorName: context.editorName, sequenceId: source.sequenceId });
     if (id === 'selectAll' || id === 'selectInverse') {
-      if(id==='selectInverse'&&selection?.fragment){
-        const inverse=inverseFragmentSelection({sequenceId:source.sequenceId,fragment:selection.fragment},source.molecule);
-        if(inverse!==undefined)return select(inverse??{sequenceId:source.sequenceId,location:null,boundary:null});
-        return;
-      }
-      const current = selectedSequenceSpan(selection, source).span;
-      if (id === 'selectInverse' && current && rangeLength(current, geometry) === geometry.length)
-        return select({ sequenceId: source.sequenceId, location: null, boundary: { position: current.start % geometry.length } });
-      const position = selection?.boundary?.position ?? selection?.location?.parts[0]?.boundary?.position ?? 0;
-      const span = id === 'selectInverse' && current ? fromOve(invertRange(toOve(current, geometry), geometry.length), geometry)
-        : { start: geometry.circular && id === 'selectInverse' ? position : 0, end: geometry.circular && id === 'selectInverse' ? position + geometry.length : geometry.length };
-      return select({ sequenceId: source.sequenceId, location: { operator: 'join', parts: [{ span, strand: 0 }] }, boundary: null });
+      const result = resolveSequenceSelection(id, source, selection);
+      if (result.reason !== false) throw new Error(result.reason);
+      return select(result.selection);
     }
     if (id === 'reverseComplementSelection') {
-      const span = selectedSequenceSpan(selection, source).span, record = view.getRecordEditorEdit();
+      const span = selectedSequenceSpan(selection, source).span, record = getRecordEditorEdit();
       if (!span || !record) throw new Error(t('collab:sequenceToolCommands.selectContinuousRange'));
       const insert = applyCanonicalSequenceEdit(source.molecule, { add: [], update: [], remove: [], kind: 'extract', span, strand: -1 }).sequenceData;
       return record({ targetId: source.sequenceId, baseSequenceData: source.molecule,
@@ -171,5 +176,7 @@ export function createSequenceToolCommands({ view, getContext, getSource, openRa
     }
     return context.onOpenTool?.(id);
   };
-  return Object.fromEntries(sequenceToolMenu().flatMap(group => group.submenu.map(item => [item.cmd, { isDisabled: () => unavailable(item.cmd), handler: () => run(item.cmd) }])));
+  const ids = sequenceToolMenu().flatMap(group => group.submenu.map(item => item.cmd));
+  ids.push('exportLocalSequence', 'print');
+  return Object.fromEntries(ids.map(id => [id, { isDisabled: () => unavailable(id), handler: () => run(id) }]));
 }

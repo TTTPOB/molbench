@@ -53,9 +53,9 @@ export default function PrimerBindingWindow(props: Props) {
     onPrimerCaretChange?.(Number(glyph.dataset.primerIndex) + ((primerStrand === 1 ? rightHalf : !rightHalf) ? 1 : 0));
   };
   return <Box ref={viewport} onPointerDownCapture={event => { if (physicalGlyph(event)) { event.preventDefault(); event.stopPropagation(); } }} onClickCapture={locate}
-    sx={{ minWidth: 0, position: 'relative', ...(onPrimerCaretChange && { '& [data-primer-index]': { pointerEvents: 'all', cursor: 'text' } }) }}>
+    sx={{ minWidth: 0, flexShrink: 0, marginBlock: props.centerWindow ? 'auto' : undefined, position: 'relative', ...(onPrimerCaretChange && { '& [data-primer-index]': { pointerEvents: 'all', cursor: 'text' } }) }}>
     <RowView molecule={props.sequenceData} analysis={props.analysis} full ariaLabel={t('ui:ove_primer_and_template_at_shared_coordinates')}
-      primerDisplayProjection={props.primerDisplayProjection} windowRanges={props.windowRanges} columns={props.bpsPerRow || columns}
+      primerDisplayProjection={props.primerDisplayProjection} windowRanges={props.windowRanges} centerWindow={props.centerWindow} columns={props.bpsPerRow || columns}
       fragment={props.fragment} selection={props.selection} axisLabel={props.formatAxisLabel} restrictionSiteHeight={props.restrictionEnzymes?.length ? 16 : 0} />
     {(props.restrictionEnzymes?.length ?? 0) > 0 && props.primer !== undefined && <PrimerRestrictionOverlay containerRef={viewport} primer={props.primer} restrictionEnzymes={props.restrictionEnzymes} restrictionSites={props.restrictionSites} primerStrand={primerStrand} layoutKey={layoutKey} />}
     <LayoutSkeleton shape="rows" visible={size.pending} />

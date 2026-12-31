@@ -6,24 +6,8 @@ import type { PrimerPaint } from "@molbench/core/editor/types";
 import { isMappedPrimerColumn } from "@molbench/utils/primerDuplex";
 import { applyCanonicalSequenceEdit, transformAnnotationLocation } from '@molbench/utils/canonicalSequenceEdits';
 import { toDisplay } from '@molbench/protocol/coordinates';
-import { sequenceDataToOve } from '@molbench/utils/coordinates';
-import type { annotationToOve } from '@molbench/utils/coordinates';
 import { businessError } from '@molbench/protocol/errors';
-type NativePaints<Paint extends PrimerPaint> = Record<string, Omit<Paint, "queryAnnotation"> & { queryAnnotation?: ReturnType<typeof annotationToOve> }>;
 type DisplayPaint<Paint extends PrimerPaint> = Omit<Paint, "status" | "strand" | "templateLocation" | "columns"> & PrimerPaint;
-
-// The native paint DTO is created only at the final OVE rendering boundary.
-export function primerPaintToOve<Paint extends PrimerPaint>(projections: Readonly<Record<string, Paint>>, sequenceData: Pick<SequencedMolecule, "sequence" | "circular">): NativePaints<Paint>;
-export function primerPaintToOve<Paint extends PrimerPaint>(projections: Readonly<Record<string, Paint>> | null | undefined, sequenceData: Pick<SequencedMolecule, "sequence" | "circular">): NativePaints<Paint> | null | undefined;
-export function primerPaintToOve<Paint extends PrimerPaint>(projections: Readonly<Record<string, Paint>> | null | undefined, sequenceData: Pick<SequencedMolecule, "sequence" | "circular">) {
-  if (!projections) return projections;
-  return Object.fromEntries(Object.entries(projections).map(([id, projection]) => {
-    const { queryAnnotation, ...paint } = projection;
-    const nativePrimers = queryAnnotation && sequenceDataToOve({ sequence: sequenceData.sequence, circular: !!sequenceData.circular, primers: [queryAnnotation], extraLines: [] }).primers;
-    const nativeQuery = nativePrimers && Object.values(nativePrimers)[0];
-    return [id, { ...paint, ...(nativeQuery ? { queryAnnotation: nativeQuery } : {}) }];
-  }));
-}
 
 const list = (value: Annotations | null | undefined): Annotation[] => Array.isArray(value) ? value : Object.values(value || {});
 const direction = (location: NonNullable<Annotation["location"]>) => location.parts[0]?.strand ?? 0;

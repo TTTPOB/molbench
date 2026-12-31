@@ -1,7 +1,7 @@
-import { businessError } from '@molbench/protocol/errors';
+import { businessError, displayId } from '@molbench/protocol/errors';
 import { freeze } from 'immer';
 import type { Source } from '@molbench/protocol/schema';
-import type { ValidatedProject } from './document/projectEnvelope.ts';
+import type { ValidatedProject } from './document/projectModel.ts';
 import type { SequencedMolecule } from '@molbench/utils/sequenceValidation';
 import { normalizeEndChemistry } from './endState.ts';
 import { projectSequencePrimers } from './document/projectGraph.ts';
@@ -11,7 +11,7 @@ export function projectMolecule<Sequence extends { id: number; molecular_content
   const sequence = project.strategy.sequences.find(item => item.id === sequenceId);
   const field = <Key extends keyof Sequence>(key: Key) => sequence?.[key];
   const content = field('molecular_content');
-  if (!sequence || !content) throw businessError('DNA_NOT_FOUND', { v0: sequenceId });
+  if (!sequence || !content) throw businessError('DNA_NOT_FOUND', { v0: displayId(sequenceId) });
   return { sequence, content };
 }
 export function projectBaseSequenceData<Content extends SequencedMolecule>(project: { strategy: {
@@ -42,7 +42,7 @@ function baseSequenceData(project: ValidatedProject, sequence: ValidatedProject[
 function snapshotData(project: ValidatedProject) {
   const moleculesById = Object.fromEntries(project.strategy.sequences.filter(sequence => sequence.type === 'TextFileSequence')
     .map(sequence => [sequence.id, baseSequenceData(project, sequence)] as const));
-  return { ...project.strategy, moleculesById, pendingRecompute: project.pendingRecompute, replayRecipes: project.replayRecipes, keepInputBaselines: project.keepInputBaselines };
+  return { ...project.strategy, target: project.target, moleculesById, pendingRecompute: project.pendingRecompute, replayRecipes: project.replayRecipes, keepInputBaselines: project.keepInputBaselines };
 }
 const projectionCache = new WeakMap<ValidatedProject, ReturnType<typeof snapshotData>>();
 export function projectSnapshotData(project: ValidatedProject) {

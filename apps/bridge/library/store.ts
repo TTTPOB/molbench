@@ -192,7 +192,7 @@ export class LibraryStore {
     this.db.prepare('DELETE FROM oligo WHERE entry_id=?').run(entryId);
   }
 
-  write(rootId: string, relPath: string, size: number, mtimeMs: number, extracted: LibraryExtract | { errorCode: string }) {
+  write(rootId: string, relPath: string, size: number, mtimeMs: number, extracted: LibraryExtract | { errorCode: import('@molbench/protocol/errors').ErrorCode }) {
     relPath = normalizeRelPath(relPath);
     this.transaction(() => {
       const failed = 'errorCode' in extracted;

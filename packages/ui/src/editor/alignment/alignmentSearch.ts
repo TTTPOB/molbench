@@ -1,6 +1,6 @@
-import { createAlignmentColumnMap, projectAlignmentRange } from '@molbench/core/editor/alignmentColumns';
-import type { AlignmentTrack } from '@molbench/core/editor/alignmentLayout';
-import { searchSequence, type SearchQuery } from '@molbench/core/editor/search';
+import { createAlignmentColumnMap, projectAlignmentRange } from '@molbench/core/alignmentColumns';
+import type { AlignmentTrack } from '@molbench/core/editor/alignmentTrack';
+import { searchSequence, type SearchQuery } from '@molbench/core/sequenceSearch';
 import type { Annotation } from '@molbench/protocol/schema';
 import type { AnnotationSearchMatch } from '../controls/FindBar';
 

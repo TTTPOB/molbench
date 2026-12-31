@@ -5,14 +5,14 @@ import Tune from '@mui/icons-material/Tune';
 import { useTranslation } from '@molbench/i18n';
 import type { RowDisplay } from '@molbench/core/editor/types';
 import type { OrfSettings } from '@molbench/core/editor/orfs';
-import { useWorkbenchView } from '../../components/WorkbenchViewContext';
+import { useDocumentViewport } from '../../components/WorkbenchViewContext';
 import { useSequenceAnalysis } from '../SequenceAnalysisContext';
 import AnalysisDisplayControls from './AnalysisDisplayControls';
 import { editorDisplayOptionsSx } from './EditorLayerControls';
 
 /** Bind only translation/ORF settings to the existing Main owner; the frame exposes the settings actually analyzed. */
 export default function MainAnalysisControls({ section, compact = false, disabled = false }: { section: 'translations' | 'orfs'; compact?: boolean; disabled?: boolean }) {
-  const frame = useSequenceAnalysis(), owner = useWorkbenchView().getDocumentViewState();
+  const frame = useSequenceAnalysis(), owner = useDocumentViewport().getDocumentViewState();
   const { t } = useTranslation();
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const label = t(section === 'translations' ? 'editorControls:translations' : 'editorControls:orfs');

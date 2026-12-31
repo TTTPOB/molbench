@@ -1,12 +1,12 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { t, useTranslation } from '@molbench/i18n';
-import { useWorkbenchView, type WorkbenchView } from '@molbench/ui/components/WorkbenchViewContext';
+import { useProjectView, useEditorChanges, useDocumentViewport, useEditorSourceView, type EditorAccess, type EditorSourceView, type DocumentViewport } from '@molbench/ui/components/WorkbenchViewContext';
 import useLatestCallback from '@molbench/ui/hooks/useLatestCallback';
 import { availableCommandIds } from '@molbench/ui/hooks/useCommandShortcuts';
 import { overlapArea, placeFloating } from '@molbench/ui/editor/annotations/floatingPlacement';
 import { hasUncommittedSequenceInput } from '../editor/editorComposition.ts';
-import { selectedSequenceSpan } from '../editor/sequenceToolCommands.ts';
+import { selectedSequenceSpan } from '@molbench/ui/editor/sequenceSelectionCommands';
 import { acceptsSequenceShortcut, fileShortcuts, historyShortcuts, libraryShortcuts, helpShortcuts, sequenceShortcuts } from './workbenchShortcuts.ts';
 import { nativeShortcuts } from './nativeShortcuts.ts';
 import { shortcutLabel } from './shortcutLabel.ts';
@@ -17,26 +17,22 @@ const isQuestion = (event: KeyboardEvent) => event.key === '?' || event.key === 
 const popupOpen = () => [...document.querySelectorAll<HTMLElement>('[role="menu"], [role="listbox"], [aria-modal="true"], dialog[open]')]
   .some(element => element.checkVisibility({ visibilityProperty: true }));
 
-type EditAccess = (targetId: number) => 'blocked' | 'annotations' | 'content';
-function currentCommands(event: KeyboardEvent, view: WorkbenchView, editAccess: EditAccess) {
+function currentCommands(event: KeyboardEvent, source: ReturnType<EditorSourceView['getCurrentEditorSource']>, access: EditorAccess,
+  owner: ReturnType<DocumentViewport['getDocumentViewState']>, busy: boolean) {
   const ids = availableCommandIds(event);
-  const source = view.getCurrentEditorSource();
-  const access = source ? editAccess(source.sequenceId) : 'blocked';
-  const writable = access === 'content';
-  if (!writable) ids.delete('reverseComplementSelection');
+  const writable = !access.contentBlock;
   const target = event.target;
   const input = target instanceof HTMLTextAreaElement && target.matches('[data-collab-sequence-input]') ? target : null;
   const circle = target instanceof HTMLElement && target.matches('[data-editor-interaction-root][role="group"]');
   if (input || (circle && target.closest('.main-sequence-editor'))) {
-    const owner = view.getDocumentViewState();
     const selection = owner?.read('selection');
-    if (input?.readOnly) { ids.delete('undo'); ids.delete('redo'); }
+    if (input && access.annotationBlock) { ids.delete('undo'); ids.delete('redo'); }
     if (source?.molecule.sequence.length) {
       if (input) ids.add('selectAll');
       if (selection?.sequenceId === source.sequenceId) {
         const span = !selection.fragment && selectedSequenceSpan(selection, source).span;
         if (span || selection.fragment) ids.add('copy');
-        if (access !== 'blocked' && (input ? !input.readOnly : view.getRecordEditorEdit()) && !selection.fragment && !view.getBusy()) {
+        if (!access.annotationBlock && !selection.fragment && !busy) {
           if (writable && input && span) ids.add('cut');
           if (writable && input && (span || selection.boundary)) ids.add('paste');
           const focus = owner?.read('focus');
@@ -133,9 +129,12 @@ function Hints({ items }: { items: typeof commands }) {
   </div>, document.body);
 }
 
-export default function ShortcutOverlay({ editAccess }: { editAccess: EditAccess }) {
-  const view = useWorkbenchView();
-  const readCommands = useLatestCallback((event: KeyboardEvent) => currentCommands(event, view, editAccess));
+export default function ShortcutOverlay() {
+  const { getCurrentEditorSource } = useEditorSourceView();
+  const { getEditorAccess } = useEditorChanges();
+  const { getDocumentViewState } = useDocumentViewport();
+  const { getBusy } = useProjectView();
+  const readCommands = useLatestCallback((event: KeyboardEvent) => currentCommands(event, getCurrentEditorSource(), getEditorAccess(), getDocumentViewState(), getBusy()));
   const [items, setItems] = useState<typeof commands | null>(null);
   useEffect(() => {
     const controller = new AbortController(), { signal } = controller;

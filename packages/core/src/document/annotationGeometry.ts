@@ -21,7 +21,7 @@ export function validateAnnotationGeometry(annotation: unknown, context: unknown
     failureContext('location', { annotationId: geometryField(annotation, 'id') }, () => validateLocation(geometryField(annotation, 'location'), context));
   } catch (error) {
     if (!(error instanceof CoordinateError)) throw error;
-    throw businessError('INVALID_ANNOTATION_GEOMETRY', { name: geometryField(annotation, 'name') ?? geometryField(annotation, 'id') ?? '?', length: context && typeof context === 'object' && 'length' in context ? context.length : undefined }, error.details);
+    throw businessError('INVALID_ANNOTATION_GEOMETRY', { name: String(geometryField(annotation, 'name') ?? geometryField(annotation, 'id') ?? '?'), length: context && typeof context === 'object' && 'length' in context && typeof context.length === 'number' ? context.length : undefined }, error.details);
   }
   const oligoFeatures = geometryField(annotation, 'oligoFeatures');
   if (oligoFeatures !== undefined) {

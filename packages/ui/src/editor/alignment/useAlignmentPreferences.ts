@@ -1,11 +1,11 @@
 import { useCallback, useSyncExternalStore } from 'react';
 import type { Identifier } from '@molbench/protocol/schema';
-import { defaultSequencingDisplay, type SequencingDisplaySettings } from '@molbench/core/editor/alignmentLayout';
-import { useWorkbenchView } from '../../components/WorkbenchViewContext';
+import { defaultSequencingDisplay, type SequencingDisplaySettings } from '@molbench/core/editor/types';
+import { useDocumentViewport } from '../../components/WorkbenchViewContext';
 
 /** Sequencing layers share the material's canonical display owner, never a separate browser store. */
 export function useSequencingDisplay(sequenceId: Identifier | null): readonly [SequencingDisplaySettings, (patch: Partial<SequencingDisplaySettings>) => void] {
-  const owner = useWorkbenchView().getDocumentViewState();
+  const owner = useDocumentViewport().getDocumentViewState();
   const subscribe = useCallback((listener: () => void) => owner?.subscribe(listener) ?? (() => {}), [owner]);
   const snapshot = useCallback(() => owner && sequenceId !== null
     ? owner.read('display', 'sequence', sequenceId).sequencingDisplay ?? defaultSequencingDisplay : defaultSequencingDisplay, [owner, sequenceId]);

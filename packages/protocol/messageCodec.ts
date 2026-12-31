@@ -15,7 +15,7 @@ type CodecOptions = {
   encodeAttachment?: (record: WireRecord) => WireRecord;
   decodeAttachment?: (record: WireRecord) => WireRecord;
 };
-function requireCore(condition: unknown, code: string, details: Record<string, unknown>): asserts condition {
+function requireCore(condition: unknown, code: import('./errors.ts').SimpleErrorCode, details: Record<string, unknown>): asserts condition {
   if (!condition) fail(code, details);
 }
 const root = protobuf.parse(schema, new protobuf.Root(), { keepCase: true, alternateCommentMode: true }).root.resolveAll();

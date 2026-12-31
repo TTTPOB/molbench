@@ -1,5 +1,5 @@
 import { editorViews } from '../editor/controllerPort.ts';
-import { t } from '@molbench/i18n';
+import { localizedError, t } from '@molbench/i18n';
 import { isOperation, OPERATIONS, commandOutcome } from '@molbench/protocol/operations';
 import { BRIDGE_HTTP_PATHS } from '@molbench/protocol';
 import { mergeSessionState, sessionPreviewMetadata, EDIT_ACTIONS } from '@molbench/protocol/session';
@@ -15,15 +15,15 @@ import { registerBoundHandleCheck } from '@molbench/utils/browserFileAccess';
 import { commandScope } from '@molbench/protocol/revisions';
 import { applyAnnotationViewSettings } from '../preferences/annotationVisibility.ts';
 import { initializeFileBindings, readFileHandle } from '../files/fileBindings.ts';
-import { BrowserRootsClient } from '../library/browserRoots.ts';
-import type { BrowserRootsState } from '../library/browserRoots.ts';
+import { BrowserRootsClient, locateInBrowserRoots } from '../library/browserRoots.ts';
 import { installDocuments, installDocumentWorkspace } from './documents.ts';
-import { installProjection } from './projection.ts';
+import { viewFor } from './viewIdentity.ts';
+import { createViewportSubscriptions, installProjection } from './projection.ts';
 import { installEdits } from './edits.ts';
 import { installCommands } from './commands.ts';
 import { installCommandUiEffects, installWorkspaceCommandUiEffects } from './uiHooks.ts';
 import { createOperationPresentation } from './operationPresentation.ts';
-import { installFiles } from './files.ts';
+import { installFiles, isFileHandle } from './files.ts';
 import { prepareBrowserReferenceRead } from './projectReferences.ts';
 
 import { connectBridge, sessionRequest, sessionError } from './bridge.ts';
@@ -31,28 +31,21 @@ import { assertEditorCompositionAllowsCommand, bindEditorCompositionEvents, hasU
 import { clone } from '@molbench/core/runtime/values';
 import { initializeCompression } from '@molbench/core/document/compression';
 import { queryWorkspacePermissions } from './sessionPermissions.ts';
-import type { PermissionHandle } from '../files/fileSystemProbe.ts';
 import { installHistoryDecision, assertDecisionIdle, isHistoryDecisionCancelled } from './historyDecision.ts';
 
 import type { WorkspaceRun } from './workspaceCommands.ts';
-import type { Dispatch, SetStateAction } from 'react';
 import type { SessionSnapshot, SessionReply, SessionBridgeEvents } from '../../../bridge/snapshot.ts';
 import type { CommandResult } from '../../../bridge/session.ts';
 import type { Command } from '@molbench/protocol';
-import type { ViewIntent, ViewSelection } from '@molbench/core/editor/viewTypes';
+import type { ViewIntent } from '@molbench/core/editor/viewTypes';
 import type { ViewportSelection } from '@molbench/protocol/session';
 import { validateSelection } from '@molbench/protocol/session';
 import type { SessionEditReceipt } from '../../../bridge/snapshot.ts';
 import type { WorkspaceCommandInput } from './workspaceCommands.ts';
-import type { fileDescriptor } from '@molbench/core/operations/materialRequests';
 import type { PrimerDesignPair } from '@molbench/protocol/schema';
-import type { TabReading } from '@molbench/ui/components/MainSequenceEditor';
-import type { WorkbenchView } from '@molbench/ui/components/WorkbenchViewContext';
-import type { WorkbenchConnectionState, WorkbenchReplacements } from '../workspace/WorkbenchContext.tsx';
-import type usePrimerDisplayProjection from '../primers/usePrimerDisplayProjection.ts';
+import type { RuntimeSelection, WorkspaceData as WorkspaceState, DocumentData, WorkspaceTab, WorkbenchFileStatus, ViewportOutputs } from './viewportState.ts';
 import { getSessionId } from '../workspace/sessionContext.ts';
 
-import type { AgentAnalysisOperation, OperationOutcome } from '@molbench/protocol/operations';
 type Operation = Command['operation'];
 type BrowserCommand<Op extends Operation> = WorkspaceCommandInput<Command<Op>>;
 type ResultMap = { [Op in Operation]: CommandResult<Op> };
@@ -65,104 +58,44 @@ function isQueuedStep(value: unknown): value is QueuedStep {
   return value !== null && typeof value === 'object' && !Array.isArray(value) && 'type' in value
     && (EDIT_ACTIONS.some(type => type === value.type) || value.type === 'setDescriptionDraft' || value.type === 'cancelDescriptionDraft');
 }
-export type RuntimeSelection = Omit<ViewSelection, 'sequenceId'> & { sequenceId?: ViewSelection['sequenceId'] | null };
 type Controller = ReturnType<typeof createSessionMirror>;
 type OpenedDocument = SessionSnapshot['workspace']['openedDocuments'][number];
-type Setter<Value> = Dispatch<SetStateAction<Value>>;
-type WorkspaceTab = Omit<SessionSnapshot['views'][number], 'viewKey' | 'documentKey' | 'name'> & {
-  name?: string | null; key: string; sessionKey: string; dirty?: boolean; hasDraft?: boolean; fileStatus?: WorkbenchFileStatus; agentModified?: boolean;
-  contentRevision?: OpenedDocument['contentRevision']; historyEntryId?: string; lastChange?: { timestamp: number; actor?: string };
-  uploadSource?: string;
-  sourcePath?: string | null;
-  tabReading?: TabReading;
-};
-export type WorkspaceData = {
-  sessionId: string;
-  sessions: Map<string, WorkbenchDocumentRuntime>; documents: WorkspaceTab[];
-  activeDocument: string | null; activeProjectKey: string | null;
-  pendingOpen: SessionSnapshot['workspace']['pendingDocument'] | null;
-  browserId: string; initialized: boolean; disposed: boolean; revision: number; workspaceRevision: number;
-  dirty: boolean; busy: boolean; disconnected: boolean; requestDecision: WorkbenchView['requestDecision'];
-  receivingState?: boolean; applyingState?: boolean; activating?: boolean; roundTripMs?: number;
-  snapshot?: SessionSnapshot; decisionPending?: boolean;
-};
-type FileHandle = FileSystemFileHandle & PermissionHandle;
-type DirectoryHandle = FileSystemDirectoryHandle & PermissionHandle;
-type MaterialOrigin = Partial<ReturnType<typeof fileDescriptor>> & {
-  sourceBindingId?: string; sourceHandle?: FileHandle | null; nativeHandle?: FileHandle | null;
-  directory?: DirectoryHandle | null; suggestedName?: string; path?: string | null;
-  recordIndex?: number; recordCount?: number; recordName?: string; fileName?: string; warning?: string;
-};
-export type DocumentData = {
-  c: Controller; key: OpenedDocument['documentKey']; kind: OpenedDocument['kind']; workspace: WorkbenchWorkspaceRuntime;
-  selectionVersion: number; agentModified: boolean; snapshot: ReturnType<Controller['getState']>;
-  handle: FileHandle | null; binding: OpenedDocument['binding']; contentRevision: OpenedDocument['contentRevision'];
-  nativeDocument: NonNullable<OpenedDocument['recovery']['document']>; fileStatus: WorkbenchFileStatus;
-  origin: MaterialOrigin; replayResult: OpenedDocument['replayResult'] | null;
-  unsavedContent: boolean; operationPresentation: ReturnType<typeof createOperationPresentation>;
-  pendingSelection?: { selection: ReturnType<Controller['getState']>['selection'] } | null;
-  primerPaint?: ReturnType<typeof usePrimerDisplayProjection>;
-  selectionPending?: Promise<void> | null; replaceRejectedMirror?: boolean; pendingRecord?: OpenedDocument | null;
-  projectedState?: ReturnType<Controller['getState']>; dirty?: boolean;
-  replayBaseState?: OpenedDocument['replayBaseState']; agentAnalysis?: OpenedDocument['agentAnalysis'];
-  replacementStrategy?: ReturnType<Controller['getState']>['project']['strategy'] | null;
-  loadedBinding?: string; lastSavedTime?: Date; pendingSaveTarget?: { handle: FileHandle; cliBindingId?: string; descriptionHistoryCandidateId?: string };
-  agentSelection?: SessionBridgeEvents['selection']['selection']; agentSelectionVersion?: number;
-};
-export type WorkbenchFileStatus = Partial<OpenedDocument['fileStatus']> & {
-  state: string; notice?: string; time?: Date; previous?: WorkbenchFileStatus; downloadNotice?: string;
-  messages?: { severity: string; message: string }[];
-  importFormat?: string[];
-};
-type ConnectionView = WorkbenchConnectionState & Partial<Pick<SessionSnapshot, 'revision' | 'workspaceRevision'>> & {
-  pendingDocument?: SessionSnapshot['workspace']['pendingDocument'];
-  recoveryFailures?: SessionSnapshot['workspace']['recoveryFailures'];
-  editWarning?: { code: string; params: { count: number } } | null;
-  sessionNotice?: SessionSnapshot['workspace']['notice'] | null; documentNotice?: string | null;
-  referenceObservations?: OpenedDocument['referenceObservations'];
-};
-export interface WorkbenchDocumentRuntime extends DocumentData, DocumentState, DocumentCoreActions, DocumentActions, ReturnType<typeof installDocuments>, ReturnType<typeof installProjection<WorkbenchFileStatus>>, ReturnType<typeof installEdits>, ReturnType<typeof installCommands>, ReturnType<typeof installFiles> { commandUiEffects: ReturnType<typeof installCommandUiEffects> }
+type WorkspaceData = WorkspaceState<WorkbenchDocumentRuntime>;
+export interface WorkbenchDocumentRuntime extends DocumentState, DocumentCoreActions, DocumentActions, ReturnType<typeof installDocuments>, ReturnType<typeof installProjection<WorkbenchFileStatus>>, ReturnType<typeof installEdits>, ReturnType<typeof installCommands>, ReturnType<typeof installFiles> { commandUiEffects: ReturnType<typeof installCommandUiEffects> }
 type WorkspaceActions = ReturnType<typeof createWorkbenchWorkspace>['actions'];
-type DocumentState = DocumentData & Pick<WorkspaceData, 'initialized' | 'disposed' | 'revision' | 'busy' | 'disconnected' | 'documents' | 'activeDocument'> & { projectSection: unknown };
+type DocumentState = DocumentData & { workspace: WorkbenchWorkspaceRuntime } & Pick<WorkspaceData, 'initialized' | 'disposed' | 'revision' | 'busy' | 'disconnected' | 'documents' | 'activeDocument'> & { projectSection: unknown };
 type DocumentCoreActions = ReturnType<typeof createDocumentCoreActions>['actions'];
 type DocumentActions = ReturnType<typeof createDocumentViewActions>;
-export interface WorkbenchWorkspaceRuntime extends WorkspaceData, ReturnType<typeof installDocumentWorkspace>, WorkspaceActions {}
+export interface WorkbenchWorkspaceRuntime extends WorkspaceData, ReturnType<typeof installDocumentWorkspace<WorkbenchDocumentRuntime>>, WorkspaceActions {}
 export type WorkbenchRuntimeReference = { current: WorkbenchDocumentRuntime | null; workspace?: WorkbenchWorkspaceRuntime };
-export type RuntimeOptions = Pick<Parameters<typeof installProjection>[0], 'store'> & {
-  runtime: WorkbenchRuntimeReference; setView: Setter<ConnectionView>;
-  setState: Setter<ReturnType<Controller['getState']> | null>; setCandidateId: Setter<string | null>;
-  setReplayResult: Setter<OpenedDocument['replayResult'] | null>;
-  setDocuments: Setter<WorkspaceData['documents']>; setActiveDocument: Setter<string | null>;
-  setTool: Setter<Parameters<Parameters<typeof installProjection>[0]['setTool']>[0] | null>;
-  setContextView: Setter<string | null>; setContextRequest: Setter<number>; setProjectSection: Setter<string>;
-  setFileStatus: Setter<WorkbenchFileStatus>; setAnalysis: (value: OperationOutcome<ResultMap, AgentAnalysisOperation> | null) => void;
-  setReplacements: Setter<WorkbenchReplacements>; setActiveSourceId: Setter<number | null>;
-  setTaskPrimerPair: Setter<PrimerDesignPair | null>;
-  setVerificationId: (value: null) => void; setPrimerDialogEdit: (value: null) => void; setPrimerCandidateEdit: (value: null) => void;
-  requestDecision: WorkbenchView['requestDecision'];
-  restoreRoots?: (state: BrowserRootsState) => unknown;
-  excludedDirectoryNames: readonly string[];
-  onDocumentClosed?: (key: OpenedDocument['documentKey']) => unknown;
-};
+export type RuntimeOptions = ViewportOutputs & { runtime: WorkbenchRuntimeReference };
 
-// One transport and one OVE projection; each file owns its controller and handlers.
+// One transport and one viewport; each document owns its mirror and handlers.
 export function createWorkbenchRuntime(options: RuntimeOptions) {
   return createWorkbenchWorkspace(options).dispose;
 }
 
 export function createWorkbenchWorkspace(options: RuntimeOptions) {
-  const { store, runtime, setView, setState, setCandidateId, setReplayResult,
-    setDocuments, setActiveDocument, setTool, setContextView, setProjectSection,
+  const { store, runtime, setView, setState, setReplayResult,
+    setDocuments, setActiveDocument, navigateContext, setProjectSection,
     setFileStatus, setAnalysis, setReplacements, setActiveSourceId, setTaskPrimerPair, setVerificationId, setPrimerDialogEdit, setPrimerCandidateEdit, requestDecision } = options;
   let w: WorkbenchWorkspaceRuntime;
   const state: WorkspaceData = { sessions: new Map(), documents: [], activeDocument: null, activeProjectKey: null, pendingOpen: null,
     sessionId: getSessionId(), browserId: crypto.randomUUID(), initialized: false, disposed: false, revision: 0, workspaceRevision: 0, dirty: false, busy: false, disconnected: false, requestDecision };
   const assertViewportActive = () => { if (w.disconnected) throw sessionError({ code: 'VIEWPORT_TAKEN_OVER' }); };
   const actionIsBoundHandle: Parameters<typeof registerBoundHandleCheck>[0] = async (handle, savingDocumentKey) => {
+    const locations: { rootId: string; relPath: string }[] = [];
     for (const session of w.sessions.values()) {
-      if (session.key === savingDocumentKey || session.binding?.owner !== 'browser') continue;
+      if (session.key === savingDocumentKey || !session.binding) continue;
+      if (session.binding.rootLocation) locations.push(session.binding.rootLocation);
+      if (session.binding.owner !== 'browser') continue;
       const bound = await readFileHandle(session.binding.bindingId);
       if (bound && (handle === bound || handle.isSameEntry && await handle.isSameEntry(bound))) return true;
+    }
+    if (locations.length && isFileHandle(handle)) {
+      for await (const { rootId, path } of locateInBrowserRoots(handle, library.state, (id, cause) => library.readFailed(id, cause))) {
+        if (locations.some(location => location.rootId === rootId && location.relPath === path)) return true;
+      }
     }
     return false;
   };
@@ -179,10 +112,10 @@ export function createWorkbenchWorkspace(options: RuntimeOptions) {
   const actionError = error;
   const workspaceCommandUiEffects = installWorkspaceCommandUiEffects({ setView });
   const clearOperationError = () => setView(v => ({ ...v, error: '' }));
-  const workspaceDocuments: ReturnType<typeof installDocumentWorkspace> = installDocumentWorkspace({ getWorkspace: () => w, runtime, setDocuments, setActiveDocument, setState, setFileStatus,
-    setCandidateId, setReplayResult, setAnalysis, setReplacements, setView });
+  const workspaceDocuments: ReturnType<typeof installDocumentWorkspace<WorkbenchDocumentRuntime>> = installDocumentWorkspace<WorkbenchDocumentRuntime>({ getWorkspace: () => w, runtime, setDocuments, setActiveDocument, setState, setFileStatus,
+    setReplayResult, setAnalysis, setReplacements, setView });
   // A pinned comparison is workspace-wide, unlike the tools tied to the previous target.
-  const actionResetTransientTools = (): void => { setTool(null); setVerificationId(null); setPrimerDialogEdit(null); setPrimerCandidateEdit(null); setActiveSourceId(null); setTaskPrimerPair(null); setContextView(current => current === 'reference' ? current : 'design'); };
+  const actionResetTransientTools = (): void => { navigateContext({ type: 'changeOwner' }); setVerificationId(null); setPrimerDialogEdit(null); setPrimerCandidateEdit(null); setActiveSourceId(null); setTaskPrimerPair(null); };
   const actionSetProjectSection = (section: string, { intent = 'user' }: { intent?: import('@molbench/core/editor/viewTypes').ViewIntent } = {}): void => {
     runtime.current?.viewState.write('projectSection', section, w.activeDocument, intent);
     setProjectSection(section);
@@ -251,12 +184,14 @@ export function createWorkbenchWorkspace(options: RuntimeOptions) {
     // Publish only pending-state transitions, never pointermove coordinates.
     selectionActivity = selectionActivity.then(() => w.request(BRIDGE_HTTP_PATHS.selectionPending, { pending })).catch(error);
   };
-  const actionFlush = async (): Promise<void> => {
-    for (const r of w.sessions.values()) {
+  const actionFlush = async (documentKey?: string): Promise<void> => {
+    const sessions = documentKey === undefined ? [...w.sessions.values()] : [w.sessions.get(documentKey)];
+    await Promise.all(sessions.map(async r => {
+      if (!r) throw sessionError({ code: 'DOCUMENT_NOT_OPEN' });
       const receipt = await r.edits.flush();
       if (receipt) await w.stateReceipts.wait(receipt.stateSeq);
-    }
-    await Promise.all([...w.sessions.values()].map(r => r.flushSelection()));
+      await r.flushSelection();
+    }));
   };
   let initialPermissionChecks: Promise<void>[] | null = [];
   const adoptedRecoveries = new WeakMap<WorkbenchDocumentRuntime, OpenedDocument['recovery']>();
@@ -273,7 +208,7 @@ export function createWorkbenchWorkspace(options: RuntimeOptions) {
     adoptedRecoveries.set(r, record.recovery);
     r.nativeDocument = record.recovery.document || { kind: r.kind };
     r.unsavedContent = record.unsavedContent;
-    r.commandUiEffects.receiveRecord(record, previous);
+    r.commandUiEffects.receiveRecord(record);
     const saved = !record.dirty && record.binding && resumed.savedBaseState;
     r.updateFileStatus({ ...record.fileStatus, state: r.unsavedContent && !record.binding ? 'unwritten' : saved ? 'saved' : record.dirty ? 'unsaved' : 'clean',
       notice: r.unsavedContent && !record.binding ? 'new' : record.dirty ? 'modified' : saved ? 'saved' : 'opened',
@@ -415,16 +350,21 @@ export function createWorkbenchWorkspace(options: RuntimeOptions) {
   });
   const actionResumeEdits = async (): Promise<void> => {
     await w.stateReceipts.wait(0);
-    for (const r of w.sessions.values()) {
-      await r.edits.resume();
-      if (!r.pendingSelection && !r.selectionPending) r.pendingSelection = { selection: r.c.getState().selection };
-      await r.flushSelection();
-    }
+    await Promise.all([...w.sessions.values()].map(async r => {
+      try {
+        await r.edits.resume();
+        if (!r.pendingSelection && !r.selectionPending) r.pendingSelection = { selection: r.c.getState().selection };
+        await r.flushSelection();
+      } catch (cause) {
+        // A paused batch retains its identity and retry action. Only this document failed.
+        if (businessErrorData(cause).code !== 'SESSION_RECEIPT_INTERRUPTED') error(cause);
+      }
+    }));
   };
-  const actionOpenState = async (): Promise<boolean> => {
-    const adopted = await w.stateReceipts.open();
+  const actionOpenState = async (onFailure: (cause: unknown) => void): Promise<boolean> => {
+    const adopted = await w.stateReceipts.open(onFailure);
     if (adopted) {
-      await w.resumeEdits();
+      void w.resumeEdits().catch(error);
       library.reconnect();
       referenceChecksActive = true;
       checkedReferences.clear();
@@ -449,13 +389,14 @@ export function createWorkbenchWorkspace(options: RuntimeOptions) {
     throw sessionError({ code: 'UNKNOWN_VIEWPORT_COMMAND' });
   };
   const actionReceiveSave = (command: Extract<SessionBridgeEvents['viewport-command']['command'], { operation: 'save' }>): Promise<unknown> => {
-    const r = w.documentSession(command.documentKey);
+    const r = w.sessions.get(command.documentKey);
     if (!r) throw sessionError({ code: 'DOCUMENT_NOT_OPEN' });
     return r.receiveSave(command);
   };
   const remote = <Op extends Exclude<Operation, 'setAnnotationViewSettings'>>(_operation: Op) => async (command: BrowserCommand<Op>): Promise<ResultMap[Op]> => {
     const receipt = await w.stateReceipts.run(async signal => {
-      await w.flush(); signal.throwIfAborted();
+      const fileCommand = command.operation === 'save' || command.operation === 'closeDocument' || command.operation === 'exportNativeFile';
+      await w.flush(fileCommand ? command.documentKey : undefined); signal.throwIfAborted();
       const file = command.file instanceof Blob ? { file: { name: command.file.name, type: command.file.type, lastModified: command.file.lastModified, contentBase64: await file2base64(command.file) } } : {};
       const target = w.documentSession(command.documentKey || w.activeDocument);
       let baseRevision = command.baseRevision;
@@ -500,6 +441,7 @@ export function createWorkbenchWorkspace(options: RuntimeOptions) {
     commitCandidate: remote('commitCandidate'),
     compareSequences: remote('compareSequences'),
     confirmDraft: remote('confirmDraft'),
+    convert: remote('convert'),
     discardPreview: remote('discardPreview'),
     duplicateProject: remote('duplicateProject'),
     exportNativeFile: remote('exportNativeFile'),
@@ -579,6 +521,7 @@ export function createWorkbenchWorkspace(options: RuntimeOptions) {
   };
   const actionOnDocumentClosed = options.onDocumentClosed;
   const workspaceActions = {
+    viewportSubscriptions: createViewportSubscriptions(),
     commandUiEffects: workspaceCommandUiEffects, isBoundHandle: actionIsBoundHandle, error: actionError,
     resetTransientTools: actionResetTransientTools, setProjectSection: actionSetProjectSection,
     bindEditor: actionBindEditor, refreshDocuments: actionRefreshDocuments, disposeSession: actionDisposeSession,
@@ -592,7 +535,7 @@ export function createWorkbenchWorkspace(options: RuntimeOptions) {
   };
   const composed = Object.assign(state, workspaceDocuments, workspaceActions);
   const connection = connectBridge({ w: composed, error, setView });
-  // Startup includes the first applied baseline/resume and bounded permission checks.
+  // Pending document writes do not gate workspace readiness.
   const actionStartup = (async () => {
     try { await connection.startup; await initializeFileBindings(); await Promise.all(initialPermissionChecks); }
     finally { initialPermissionChecks = null; }
@@ -623,8 +566,8 @@ export function createWorkbenchWorkspace(options: RuntimeOptions) {
 
 export function createDocumentRuntime(record: OpenedDocument, w: WorkbenchWorkspaceRuntime, options: RuntimeOptions,
   { assertViewportActive, error, clearOperationError }: { assertViewportActive: () => void; error: (cause: unknown) => void; clearOperationError: () => void }) {
-  const { store, runtime, setCandidateId, setReplayResult,
-    setTool, setContextView, setContextRequest, setAnalysis, setReplacements } = options;
+  const { store, runtime, setReplayResult,
+    navigateContext, setAnalysis, setReplacements } = options;
   const key = record.documentKey;
   let r: WorkbenchDocumentRuntime;
   const getRuntime = () => r;
@@ -637,11 +580,11 @@ export function createDocumentRuntime(record: OpenedDocument, w: WorkbenchWorksp
       }
     },
   });
-  const data: DocumentData = { c, key, kind: record.kind, workspace: w, selectionVersion: 0, agentModified: false,
+  const data: DocumentData = { c, key, kind: record.kind, selectionVersion: 0, agentModified: false,
     snapshot: c.getState(), handle: null, binding: record.binding, contentRevision: record.contentRevision,
     nativeDocument: record.recovery.document || { kind: record.kind }, fileStatus: record.fileStatus,
     origin: {}, replayResult: null, unsavedContent: false, operationPresentation: createOperationPresentation(c.getState()) };
-  const base: DocumentState = { ...data,
+  const base: DocumentState = { ...data, workspace: w,
     get initialized() { return w.initialized; }, set initialized(value: boolean) { w.initialized = value; },
     get disposed() { return w.disposed; }, set disposed(value: boolean) { w.disposed = value; },
     get revision() { return w.revision; }, set revision(value: number) { w.revision = value; },
@@ -658,11 +601,11 @@ export function createDocumentRuntime(record: OpenedDocument, w: WorkbenchWorksp
   const core = Object.assign(base, coreActions);
   const documents: ReturnType<typeof installDocuments> = installDocuments({ getRuntime, c, w, runtime, store });
   const withDocuments = Object.assign(core, documents);
-  const projection: ReturnType<typeof installProjection<WorkbenchFileStatus>> = installProjection({ r: withDocuments, c, store, fileStatus: data.fileStatus,
-    setTool: activeOnly(setTool), setContextView: activeOnly(setContextView), setContextRequest: activeOnly(setContextRequest), setProjectSection: activeOnly((section: string) => w.setProjectSection(section, { intent: 'projection' })) });
+  const projection: ReturnType<typeof installProjection<WorkbenchFileStatus>> = installProjection({ r: withDocuments, c, fileStatus: data.fileStatus,
+    navigateContext: activeOnly(navigateContext), setProjectSection: activeOnly((section: string) => w.setProjectSection(section, { intent: 'projection' })) });
   const { projectView, selectedData } = projection;
   const withProjection = Object.assign(withDocuments, projection);
-  const editParts: ReturnType<typeof installEdits> = installEdits({ getRuntime, c, store, selectedData, guardedDispatch, isActive: () => runtime.current === r,
+  const editParts: ReturnType<typeof installEdits> = installEdits({ getRuntime, c, selectedData, guardedDispatch, isActive: () => runtime.current === r,
     assertDescriptionCommitted, projectView, clearOperationError, error });
   const withEdits = Object.assign(withProjection, editParts);
   const commands = installCommands({ getRuntime, c });
@@ -671,8 +614,8 @@ export function createDocumentRuntime(record: OpenedDocument, w: WorkbenchWorksp
   const ready = Object.assign(withEdits, commands, files, documentActions);
   // UI callbacks run after construction and receive the complete set of document actions.
   const commandUiEffects = installCommandUiEffects({ r: ready, w, c,
-    setCandidateId: activeOnly(setCandidateId), setAnalysis: activeOnly(setAnalysis), setReplayResult: activeOnly(setReplayResult),
-    setContextView: activeOnly(setContextView), setContextRequest: activeOnly(setContextRequest), setReplacements: activeOnly(setReplacements) });
+    setAnalysis: activeOnly(setAnalysis), setReplayResult: activeOnly(setReplayResult),
+    navigateContext: activeOnly(navigateContext), setReplacements: activeOnly(setReplacements) });
   const complete: WorkbenchDocumentRuntime = Object.assign(ready, { commandUiEffects });
   r = complete;
   w.sessions.set(key, complete);
@@ -681,6 +624,7 @@ export function createDocumentRuntime(record: OpenedDocument, w: WorkbenchWorksp
 
 
 type ViewDocumentInput = Pick<DocumentData, 'kind' | 'key' | 'snapshot' | 'selectionVersion' | 'pendingSelection' | 'replayBaseState' | 'replayResult' | 'replacementStrategy' | 'fileStatus' | 'agentSelection'> & {
+  save: ReturnType<typeof installFiles>['save']; unsavedInput: DocumentCoreActions['unsavedInput'];
   viewState: ReturnType<typeof installDocuments>['viewState'];
   currentSequenceId: DocumentCoreActions['currentSequenceId']; updateFileStatus: DocumentCoreActions['updateFileStatus'];
   openSequenceDocument: ReturnType<typeof installDocuments>['openSequenceDocument']; showDocument: ReturnType<typeof installDocuments>['showDocument'];
@@ -689,14 +633,14 @@ type ViewDocumentInput = Pick<DocumentData, 'kind' | 'key' | 'snapshot' | 'selec
   updateTaskDraft: ReturnType<typeof installCommands>['updateTaskDraft'];
   discardTaskDraft: ReturnType<typeof installCommands>['discardTaskDraft'];
 };
-type ViewWorkspaceInput = Pick<WorkspaceData, 'documents' | 'activeDocument' | 'receivingState' | 'activating'> & {
+type ViewWorkspaceInput = Pick<WorkspaceData, 'busy' | 'decisionPending' | 'documents' | 'activeDocument' | 'receivingState' | 'activating'> & {
   run: WorkspaceRun; refreshDocuments: () => void;
 };
 function createDocumentViewActions(record: OpenedDocument, w: ViewWorkspaceInput, options: RuntimeOptions, c: Controller, getRuntime: () => ViewDocumentInput,
   projection: ReturnType<typeof installProjection<WorkbenchFileStatus>>,
   { activeOnly, runWithHistoryConsent, assertDescriptionCommitted }: Pick<ReturnType<typeof createDocumentCoreActions>, 'activeOnly' | 'runWithHistoryConsent' | 'assertDescriptionCommitted'>,
   { assertViewportActive }: { assertViewportActive: () => void }) {
-  const { store, runtime, setReplayResult, setContextView, setContextRequest, setReplacements, setActiveSourceId, setTaskPrimerPair, setState } = options;
+  const { store, runtime, setReplayResult, navigateContext, setReplacements, setActiveSourceId, setTaskPrimerPair, setState } = options;
   const { projectView, publishProjectSnapshot } = projection;
   const key = record.documentKey;
   const select = (selection: RuntimeSelection | null) => {
@@ -710,10 +654,10 @@ function createDocumentViewActions(record: OpenedDocument, w: ViewWorkspaceInput
     return result;
   };
   const actionUpdateMaterialSelection = async (id: number, selection?: Omit<ViewportSelection, 'sequenceId'> | null, intent: ViewIntent = 'user'): Promise<ReturnType<Controller['getState']>['selection']> => {
-    const view = w.documents.find(tab => tab.key === w.activeDocument && tab.sessionKey === getRuntime().key);
+    const view = viewFor(w.documents, w.activeDocument, key);
     if (view?.sequenceId != null && view.sequenceId !== id) {
       await getRuntime().openSequenceDocument(id);
-      const opened = w.documents.find(tab => tab.key === w.activeDocument && tab.sessionKey === getRuntime().key);
+      const opened = viewFor(w.documents, w.activeDocument, key);
       if (opened && opened.sequenceId !== id) {
         // Parent coordinates have no mapping to the resolved DNA; restore that view's own overlay.
         const remembered = opened.key === view.key ? c.getState().selection : getRuntime().viewState.read('selection', opened.key);
@@ -756,27 +700,65 @@ function createDocumentViewActions(record: OpenedDocument, w: ViewWorkspaceInput
       return result;
     });
   };
-  const stepHistory = (delta: -1 | 1) => {
-    // The document mirror can advance while its editor/alignment projection is still preparing.
-    const { cursor, canUndo, canRedo } = c.getState().history;
-    if (delta < 0 ? canUndo : canRedo) return actionRun({ operation: 'jump', cursor: cursor + delta });
+  // Queue relative intents, not cursor positions or file bytes from keydown. Each
+  // step uses the applied receipt of the previous one, including draft history.
+  type Intent = -1 | 1 | 'save';
+  const intents: Intent[] = [];
+  let running: Promise<void> | undefined;
+  let current: Intent | undefined;
+  const historyPending = () => typeof current === 'number' || intents.some(item => typeof item === 'number');
+  const drain = async () => {
+    while ((current = intents.shift()) !== undefined) {
+      assertViewportActive();
+      if (runtime.current !== getRuntime()) throw sessionError({ code: 'STALE_REVISION' });
+      if (current === 'save') {
+        const saved = await getRuntime().save(false, undefined, { standalone: true });
+        // Do not reopen a cancelled picker or rewrite a clean file. A later edit
+        // may still be dirty after a successful write of the earlier snapshot.
+        if (intents[0] === 'save' && (saved === undefined || !getRuntime().unsavedInput().any)) intents.shift();
+      } else {
+        const { cursor, canUndo, canRedo } = c.getState().history;
+        if (current < 0 ? canUndo : canRedo) await actionRun({ operation: 'jump', cursor: cursor + current });
+      }
+    }
   };
+  const enqueue = (intent: Intent): Promise<void> => {
+    if (w.decisionPending || (w.busy && !running)) return Promise.reject(sessionError({ code: 'WORKBENCH_BUSY' }));
+    if (intent !== 'save' || intents.at(-1) !== 'save') intents.push(intent);
+    if (!running) {
+      w.busy = true;
+      options.setView(value => ({ ...value, commandPending: true, error: '' }));
+      // Start synchronously so first Save retains browser user activation.
+      running = drain().finally(() => {
+        intents.length = 0;
+        current = undefined;
+        running = undefined;
+        w.busy = false;
+        options.setView(value => ({ ...value, commandPending: false }));
+        w.refreshDocuments();
+      });
+    }
+    return running;
+  };
+  const stepHistory = (delta: -1 | 1) => enqueue(delta);
+  const requestSave = () => enqueue('save');
   const actionOpenSource = async (sourceId: number, pair?: PrimerDesignPair | null): Promise<boolean> => {
-    if (getRuntime().kind !== 'project') throw Object.assign(new Error(t('collab:documentSessions.selectProject')), { code: 'DOCUMENT_SESSIONS_SELECT_PROJECT' });
-    if (c.getState().draft) throw Object.assign(new Error(t('collab:shared.resolveDraft')), { code: 'SHARED_RESOLVE_DRAFT' });
+    if (getRuntime().kind !== 'project') throw localizedError('DOCUMENT_SESSIONS_SELECT_PROJECT');
+    if (c.getState().draft) throw localizedError('SHARED_RESOLVE_DRAFT');
     const source = c.getState().project.strategy.sources.find(source => source.id === sourceId);
-    if (!source) throw Object.assign(new Error(t('collab:workbenchCreateRuntime.missingStep')), { code: 'WORKBENCH_CREATE_RUNTIME_MISSING_STEP' });
+    if (!source) throw localizedError('WORKBENCH_CREATE_RUNTIME_MISSING_STEP');
     if (c.getState().taskDraft?.targetSourceId !== sourceId) {
       const request = { targetSourceId: sourceId, method: sourceTaskMethod(source.type),
         inputIds: source.input.map(ref => ref.sequence).filter(id => c.getState().project.strategy.sequences.some(sequence => sequence.id === id)),
         parameters: { sourceType: source.type, source } };
       const choice = await resolveTaskConflict(getRuntime(), request, options.requestDecision);
       if (choice === 'cancel') return false;
-      if (choice === 'continue') { setContextView('design'); setContextRequest(value => value + 1); return true; }
+      if (choice === 'continue') { activeOnly(navigateContext)({ type: 'open', view: 'design' }); return true; }
       await getRuntime().updateTaskDraft(request);
     }
     await getRuntime().showDocument(getRuntime().key);
-    setActiveSourceId(sourceId); setTaskPrimerPair(pair ? { ...pair } : null); setContextView('design'); setContextRequest(value => value + 1);
+    if (runtime.current !== getRuntime()) return false;
+    setActiveSourceId(sourceId); setTaskPrimerPair(pair ? { ...pair } : null); navigateContext({ type: 'open', view: 'design' });
     return true;
   };
   const actionUnsubscribe = c.subscribe(next => {
@@ -809,7 +791,7 @@ function createDocumentViewActions(record: OpenedDocument, w: ViewWorkspaceInput
   const documentActions = {
     selectRange: actionSelectRange, updateMaterialSelection: actionUpdateMaterialSelection,
     selectSequence: actionSelectSequence, finishMaterialSelection: actionFinishMaterialSelection,
-    run: actionRun, stepHistory, openSource: actionOpenSource, unsubscribe: actionUnsubscribe,
+    run: actionRun, stepHistory, historyPending, requestSave, openSource: actionOpenSource, unsubscribe: actionUnsubscribe,
     commitCandidate: actionCommitCandidate, paintAgentSelection: actionPaintAgentSelection,
   };
 
@@ -826,7 +808,7 @@ type CoreWorkspaceInput = Pick<WorkspaceData, 'browserId' | 'roundTripMs' | 'act
 };
 function createDocumentCoreActions(record: OpenedDocument, w: CoreWorkspaceInput, options: RuntimeOptions, base: DocumentState, c: Controller, getRuntime: () => CoreDocumentInput,
   { assertViewportActive, error }: { assertViewportActive: () => void; error: (cause: unknown) => void }) {
-  const { runtime, setView, setFileStatus, setReplayResult, setCandidateId } = options;
+  const { runtime, setView, setFileStatus, setReplayResult } = options;
   const key = record.documentKey;
   const actionEdits: ReturnType<typeof createEditBatch<SessionEditReceipt>> = createEditBatch({ documentKey: key, browserId: w.browserId,
     // The existing connection token aborts unknown attempts and waits for their canonical snapshot.
@@ -881,13 +863,13 @@ function createDocumentCoreActions(record: OpenedDocument, w: CoreWorkspaceInput
     w.refreshDocuments();
   };
   const activeOnly = <Arguments extends unknown[]>(callback: (...args: Arguments) => unknown) => (...args: Arguments): void => { if (runtime.current === getRuntime()) callback(...args); };
-  const actionClearReplayPreview = (): void => { getRuntime().replayResult = null; getRuntime().replayBaseState = null; activeOnly(setReplayResult)(null); activeOnly(setCandidateId)(null); w.run({ operation: 'discardPreview', documentKey: key }).catch(error); };
-  const { dispatch: guardedDispatch, run: runWithHistoryConsent } = installHistoryDecision({ r: { save: (candidateId?: string): ReturnType<ReturnType<typeof installFiles>['save']> => getRuntime().save(false, undefined, candidateId) }, c, w });
+  const actionClearReplayPreview = (): void => { getRuntime().replayResult = null; getRuntime().replayBaseState = null; activeOnly(setReplayResult)(null); w.run({ operation: 'discardPreview', documentKey: key }).catch(error); };
+  const { dispatch: guardedDispatch, run: runWithHistoryConsent } = installHistoryDecision({ r: { save: (candidateId?: string): ReturnType<ReturnType<typeof installFiles>['save']> => getRuntime().save(false, undefined, { descriptionHistoryCandidateId: candidateId }) }, c, w });
   const actionDispatch = guardedDispatch;
   const assertDescriptionCommitted = () => c.assertDescriptionCommitted();
   const actionAssertDescriptionCommitted = assertDescriptionCommitted;
   function actionCurrentSequenceId(viewKey: string | null = w.activeDocument): number | null {
-    const view = w.documents.find(tab => tab.key === viewKey && tab.sessionKey === getRuntime().key);
+    const view = viewFor(w.documents, viewKey, key);
     const remembered = getRuntime().viewState.read('materialId', viewKey);
     return view?.sequenceId ?? c.getState().selection?.sequenceId ?? (typeof remembered === 'number' ? remembered : null);
   }

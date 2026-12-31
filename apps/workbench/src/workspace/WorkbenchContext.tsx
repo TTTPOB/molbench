@@ -1,4 +1,5 @@
-import { useTranslation } from '@molbench/i18n';
+import { closedPanel, contextPanelReducer } from './contextPanel.ts';
+import { localizedError, useTranslation } from '@molbench/i18n';
 import { useEditorPreference } from '../editor/useEditorView.ts';
 import React, { useEffect, useRef, useState } from 'react';
 import { useStore } from 'react-redux';
@@ -12,23 +13,9 @@ import useLatestCallback from '@molbench/ui/hooks/useLatestCallback';
 import { useDecisionDialog } from './DecisionDialog.tsx';
 import BrowserPreferencesSync from '../preferences/BrowserPreferencesSync.tsx';
 import type { RuntimeOptions, WorkbenchDocumentRuntime, WorkbenchWorkspaceRuntime } from '../session/createRuntime.ts';
-import type { pinSequenceReference } from '../editor/sequenceContext.ts';
 import type { DraftControls } from '../history/HistoryPanel';
-import type ReplaceMaterialsPanel from '../materials/ReplaceMaterialsPanel.tsx';
+import type { WorkbenchConnectionState } from '../session/viewportState.ts';
 
-export type WorkbenchConnectionState = {
-  connected: boolean;
-  connecting: boolean;
-  takenOver: boolean;
-  busy: boolean;
-  error: string | (Pick<ReturnType<typeof businessErrorData>, 'code'> & Partial<Pick<ReturnType<typeof businessErrorData>, 'params' | 'details'>>);
-  syncing: boolean;
-  pendingEditCount: number;
-  editSyncPaused: boolean;
-  editResetPending: boolean;
-  permissions: Awaited<ReturnType<typeof import('../session/sessionPermissions.ts').queryWorkspacePermissions>>['pending'];
-  agentRequests?: import('../../../bridge/snapshot.ts').SessionBridgeEvents['agent-requests']['requests'];
-};
 type SetterValue<Setter> = Setter extends React.Dispatch<React.SetStateAction<infer Value>> ? Value : never;
 type RuntimeState = SetterValue<RuntimeOptions['setState']>;
 type ConnectionView = SetterValue<RuntimeOptions['setView']>;
@@ -40,8 +27,6 @@ type PrimerCandidateEdit = {
   primer: PrimerCandidate['primers'][number];
   templateId: NonNullable<NonNullable<PrimerCandidate['templateRefs']>[number]>['sequenceId'];
 };
-type ReplacementStage = Parameters<React.ComponentProps<typeof ReplaceMaterialsPanel>['onStage']>;
-export type WorkbenchReplacements = Record<string, ReplacementStage[2] & { pair: ReplacementStage[1] }>;
 
 declare global {
   interface Window {
@@ -67,10 +52,15 @@ function useWorkbenchValues() {
   const initialView: WorkbenchConnectionState = { connected: false, connecting: true, takenOver: false, busy: false, error: '', syncing: false, pendingEditCount: 0, editSyncPaused: false, editResetPending: false, permissions: [] };
   const [view, setView] = useState<ConnectionView>(initialView);
   const [state, setState] = useState<RuntimeState>(null);
-  const [candidateId, setCandidateId] = useState<SetterValue<RuntimeOptions['setCandidateId']>>(null);
+  const presentation = runtime.current?.operationPresentation;
+  const candidateId = presentation?.selectedCandidate(state?.preview ?? null) ?? null;
+  const [, refreshCandidate] = React.useReducer(value => value + 1, 0);
+  const setCandidateId = React.useCallback((id: string | null) => {
+    presentation?.selectCandidate(id);
+    refreshCandidate();
+  }, [presentation]);
   const [analysis, setAnalysis] = useState<Parameters<RuntimeOptions['setAnalysis']>[0]>(null);
-  const [contextView, setContextView] = useState<string | null>('design');
-  const [tool, setTool] = useState<SetterValue<RuntimeOptions['setTool']>>(null);
+  const [contextPanel, navigateContext] = React.useReducer(contextPanelReducer, closedPanel);
   const [rootState, setRootState] = useState<BrowserRootsState>(emptyRootsState);
   const libraryRoots = rootState.roots;
   const pickerAccess = rootState.activeRootId ? rootState.access[rootState.activeRootId] : libraryRoots.map(root => rootState.access[root.rootId]).find(access => access?.permission === 'granted');
@@ -80,10 +70,7 @@ function useWorkbenchValues() {
   });
   const [replacements, setReplacements] = useState<SetterValue<RuntimeOptions['setReplacements']>>({});
   const [replayResult, setReplayResult] = useState<SetterValue<RuntimeOptions['setReplayResult']>>(null);
-  const [nodeMenu, setNodeMenu] = useState<{ id: number; left: number; top: number; documentKey?: string; trigger?: HTMLElement; canExtend?: boolean } | null>(null);
-  const [contextRequest, setContextRequest] = useState(0);
-  const [reference, setReference] = useState<ReturnType<typeof pinSequenceReference> | null>(null);
-  const [referenceReverse, setReferenceReverse] = useState(false);
+  const [nodeMenu, setNodeMenu] = useState<{ id: number; left: number; top: number; documentKey: string; trigger?: HTMLElement; canExtend?: boolean } | null>(null);
   const [documents, setDocuments] = useState<SetterValue<RuntimeOptions['setDocuments']>>([]);
   const [activeDocument, setActiveDocument] = useState<SetterValue<RuntimeOptions['setActiveDocument']>>(null);
   const editorSequenceDataId = runtime.current?.getEditorSource()?.sequenceId;
@@ -106,15 +93,6 @@ function useWorkbenchValues() {
   const [minBasesPerRow, setMinBasesPerRow] = useEditorPreference('minBasesPerRow');
   const [maxBasesPerRow, setMaxBasesPerRow] = useEditorPreference('maxBasesPerRow');
   const { requestDecision, decisionDialog } = useDecisionDialog();
-  const previewIdentity = state?.preview?.status === 'ready' && state.preview.presentation !== 'inline'
-    && !runtime.current?.operationPresentation.isInlinePreview(state.preview)
-    ? state.preview.previewId || state.preview.candidates.map(candidate => candidate.candidateId).join(':') : null;
-  useEffect(() => {
-    if (previewIdentity) { setContextView('results'); setContextRequest(value => value + 1); }
-  }, [previewIdentity]);
-  useEffect(() => {
-    if (analysis) { setContextView('results'); setContextRequest(value => value + 1); }
-  }, [analysis]);
   const [fileStatus, setFileStatus] = useState<SetterValue<RuntimeOptions['setFileStatus']>>({ state: 'unsaved', notice: 'startup' });
   const [projectSection, setProjectSectionValue] = useState('process');
   const setProjectSection = React.useCallback((section: Parameters<WorkbenchWorkspaceRuntime['setProjectSection']>[0]) => {
@@ -124,7 +102,7 @@ function useWorkbenchValues() {
   // An action can arrive in the window between first paint and the runtime effect.
   // Report that as a visible error instead of leaving the click with no effect.
   const unavailable = React.useCallback(() => {
-    const error = Object.assign(new Error('WORKBENCH_UNINITIALIZED'), { code: 'WORKBENCH_UNINITIALIZED', params: {} });
+    const error = localizedError('WORKBENCH_UNINITIALIZED');
     setView(view => ({ ...view, error: businessErrorData(error) }));
     return error;
   }, []);
@@ -133,7 +111,7 @@ function useWorkbenchValues() {
   const invokeWorkspace = React.useCallback(async <Value,>(fn: (workspace: WorkbenchWorkspaceRuntime) => Value | Promise<Value>) => {
     const workspace = runtime.workspace;
     if (!workspace) throw unavailable();
-    if (workspace.busy || workspace.decisionPending) { const error = Object.assign(new Error('WORKBENCH_BUSY'), { code: 'WORKBENCH_BUSY', params: {} }); workspace.error(error); throw error; }
+    if (workspace.busy || workspace.decisionPending) { const error = localizedError('WORKBENCH_BUSY'); workspace.error(error); throw error; }
     workspace.busy = true; setView(v => ({ ...v, busy: true }));
     try {
       const result = await fn(workspace);
@@ -147,7 +125,7 @@ function useWorkbenchValues() {
   useEffect(() => {
     // Dispose the previous viewport subscription on a dev HMR re-mount.
     window.__molbenchRuntimeCleanup?.();
-    const cleanup = createWorkbenchRuntime({ store, runtime, setView, setState, setCandidateId, setReplayResult, setDocuments, setActiveDocument, setTool, setContextView, setContextRequest, setProjectSection: setProjectSectionValue, setFileStatus, setAnalysis, setReplacements, setActiveSourceId, setTaskPrimerPair, setVerificationId, setPrimerDialogEdit, setPrimerCandidateEdit, requestDecision, restoreRoots, excludedDirectoryNames });
+    const cleanup = createWorkbenchRuntime({ store, runtime, setView, setState, setReplayResult, setDocuments, setActiveDocument, navigateContext, setProjectSection: setProjectSectionValue, setFileStatus, setAnalysis, setReplacements, setActiveSourceId, setTaskPrimerPair, setVerificationId, setPrimerDialogEdit, setPrimerCandidateEdit, requestDecision, restoreRoots, excludedDirectoryNames });
     window.__molbenchRuntimeCleanup = cleanup;
     return () => {
       if (window.__molbenchRuntimeCleanup === cleanup) window.__molbenchRuntimeCleanup = null;
@@ -158,9 +136,9 @@ function useWorkbenchValues() {
     connected: view.connected, busy: view.busy, takenOver: view.takenOver, editResetPending: view.editResetPending, error: view.error, documentNotice: view.documentNotice, referenceObservations: view.referenceObservations, recoveryFailures: view.recoveryFailures, sessionNotice: view.sessionNotice, pendingDocument: view.pendingDocument,
   }),
     [view.connected, view.busy, view.takenOver, view.editResetPending, view.error, view.documentNotice, view.referenceObservations, view.recoveryFailures, view.sessionNotice, view.pendingDocument]);
-  const sharedContext = React.useMemo(() => ({ store, editorSequenceDataId, runtime, externalRequestsEnabled, requestDecision, invoke, invokeWorkspace, projectSection, setProjectSection, view: interactionView, setView, setState, descriptionDraft, setDescriptionDraft, candidateId, setCandidateId, analysis, setAnalysis, contextView, setContextView, tool, setTool, rootState, libraryRoots, pickerDirectory, attachRoot, replacements, setReplacements, replayResult, setReplayResult, nodeMenu, setNodeMenu, contextRequest, setContextRequest, reference, setReference, referenceReverse, setReferenceReverse, documents, setDocuments, activeDocument, setActiveDocument, verificationId, setVerificationId, primerDialogEdit, setPrimerDialogEdit, primerCandidateEdit, setPrimerCandidateEdit, activeSourceId, setActiveSourceId, taskPrimerPair, setTaskPrimerPair, minBasesPerRow, setMinBasesPerRow, maxBasesPerRow, setMaxBasesPerRow, fileStatus, setFileStatus }), [store, editorSequenceDataId, runtime, externalRequestsEnabled, requestDecision,
-    invokeWorkspace, invoke, projectSection, setProjectSection, interactionView, descriptionDraft, setDescriptionDraft, attachRoot, candidateId, analysis, contextView, tool, rootState, libraryRoots, pickerDirectory, replacements,
-    replayResult, nodeMenu, contextRequest, reference, referenceReverse, documents, activeDocument, verificationId,
+  const sharedContext = React.useMemo(() => ({ store, editorSequenceDataId, runtime, externalRequestsEnabled, requestDecision, invoke, invokeWorkspace, projectSection, setProjectSection, view: interactionView, setView, setState, descriptionDraft, setDescriptionDraft, candidateId, setCandidateId, analysis, setAnalysis, contextPanel, navigateContext, rootState, libraryRoots, pickerDirectory, attachRoot, replacements, setReplacements, replayResult, setReplayResult, nodeMenu, setNodeMenu, documents, setDocuments, activeDocument, setActiveDocument, verificationId, setVerificationId, primerDialogEdit, setPrimerDialogEdit, primerCandidateEdit, setPrimerCandidateEdit, activeSourceId, setActiveSourceId, taskPrimerPair, setTaskPrimerPair, minBasesPerRow, setMinBasesPerRow, maxBasesPerRow, setMaxBasesPerRow, fileStatus, setFileStatus }), [store, editorSequenceDataId, runtime, externalRequestsEnabled, requestDecision,
+    invokeWorkspace, invoke, projectSection, setProjectSection, interactionView, descriptionDraft, setDescriptionDraft, attachRoot, candidateId, setCandidateId, analysis, contextPanel, rootState, libraryRoots, pickerDirectory, replacements,
+    replayResult, nodeMenu, documents, activeDocument, verificationId,
     primerDialogEdit, primerCandidateEdit, activeSourceId, taskPrimerPair, minBasesPerRow, maxBasesPerRow, setMinBasesPerRow, setMaxBasesPerRow, fileStatus, setActiveDocument]);
   // Mirror already shares immutable content references. Shell reads those fields,
   // not the changing viewport range; selection consumers keep their live owner port.

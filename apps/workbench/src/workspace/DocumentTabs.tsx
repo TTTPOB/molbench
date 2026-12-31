@@ -3,8 +3,9 @@ import React from 'react';
 import { Box, ButtonBase, ListItemButton, Typography, IconButton, Tab, Tooltip } from '@mui/material';
 import ChevronRight from '@mui/icons-material/ChevronRight';
 import ExpandMore from '@mui/icons-material/ExpandMore';
-import type { ValidatedProject } from '@molbench/core/document/projectEnvelope';
+import type { ValidatedProject } from '@molbench/core/document/projectModel';
 import Close from '@mui/icons-material/Close';
+import Add from '@mui/icons-material/Add';
 import EntityTypeIcon from '@molbench/ui/components/EntityTypeIcon';
 import CompactName from '@molbench/ui/components/CompactName';
 import { contextMenuEvents } from './useDocumentContextMenu.tsx';
@@ -12,22 +13,17 @@ import DocumentTabList from './DocumentTabList.tsx';
 import DocumentTabStatus from './DocumentTabStatus.tsx';
 import DocumentTabOverview, { useDocumentOverviewData } from './DocumentTabOverview.tsx';
 import { useDocumentTabOverview } from './useDocumentTabOverview.ts';
-import { documentQualifiers, sharedDirectoryDepth, shortPath } from './tabPaths.ts';
+import { assignTabNotices, documentQualifiers, sharedDirectoryDepth, shortPath, type TabEntry } from './tabPaths.ts';
 
-import type { SessionSnapshot } from '../../../bridge/snapshot.ts';
 import type { Molecule } from '@molbench/protocol/schema';
-type SnapshotView = SessionSnapshot['views'][number];
-type OpenedDocument = SessionSnapshot['workspace']['openedDocuments'][number];
-export type TabEntry = Partial<Pick<SnapshotView, 'kind' | 'dirty' | 'hasDraft' | 'agentModified' | 'sequenceId'>>
-  & { name: string; key: SnapshotView['viewKey']; sessionKey?: SnapshotView['documentKey']; path?: string | null; identity?: string; circular?: Molecule['circular']; shortPath?: string;
-    uploadSource?: string; contentRevision?: OpenedDocument['contentRevision']; historyEntryId?: string; lastChange?: { timestamp: number; actor?: string };
-    fileStatus?: { binding?: OpenedDocument['binding'] } };
 export type OpenDocumentEntry = { key: string; name: string; active: boolean; currentMaterialId?: number; kind: 'project' | 'molecule'; circular?: Molecule['circular']; materials: readonly { id: ValidatedProject['strategy']['sequences'][number]['id']; name?: Molecule['name']; choicePrefix?: string; length: number; circular?: Molecule['circular'] }[] };
 type Material = OpenDocumentEntry['materials'][number];
 type Props = {
+  activeControlRef?: React.RefCallback<HTMLElement>;
   projects?: readonly OpenDocumentEntry[];
   collapsed?: boolean;
   onClearReveal?: () => void;
+  onAddMaterial?: () => void;
   onOpenMaterial?: (key: string, id: Material['id']) => unknown;
   onMaterialContextMenu?: (position: { left: number; top: number }, key: string, id: Material['id'], name: string) => unknown;
   documents: readonly TabEntry[]; activeDocument?: string | null; onSelect(key: string): unknown; onClose(key: string): unknown; disabled?: boolean; onDocumentContextMenu?: (position: { left: number; top: number }, key: string) => void };
@@ -35,12 +31,13 @@ type Props = {
 const disclosureWidth = 22;
 
 // Documents are identities; map/sequence/properties remain native OVE views of one DNA.
-export default function DocumentTabs({ documents, projects, collapsed, onClearReveal, onOpenMaterial, onMaterialContextMenu, activeDocument, onSelect, onClose, disabled, onDocumentContextMenu }: Props) {
+export default function DocumentTabs({ activeControlRef, documents: views, projects, collapsed, onClearReveal, onAddMaterial, onOpenMaterial, onMaterialContextMenu, activeDocument, onSelect, onClose, disabled, onDocumentContextMenu }: Props) {
   useTranslation('collab');
   const [folded, setFolded] = React.useState(false);
   const visible = !collapsed && !folded;
   const [expandedKey, setExpandedKey] = React.useState<string>();
   const panelId = React.useId();
+  const documents = React.useMemo(() => assignTabNotices(views), [views]);
   const groups = React.useMemo(() => {
     const result = new Map<string, OpenDocumentEntry>();
     for (const project of projects ?? []) {
@@ -126,7 +123,7 @@ export default function DocumentTabs({ documents, projects, collapsed, onClearRe
         {folded ? <ChevronRight fontSize="small" /> : <ExpandMore fontSize="small" />}
         {folded && current ? <CompactName name={qualifiers.get(current.key)?.fullName ?? current.name} bold /> : heading}
       </ButtonBase>}
-      {documents.length > 0 && <DocumentTabList documents={entries} activeDocument={activeDocument} disabled={disabled} onSelect={key => {
+      {documents.length > 0 && <DocumentTabList triggerRef={!visible ? activeControlRef : undefined} documents={entries} activeDocument={activeDocument} disabled={disabled} onSelect={key => {
         if (key === activeDocument) revealActive();
         onSelect(key);
       }} />}
@@ -140,6 +137,8 @@ export default function DocumentTabs({ documents, projects, collapsed, onClearRe
         const expanded = group != null && group === project;
         const qualifier = qualifiers.get(document.key);
         const suffix = qualifier?.suffix;
+        const addLabel = document.key === activeDocument && document.kind === 'project' && onAddMaterial
+          ? t('collab:documentTabs.addMaterial', { name: qualifier?.fullName ?? document.name }) : null;
         const closeLabel = t('collab:documentTabs.close', { v1: qualifier?.fullName ?? document.name });
         // MUI Tab.js reads selected, which its public d.ts omits.
         const selectionProps: { selected: boolean } = { selected: document.key === activeDocument };
@@ -152,12 +151,12 @@ export default function DocumentTabs({ documents, projects, collapsed, onClearRe
           event.preventDefault();
           onClose(document.key);
         }}
-        sx={{ display: 'flex', alignItems: 'stretch', '&[data-clipped] > .document-tab-close': { opacity: 0, pointerEvents: 'none' }, bgcolor: selectionProps.selected ? 'action.selected' : 'transparent', borderLeft: 2, borderLeftColor: selectionProps.selected ? 'primary.main' : 'transparent', '&:hover': { bgcolor: 'action.hover' } }}>
+        sx={{ display: 'flex', alignItems: 'stretch', '&[data-clipped] > .document-tab-action': { opacity: 0, pointerEvents: 'none' }, bgcolor: selectionProps.selected ? 'action.selected' : 'transparent', borderLeft: 2, borderLeftColor: selectionProps.selected ? 'primary.main' : 'transparent', '&:hover': { bgcolor: 'action.hover' } }}>
         {group && <IconButton size="small" aria-label={t(expanded ? 'collab:folderSidebar.collapseProject' : 'collab:folderSidebar.expandProject', { v1: group.name })}
           aria-expanded={expanded} aria-controls={expanded ? panelId : undefined} sx={{ alignSelf: 'center', p: 0, width: disclosureWidth, height: 24, flexShrink: 0 }} onClick={() => setExpandedKey(expanded ? undefined : group.key)}>
           {expanded ? <ExpandMore fontSize="small" /> : <ChevronRight fontSize="small" />}
         </IconButton>}
-        <Tab data-document-key={document.sessionKey} data-view-key={document.key}
+        <Tab ref={selectionProps.selected ? activeControlRef : undefined} data-document-key={document.sessionKey} data-view-key={document.key}
           tabIndex={disabled ? -1 : 0} {...selectionProps}
           onKeyDown={event => {
             if (disabled || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
@@ -178,17 +177,18 @@ export default function DocumentTabs({ documents, projects, collapsed, onClearRe
           onPointerEnter={event => { if (!disabled && event.pointerType !== 'touch') hover.show(document.key, event.currentTarget); }}
           onFocusVisible={event => hover.show(document.key, event.currentTarget, true)} onBlur={hover.close}
           onClick={() => { if (!disabled) onSelect(document.key); }} sx={{ '&[aria-disabled=true]': { cursor: 'default', opacity: .5 }, minWidth: 0, minHeight: 32, flex: '1 1 auto', maxWidth: '100%', overflow: 'hidden', textAlign: 'left', alignItems: 'stretch', pl: group ? 0 : `${disclosureWidth}px`, pr: .25, py: .5, textTransform: 'none', color: 'text.primary', opacity: 1, '&.Mui-selected': { color: 'text.primary' } }}
-          label={<Box component="span" sx={{ display: 'flex', alignItems: 'baseline', gap: .5, minWidth: 0, flexWrap: 'wrap' }}>
+          label={<Box component="span" sx={{ display: 'flex', alignItems: 'center', gap: .5, minWidth: 0 }}>
             <span className="workbench-entry-icon" style={{ alignSelf: 'center' }}><EntityTypeIcon type={document.kind === 'project' ? 'project' : 'dna'} circular={document.circular} /></span>
             <Box component="span" sx={{ display: 'flex', alignItems: 'baseline', minWidth: 0, flex: 1, gap: .5 }}>
               <CompactName name={document.name} bold={selectionProps.selected} />
               {suffix && <Box component="bdi" dir="ltr" aria-hidden={!qualifier.numbered} sx={{ typography: 'body2', color: 'text.secondary', maxWidth: '45%', flexShrink: 0, overflow: 'hidden', whiteSpace: 'nowrap', textOverflow: 'ellipsis' }}>{suffix}</Box>}
             </Box>
-            {(document.dirty || document.hasDraft || document.agentModified) && <Box component="span" sx={{ display: 'flex', alignItems: 'baseline', gap: .5, minWidth: 0, flexBasis: document.hasDraft || document.agentModified ? '100%' : 'auto', flexWrap: 'wrap', whiteSpace: 'normal', overflowWrap: 'anywhere', typography: 'body2' }}>
-              <DocumentTabStatus document={document} inTabStrip />
-            </Box>}
+            <DocumentTabStatus document={document} />
           </Box>} />
-        <Tooltip title={closeLabel}><Box component="span" className="document-tab-close" sx={{ display: 'flex', alignItems: 'center', flexShrink: 0 }}>
+        {addLabel && <Tooltip title={addLabel}><span className="document-tab-action">
+          <IconButton color="primary" size="small" disabled={disabled} aria-label={addLabel} onClick={onAddMaterial}><Add fontSize="small" /></IconButton>
+        </span></Tooltip>}
+        <Tooltip title={closeLabel}><Box component="span" className="document-tab-action">
           <IconButton data-view-key={document.key} size="small" disabled={disabled} aria-label={closeLabel} onClick={() => onClose(document.key)}><Close fontSize="small" /></IconButton>
         </Box></Tooltip>
       </Box>; })}

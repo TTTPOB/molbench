@@ -4,13 +4,13 @@ import React, { useMemo, useState } from 'react';
 import { Alert, IconButton, Stack, Tooltip } from '@mui/material';
 import DeleteOutline from '@mui/icons-material/DeleteOutline';
 import { errorDisplayMessage, useTranslation } from '@molbench/i18n';
-import type { ClassifiedTranslation, TranslationKind } from '@molbench/core/editor/translations';
+import type { ClassifiedTranslation, TranslationKind } from '@molbench/core/editor/types';
 import { isTranslationVisible } from '@molbench/core/editor/rowLayout';
-import type { ViewSelection } from '@molbench/core/editor/viewTypes';
-import { locationEnvelope } from '@molbench/utils/coordinates';
+import { activateAnnotation, annotationTarget } from '../annotationHit';
 import { getMassOfAaString } from '@molbench/utils/translation';
-import { businessError } from '@molbench/protocol/errors';
-import { useWorkbenchView } from '../../components/WorkbenchViewContext';
+import { AnnotationMenuItems } from '../AnnotationMenuItems';
+import { useAnnotationEditor } from '../useAnnotationEditor';
+import { useDocumentViewport } from '../../components/WorkbenchViewContext';
 import { useSequenceAnalysis, type SequenceAnalysis } from '../SequenceAnalysisContext';
 import PropertyTable, { type PropertyTableColumn } from './PropertyTable';
 import MainAnalysisControls from '../controls/MainAnalysisControls';
@@ -36,9 +36,9 @@ export default function TranslationProperties({ readOnly }: TranslationPropertie
 
 function Translations({ frame, readOnly }: { frame: ReadyAnalysis; readOnly: boolean }) {
   const { t } = useTranslation();
-  const view = useWorkbenchView(), owner = view.getDocumentViewState();
+  const owner = useDocumentViewport().getDocumentViewState();
   const [error, setError] = useState(''), [busy, setBusy] = useState(false);
-  const { molecule, sequenceId } = frame.source;
+  const editor = useAnnotationEditor(() => ({ ...frame.source, readOnly }));
   const context = useMemo(() => ({ length: frame.analysis.content.sequence.length, circular: frame.analysis.content.circular }), [frame.analysis.content]);
   const search = frame.search.phase === 'ready' ? frame.search.value : undefined;
   const records = useMemo<TranslationRow[]>(() => {
@@ -54,28 +54,23 @@ function Translations({ frame, readOnly }: { frame: ReadyAnalysis; readOnly: boo
       return { track, aminoAcids: track.kind === 'ORF' ? protein.length : values.length, mass: getMassOfAaString(protein, 2) };
     });
   }, [frame.analysis.translations, frame.rowDisplay, search, frame.find]);
-  const canDelete = (chosen: readonly TranslationRow[]) => !readOnly && !!view.getRecordEditorEdit() && !busy && chosen.length > 0 && chosen.every(row => row.track.kind === 'User Created');
+  const targetFor = ({ track }: TranslationRow) => annotationTarget(frame.source, 'translations', track.annotation, track.annotation.location, track.kind);
+  const canDelete = (chosen: readonly TranslationRow[]) => {
+    const source = editor.snapshot();
+    return !busy && chosen.length > 0 && chosen.every(row => editor.canRemove(source, targetFor(row)));
+  };
   const remove = async (chosen: readonly TranslationRow[]) => {
     if (!canDelete(chosen)) return;
-    const submit = view.getRecordEditorEdit();
-    if (!submit) return;
     setError(''); setBusy(true);
     try {
-      const remove = chosen.map(row => { const id = row.track.annotation.id; if (id == null) throw businessError('INVALID_ANNOTATIONS'); return id; });
-      const accepted = await submit({ targetId: sequenceId, baseSequenceData: molecule, events: [{ kind: 'annotations', collection: 'translations', add: [], update: [], remove }] });
-      if (!accepted) throw new Error(t('ui:featureEditor.failed'));
+      await editor.removeAnnotations(chosen.map(targetFor));
     } catch (cause) { setError(errorDisplayMessage(cause)); }
     finally { setBusy(false); }
   };
-  const activate = ({ track }: TranslationRow) => {
-    const annotation = track.annotation, id = annotation.id;
-    if (!owner || id == null) return;
-    const boundary = annotation.location?.parts[0]?.boundary;
-    const span = annotation.location ? locationEnvelope(annotation.location, context) : null;
-    const selection: ViewSelection | undefined = boundary ? { sequenceId, location: null, boundary }
-      : span ? { sequenceId, location: { operator: 'join', parts: [{ span, strand: 0 }] }, boundary: null, activeEnd: 'end' } : undefined;
-    owner.focusAnnotation({ sequenceId, collection: track.kind === 'User Created' ? 'translations' : track.kind === 'CDS Feature' ? 'features' : null, id }, { selection });
-    if (selection) owner.navigate(selection, { edge: 'start', sourcePaneId: null });
+  const activate = (row: TranslationRow) => {
+    if (!owner || row.track.annotation.id == null) return;
+    activateAnnotation(owner, targetFor(row),
+      { navigation: { edge: 'start', sourcePaneId: null } });
   };
   const columns = useMemo<PropertyTableColumn<TranslationRow>[]>(() => [
     { id: 'name', label: t('ove:name'), copyHeader: 'Name', width: 180, value: rowName, render: row => <CompactName variant="inherit" name={rowName(row)} /> },
@@ -89,6 +84,9 @@ function Translations({ frame, readOnly }: { frame: ReadyAnalysis; readOnly: boo
   return <Stack sx={{ height: '100%', minHeight: 0 }}>
     {error && <Alert severity="error" onClose={() => setError('')}>{error}</Alert>}
     <PropertyTable label={t('ove:translations')} records={records} columns={columns} getRowId={rowId} rowLabel={rowName} onActivate={activate} toolbar={<MainAnalysisControls section="translations" />}
+      recordMenu={(row, close, reportError) => <AnnotationMenuItems editor={editor} source={editor.snapshot()} target={targetFor(row)}
+        onSelect={() => activate(row)} close={close} reportError={reportError} />}
       selectionActions={chosen => <Tooltip title={canDelete(chosen) ? t('ove:delete') : t('ove:onlyUserTranslationsDeleted')}><span><IconButton color="error" aria-label={t('ove:delete')} disabled={!canDelete(chosen)} onClick={() => void remove(chosen)}><DeleteOutline fontSize="small" /></IconButton></span></Tooltip>} />
+    {editor.element}
   </Stack>;
 }

@@ -52,6 +52,7 @@ const OverlapPcrIcon = createSvgIcon(
   'OverlapPcr',
 );
 
+export const ReverseComplementIcon = createSvgIcon(<path d="M2 4h13V1l7 5-7 5V8H2zm20 16H9v3l-7-5 7-5v3h13zM4 10h2v4H4zm5 0h2v4H9zm5 0h2v4h-2z" />, 'ReverseComplement');
 export const ForwardPrimerIcon = createSvgIcon(<path d="M2 6h12V3l8 6-8 6v-3H2zm0 11h20v2H2z" />, 'ForwardPrimer');
 export const ReversePrimerIcon = createSvgIcon(<path d="M22 18H10v3l-8-6 8-6v3h12zM2 5h20v2H2z" />, 'ReversePrimer');
 

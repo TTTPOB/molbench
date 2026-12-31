@@ -2,10 +2,10 @@ import type { Location } from '@molbench/protocol/schema';
 import type { CoordinateContext } from '@molbench/protocol/coordinates';
 import { CoordinateError, validateContext, validateLocation, normalizeLocation, validateBoundary, fromOve, rangeLength, splitSpan } from '@molbench/protocol/coordinates';
 export * from '@molbench/protocol/coordinates';
-// Inclusive drawing operations stay distinct from canonical half-open rangeLength.
+// Inclusive sequence-library operations stay distinct from canonical half-open rangeLength.
 export { getRangeLength, getSequenceWithinRange, normalizePositionByRangeLength, reversePositionInRange,
-  expandOrContractRangeByLength, invertRange, getPositionFromAngle, getOverlapsOfPotentiallyCircularRanges, getRangeAngles } from '@teselagen/range-utils/index.js';
-export { annotationFromOve, annotationToOve, sequenceDataFromOve, sequenceDataToOve, locationEnvelope } from './sequenceCoordinates.ts';
+  expandOrContractRangeByLength } from '@teselagen/range-utils/index.js';
+export { annotationFromOve, annotationToOve, sequenceDataFromOve, sequenceDataToOve, annotationPath, locationEnvelope } from './sequenceCoordinates.ts';
 
 const invalidInsdc: () => never = () => { throw new CoordinateError('COORDINATE_INVALID_INSDC'); };
 function splitParts(value: string) {

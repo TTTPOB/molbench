@@ -5,26 +5,38 @@ import InfoOutlined from '@mui/icons-material/InfoOutlined';
 import AddIcon from '@mui/icons-material/Add';
 import Visibility from '@mui/icons-material/VisibilityOutlined';
 import VisibilityOff from '@mui/icons-material/VisibilityOffOutlined';
-import { Box, Button, Checkbox, FormControlLabel, IconButton, Tooltip, Menu, MenuItem, Stack, TableBody, TableCell, TableHead, TableRow, TextField, Typography } from '@mui/material';
+import { ContextMenuSurface } from '@molbench/ui/editor/ContextMenuSurface';
+import { PrimerCopyItems } from '@molbench/ui/editor/AnnotationCopyItems';
+import { Alert, Box, Button, Checkbox, Divider, FormControlLabel, IconButton, Tooltip, MenuItem, Stack, TableBody, TableCell, TableHead, TableRow, TextField, Typography } from '@mui/material';
 import { selectPrimerRows } from './primerTableExport.ts';
 import { formatPrimerNotes, formatPrimerOtherMetadata } from '@molbench/ui/components/primers/primerTableExport';
 import PrimerExportDialog from '@molbench/ui/components/primers/PrimerExportDialog';
 import DataTable from '@molbench/ui/components/DataTable';
-import { useWorkbenchView } from '@molbench/ui/components/WorkbenchViewContext';
+import { usePrimerTools } from '@molbench/ui/components/WorkbenchViewContext';
 import ManualPrimerDialog from '../editor/NativeManualPrimerDialog.tsx';
-import type { PhysicalPrimersPanelProps } from '@molbench/ui/components/primers/PrimerDisplayContext';
+import type { PhysicalPrimerPanelRow, PhysicalPrimersPanelProps } from '@molbench/ui/components/primers/PrimerDisplayContext';
 type RowSelection = Omit<ReturnType<typeof selectPrimerRows<string>>, 'anchor'> & { anchor: Parameters<typeof selectPrimerRows<string>>[2] };
+type MenuTarget = {
+  position: { top: number; left: number };
+  hit: PhysicalPrimerPanelRow;
+  rows: readonly PhysicalPrimerPanelRow[];
+  setVisible: PhysicalPrimersPanelProps['physicalPrimerVisibility']['setVisible'];
+  remove: PhysicalPrimersPanelProps['onDeleteAnnotations'];
+};
 export default function CurrentDnaPrimersPanel({ physicalPrimerVisibility, dnaName, dimensions, tabHeight = 0, readOnly, onDeleteAnnotations: remove }: PhysicalPrimersPanelProps) {
   useTranslation('collab');
   const { rows } = physicalPrimerVisibility;
   const onToggleVisibility = readOnly ? undefined : physicalPrimerVisibility.setVisible;
   const [selection, setSelection] = useState<RowSelection>({ selected: [], anchor: null });
-  const [menu, setMenu] = useState<NonNullable<React.ComponentProps<typeof Menu>['anchorPosition']> | null>(null);
-  const [exportOpen, setExportOpen] = useState(false);
+  const [menu, setMenu] = useState<MenuTarget | null>(null);
+  const [copyError, setCopyError] = useState('');
+  const closeMenu = () => setMenu(null);
+  const [exportRows, setExportRows] = useState<readonly PhysicalPrimerPanelRow[] | null>(null);
+
   const [addingPrimer, setAddingPrimer] = useState(false);
-  const { getRecordPrimerEdit, getHasDraft } = useWorkbenchView();
+  const { getRecordPrimerEdit } = usePrimerTools();
   const recordPrimerEdit = !readOnly && getRecordPrimerEdit();
-  const onDeleteAnnotations = readOnly || getHasDraft() ? undefined : remove;
+  const onDeleteAnnotations = readOnly ? undefined : remove;
   const [showOtherMetadata, setShowOtherMetadata] = useState(false);
   // Provenance filter: the same distinction the annotation command selects by, so a
   // user can narrow the list to imported bindings and remove them in one action.
@@ -36,10 +48,15 @@ export default function CurrentDnaPrimersPanel({ physicalPrimerVisibility, dnaNa
   if (selectedRows.length !== selection.selected.length || (selection.anchor != null && !keys.includes(selection.anchor))) {
     setSelection({ selected: selectedRows.map(row => row.key), anchor: null });
   }
-  const deletableIds = selectedRows.flatMap(row => row.annotationIds);
+  const selectedIds = selectedRows.flatMap(row => row.annotationIds);
+  // Keep the source-bound actions from the hit, but honor revoked access while the menu is open.
+  const menuVisibility = onToggleVisibility && menu?.setVisible;
+  const menuDelete = onDeleteAnnotations && menu?.remove;
+  const menuRows = menu?.rows ?? [];
+  const menuIds = menuRows.flatMap(row => row.annotationIds);
   const select = (event: NonNullable<Parameters<typeof selectPrimerRows>[4]>, key: string) => setSelection(previous => selectPrimerRows(keys, previous.selected, previous.anchor, key, event));
   const toggleVisible = (visible: boolean) => {
-    onToggleVisibility?.(selectedRows.map(row => row.key), visible);
+    menuVisibility?.(menuRows.map(row => row.key), visible);
     setMenu(null);
   };
   const panel = React.useRef<HTMLDivElement>(null);
@@ -97,9 +114,12 @@ export default function CurrentDnaPrimersPanel({ physicalPrimerVisibility, dnaNa
               onClick={event => select(event, row.key)}
               onKeyDown={event => { if (event.target === event.currentTarget && (event.key === ' ' || event.key === 'Enter')) { event.preventDefault(); select(event, row.key); } }}
               onContextMenu={event => {
-                event.preventDefault();
-                if (!selection.selected.includes(row.key)) setSelection({ selected: [row.key], anchor: row.key });
-                setMenu({ top: event.clientY, left: event.clientX });
+                if (event.shiftKey) return;
+                event.preventDefault(); event.stopPropagation();
+                setCopyError('');
+                const inGroup = selection.selected.includes(row.key);
+                setMenu({ position: { top: event.clientY, left: event.clientX }, hit: row, rows: inGroup ? selectedRows : [row],
+                  setVisible: onToggleVisibility, remove: onDeleteAnnotations });
               }} sx={{ cursor: 'pointer', '&:focus-visible': { outline: '2px solid', outlineColor: 'primary.main', outlineOffset: -2 } }}>
               <TableCell align="left"><Checkbox size="small" checked={selection.selected.includes(row.key)} inputProps={{ 'aria-label': t('collab:currentDnaPrimers.selectPrimer', { v1: row.name }) }} onClick={event => { event.stopPropagation(); select({ ctrlKey: !event.shiftKey || event.ctrlKey, metaKey: event.metaKey, shiftKey: event.shiftKey }, row.key); }} /></TableCell>
               <TableCell align="center"><Checkbox size="small" icon={<VisibilityOff fontSize="small" />} checkedIcon={<Visibility fontSize="small" />} checked={row.visible} indeterminate={row.partiallyHidden} disabled={!onToggleVisibility} inputProps={{ 'aria-label': t('collab:currentDnaPrimers.showPrimerSites', { v1: row.name }) }} onClick={event => event.stopPropagation()} onChange={event => onToggleVisibility?.([row.key], event.target.checked)} /></TableCell>
@@ -133,17 +153,20 @@ export default function CurrentDnaPrimersPanel({ physicalPrimerVisibility, dnaNa
         </TableBody>
     </DataTable>
     {!!selectedRows.length && <Stack direction="row" flexWrap="wrap" alignItems="center" sx={{ flexShrink: 0 }}>
-      <Button onClick={() => setExportOpen(true)}>{t('collab:currentDnaPrimers.exportCount', { v1: selectedRows.length })}</Button>
-      <Button color="error" disabled={!deletableIds.length || !onDeleteAnnotations}
-        onClick={() => onDeleteAnnotations?.({ annotationIds: deletableIds })}>{t('collab:currentDnaPrimers.deleteSelected', { v1: deletableIds.length })}</Button>
+      <Button onClick={() => setExportRows(selectedRows)}>{t('collab:currentDnaPrimers.exportCount', { v1: selectedRows.length })}</Button>
+      <Button color="error" disabled={!selectedIds.length || !onDeleteAnnotations}
+        onClick={() => onDeleteAnnotations?.({ annotationIds: selectedIds })}>{t('collab:currentDnaPrimers.deleteSelected', { v1: selectedIds.length })}</Button>
     </Stack>}
-    <Menu open={Boolean(menu)} onClose={() => setMenu(null)} anchorReference="anchorPosition" anchorPosition={menu || undefined}>
-      <MenuItem disabled={!selectedRows.length} onClick={() => { setMenu(null); setExportOpen(true); }}>{t('collab:currentDnaPrimers.exportSelected')}</MenuItem>
-      <MenuItem disabled={!selectedRows.length || !onToggleVisibility} onClick={() => toggleVisible(true)}>{t('collab:currentDnaPrimers.showSelected')}</MenuItem>
-      <MenuItem disabled={!selectedRows.length || !onToggleVisibility} onClick={() => toggleVisible(false)}>{t('collab:currentDnaPrimers.hideSelected')}</MenuItem>
-      <MenuItem disabled={!deletableIds.length || !onDeleteAnnotations} onClick={() => { setMenu(null); onDeleteAnnotations?.({ annotationIds: deletableIds }); }}>{t('collab:currentDnaPrimers.deleteSelected', { v1: deletableIds.length })}</MenuItem>
-    </Menu>
+    {copyError && <Alert severity="error" onClose={() => setCopyError('')}>{copyError}</Alert>}
+    {menu && <ContextMenuSurface position={menu.position} onClose={closeMenu}>
+      <PrimerCopyItems name={menu.hit.name} sequence={menu.hit.full5to3Sequence} close={closeMenu} reportError={setCopyError} />
+      <Divider />
+      <MenuItem disabled={!menuRows.length} onClick={() => { setMenu(null); setExportRows(menuRows); }}>{t('collab:currentDnaPrimers.exportSelected')}</MenuItem>
+      <MenuItem disabled={!menuIds.length || !menuVisibility} onClick={() => toggleVisible(true)}>{t('collab:currentDnaPrimers.showSelected')}</MenuItem>
+      <MenuItem disabled={!menuIds.length || !menuVisibility} onClick={() => toggleVisible(false)}>{t('collab:currentDnaPrimers.hideSelected')}</MenuItem>
+      <MenuItem disabled={!menuIds.length || !menuDelete} onClick={() => { setMenu(null); menuDelete?.({ annotationIds: menuIds }); }}>{t('collab:currentDnaPrimers.deleteSelected', { v1: menuIds.length })}</MenuItem>
+    </ContextMenuSurface>}
     {addingPrimer && <ManualPrimerDialog hideModal={() => setAddingPrimer(false)} />}
-    {exportOpen && <PrimerExportDialog scope="dna" rows={selectedRows} dnaName={dnaName} onClose={() => setExportOpen(false)} />}
+    {exportRows && <PrimerExportDialog scope="dna" rows={exportRows} dnaName={dnaName} onClose={() => setExportRows(null)} />}
   </Box>;
 }

@@ -8,7 +8,7 @@ import LoadingState from '../LoadingState';
 import usePrimerChoiceDetails from './usePrimerChoiceDetails';
 import useSelectMenuProps from '../form/useSelectMenuProps';
 import AddCircleIcon from '@mui/icons-material/AddCircle';
-import { businessError } from '@molbench/protocol/errors';
+import { businessError, displayId } from '@molbench/protocol/errors';
 import type { ProjectSnapshotData } from '@molbench/core/sequenceProjection';
 
 type PrimerChoice = Pick<ProjectSnapshotData['primers'][number], 'id' | 'name' | 'sequence'>;
@@ -19,7 +19,7 @@ type Props = CommonProps & ({ multiple?: false; selected: PrimerId | '' | null; 
 
 function primerWithId(primers: readonly PrimerChoice[], id: unknown) {
   const primer = primers.find(item => item.id === id);
-  if (!primer) throw businessError('PRIMER_NOT_FOUND', { v0: id });
+  if (!primer) throw businessError('PRIMER_NOT_FOUND', { v0: displayId(id) });
   return primer;
 }
 
@@ -96,7 +96,7 @@ function SelectPrimerForm(props: Props) {
 
   const onChangeHandleCreatePrimer = (value: unknown) => {
     if (props.multiple) {
-      if (!Array.isArray(value)) throw businessError('PRIMER_NOT_FOUND', { v0: value });
+      if (!Array.isArray(value)) throw businessError('PRIMER_NOT_FOUND', { v0: displayId(value) });
       const ids: readonly unknown[] = value;
       props.onChange(ids.filter(id => id !== '').map(id => primerWithId(primers, id).id));
     } else {

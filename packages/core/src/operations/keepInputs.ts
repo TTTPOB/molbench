@@ -1,5 +1,5 @@
 import type { Project } from '@molbench/protocol/schema';
-import type { ValidatedProject } from '../document/projectEnvelope.ts';
+import type { ValidatedProject } from '../document/projectModel.ts';
 import { biologicalContentChanged, directConsumption } from '../document/projectTarget.ts';
 import { sameContent } from '../document/shared.ts';
 import { primerPhysicalContentChanged } from './primerLibrary.ts';

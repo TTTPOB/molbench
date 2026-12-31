@@ -8,21 +8,30 @@ type InclusiveRange = ReturnType<typeof import('@molbench/protocol/coordinates')
 type TranslationRange = InclusiveRange & Pick<Annotation, 'notes'> & { locations?: InclusiveRange[] };
 // Resolve an extracted qualifier once; explicit unparseable input is not a second default.
 export function parseCodonStart(raw: unknown) {
-  return raw === undefined ? 1 : Number.isInteger(Number(raw)) ? Number(raw) : null;
+  if (raw === undefined || raw === '1' || raw === 1) return 1;
+  if (raw === '2' || raw === 2) return 2;
+  if (raw === '3' || raw === 3) return 3;
+  return null;
+}
+export function parseTranslationTable(raw: unknown) {
+  if (raw === undefined) return 1;
+  if (typeof raw === 'string' && /^[1-9]\d*$/.test(raw)) raw = Number(raw);
+  return typeof raw === 'number' && Number.isSafeInteger(raw) && raw > 0 ? raw : null;
 }
 type CdsQualifiers = Pick<Annotation, 'notes'> & { codon_start?: unknown; transl_table?: unknown };
 const qualifier = (feature: CdsQualifiers, key: 'codon_start' | 'transl_table') => {
-  const value = feature.notes?.[key] ?? feature[key];
-  return Array.isArray(value) ? value[0] : value;
+  const note = feature.notes?.[key];
+  const value = note === undefined ? feature[key] : note;
+  return Array.isArray(value) ? value[0] ?? null : value;
 };
 
 /** Shared report/row CDS policy; unsupported qualifiers never become a standard-code translation. */
 export function cdsTranslationPolicy(feature: CdsQualifiers) {
   const rawStart = qualifier(feature, 'codon_start'), rawTable = qualifier(feature, 'transl_table');
   const codonStart = parseCodonStart(rawStart);
-  const translationTable = rawTable === undefined ? 1 : Number.isInteger(Number(rawTable)) ? Number(rawTable) : null;
+  const translationTable = parseTranslationTable(rawTable);
   const starts = translationTable === 11 ? ['TTG', 'CTG', 'ATT', 'ATC', 'ATA', 'ATG', 'GTG'] : ['TTG', 'CTG', 'ATG'];
-  const supported = (translationTable === 1 || translationTable === 11) && (codonStart === 1 || codonStart === 2 || codonStart === 3);
+  const supported = (translationTable === 1 || translationTable === 11) && codonStart !== null;
   return { rawStart, rawTable, codonStart, translationTable, starts, supported };
 }
 type CdsPolicy = ReturnType<typeof cdsTranslationPolicy>;
@@ -88,7 +97,7 @@ function translateOrderedLocations(sequence: string, forward: boolean, range: Tr
   const qualifier = range.notes?.codon_start;
   const rawStart: unknown = Array.isArray(qualifier) ? qualifier[0] : qualifier;
   const codonStart = cds ? cds.codonStart : parseCodonStart(rawStart);
-  if (codonStart === null || codonStart < 1 || codonStart > 3) return [];
+  if (codonStart === null) return [];
   positions = positions.slice(codonStart - 1);
   const coding = positions.map(position => forward ? sequence[position]
     : getReverseComplementSequenceString(sequence[position])).join('');

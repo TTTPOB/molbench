@@ -1,5 +1,5 @@
 import { useCallback, useSyncExternalStore } from 'react';
-import { useWorkbenchView } from '../components/WorkbenchViewContext';
+import { useDocumentViewport } from '../components/WorkbenchViewContext';
 import type { ViewSelection } from '@molbench/core/editor/viewTypes';
 
 const subscribeEmpty = () => () => {};
@@ -10,7 +10,7 @@ const subscribeEmpty = () => () => {};
  * a new object or array on each read would make useSyncExternalStore keep rendering.
  */
 export function useEditorSelection<Value>(select: (selection: ViewSelection | null) => Value): Value {
-  const owner = useWorkbenchView().getDocumentViewState();
+  const owner = useDocumentViewport().getDocumentViewState();
   const read = useCallback(() => select(owner?.read('selection') ?? null), [owner, select]);
   return useSyncExternalStore(owner?.subscribe ?? subscribeEmpty, read, read);
 }

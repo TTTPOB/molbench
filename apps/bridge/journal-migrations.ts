@@ -1,4 +1,4 @@
-import type { Capture } from './session.ts';
+import type { Capture } from './session-state.ts';
 
 export const MIN_MIGRATABLE_JOURNAL_VERSION = 9;
 

@@ -1,3 +1,4 @@
+import type { ProjectSnapshotData } from '@molbench/core/sequenceProjection';
 import CircularMapCanvas from '../../editor/maps/CircularMapCanvas.tsx';
 import RecordedLinearMap from '../../editor/maps/RecordedLinearMap.tsx';
 import React from 'react';
@@ -6,12 +7,10 @@ import LayoutSkeleton from '../LayoutSkeleton';
 
 import type { SequencedMolecule } from '@molbench/utils/sequenceValidation';
 import type { Location } from '@molbench/protocol/schema';
-import { useSelector } from 'react-redux';
 import { projectSequencePrimers, type recordedStepMapUsage } from '@molbench/core/document/projectGraph';
 import type { MapHighlight } from '@molbench/core/editor/types';
 import type { RecordedMapCut } from '@molbench/core/editor/cutsites';
-import type { CloningProjectionState } from '../../state/cloning';
-import { useWorkbenchView } from '../WorkbenchViewContext';
+import { useProjectSelector, useProjectView, type ProjectView } from '../WorkbenchViewContext';
 import './MiniSequenceMap.css';
 
 const noRanges: readonly never[] = [];
@@ -59,8 +58,8 @@ export interface MiniSequenceMapProps {
  * A numeric `height` fixes the outer box.
  */
 function MiniSequenceMap(props: MiniSequenceMapProps) {
-  const { getConfirmedSequenceData, getMaterialDisplayName } = useWorkbenchView();
-  const project = useSelector((state: { cloning: CloningProjectionState }) => state.cloning);
+  const { getConfirmedSequenceData, getMaterialDisplayName } = useProjectView();
+  const project = useProjectSelector(cloning => cloning);
   return <ProjectMiniSequenceMap {...props} project={project} readMolecule={getConfirmedSequenceData} nameOf={getMaterialDisplayName} />;
 }
 
@@ -69,9 +68,9 @@ export function ProjectMiniSequenceMap({
   overviewLabels, compact = false, width, height, className, project: { primers, sources },
   readMolecule: getConfirmedSequenceData, nameOf: getMaterialDisplayName,
 }: MiniSequenceMapProps & {
-  project: Pick<CloningProjectionState, 'primers' | 'sources'>;
-  readMolecule: ReturnType<typeof useWorkbenchView>['getConfirmedSequenceData'];
-  nameOf: ReturnType<typeof useWorkbenchView>['getMaterialDisplayName'];
+  project: Pick<ProjectSnapshotData, 'primers' | 'sources'>;
+  readMolecule: ProjectView['getConfirmedSequenceData'];
+  nameOf: ProjectView['getMaterialDisplayName'];
 }) {
   const data = sequenceId == null ? null : getConfirmedSequenceData(sequenceId);
   const name = data && sequenceId != null ? getMaterialDisplayName(sequenceId) : undefined;

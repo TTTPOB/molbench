@@ -1,3 +1,5 @@
+import { DirectionField } from '../form/DirectionField';
+import { ReverseComplementIcon } from '../OperationTypeIcon';
 import { dnaNonEmpty } from '@molbench/utils/sequenceValidation';
 import { t, useTranslation } from '@molbench/i18n';
 import useLatestCallback from '../../hooks/useLatestCallback.ts';
@@ -7,18 +9,15 @@ import ExpandMore from '@mui/icons-material/ExpandMore';
 import { useEnzymeCatalog } from "../../providers/EnzymeCatalogContext";
 import { useEnzymeGroups } from '@molbench/utils/enzymeGroups';
 import { enzymeDisplayPresets, selectEnzymeNames } from '@molbench/utils/enzymeDisplayFilter';
-import { useSelector } from 'react-redux';
 import { Alert, Box, Button, Checkbox, Chip, FormControlLabel, InputLabel, Popover, Stack, TextField, Typography } from '@mui/material';
 import type { TextFieldProps } from '@mui/material';
 import { getReverseComplementSequenceString } from '@molbench/utils/sequenceManipulation';
 import { fromDisplay, splitSpan, validateSpan, contiguousSpan } from '@molbench/protocol/coordinates';
-import { normalizeSequenceData, normalizeEditEvent } from '@molbench/core/document/editAdapter';
+import { normalizeSequenceData, normalizeEditEvent } from '@molbench/core/document/sequenceData';
 import { applyCanonicalSequenceEdit } from '@molbench/utils/canonicalSequenceEdits';
-import { useWorkbenchView } from '../WorkbenchViewContext';
-import type { WorkbenchView } from '../WorkbenchViewContext';
+import { useProjectSelector, usePrimerTools, useProjectView, type PrimerTools } from '../WorkbenchViewContext';
 import type { Annotation, Annotations, Primer, BindingEvidence } from '@molbench/protocol/schema';
-import type { Refine } from '@molbench/core/document/projectEnvelope';
-import type { ProjectSnapshotData } from '@molbench/core/sequenceProjection';
+import type { Refine } from '@molbench/core/document/shared';
 import type { EnzymeDisplayFilter } from '@molbench/utils/enzymeDisplayFilter';
 import { annotationList } from '@molbench/core/document/sequenceDataAnnotations';
 
@@ -28,9 +27,10 @@ type InitialValues = Refine<Annotation, { oligoFeatures?: Annotations | null }> 
   editKey?: string; primerEditKey?: Annotation['primerEditKey']; originalPrimerId?: Primer['id']; start?: number; end?: number; forward?: boolean;
 };
 export interface ManualPrimerDialogContentProps {
-  initialValues?: InitialValues; sequenceData: PreviewProps['sequenceData'] & { id: Parameters<NonNullable<ReturnType<WorkbenchView['getRecordPrimerEdit']>>>[0]['targetId'] }; readOnly?: boolean; hideModal?: () => void;
-  onSearch?: ReturnType<WorkbenchView['getSearchPrimerBindings']>; onSave?: (request: Parameters<NonNullable<ReturnType<WorkbenchView['getRecordPrimerEdit']>>>[0]) => Promise<unknown>;
-  onInspect?: PreviewProps['onInspect']; onQueryInvalidate?: WorkbenchView['clearPrimerQuery'];
+  editing?: boolean;
+  initialValues?: InitialValues; sequenceData: PreviewProps['sequenceData'] & { id: Parameters<NonNullable<ReturnType<PrimerTools['getRecordPrimerEdit']>>>[0]['targetId'] }; readOnly?: boolean; hideModal?: () => void;
+  onSearch?: ReturnType<PrimerTools['getSearchPrimerBindings']>; onSave?: (request: Parameters<NonNullable<ReturnType<PrimerTools['getRecordPrimerEdit']>>>[0]) => Promise<unknown>;
+  onInspect?: PreviewProps['onInspect']; onQueryInvalidate?: PrimerTools['clearPrimerQuery'];
   saveNotice?: React.ReactNode; saveLabel?: React.ReactNode; saveOnlyLabel?: React.ReactNode; onSavingChange?: (saving: boolean) => void;
   pcrContext?: ComparisonInput['pcrContext']; onCalculateProduct?: ComparisonInput['calculateProduct'];
 }
@@ -86,27 +86,29 @@ function DetectionNumberField({ label, fieldWidth, inputProps, ...props }: TextF
 }
 
 // The physical oligo and shared draft identity stay independent of the viewed hit.
-export function ManualPrimerDialogContent({ initialValues = {}, sequenceData, readOnly = false, hideModal, onSearch, onSave, onInspect, onQueryInvalidate, saveNotice, saveLabel, saveOnlyLabel, onSavingChange, pcrContext, onCalculateProduct }: ManualPrimerDialogContentProps) {
+export function ManualPrimerDialogContent({ editing, initialValues = {}, sequenceData, readOnly = false, hideModal, onSearch, onSave, onInspect, onQueryInvalidate, saveNotice, saveLabel, saveOnlyLabel, onSavingChange, pcrContext, onCalculateProduct }: ManualPrimerDialogContentProps) {
   const { t } = useTranslation('ui');
-  const callbacks = useWorkbenchView();
+  const callbacks = usePrimerTools();
+  const { getHasDraft } = useProjectView();
   const { catalog, phase: catalogPhase } = useEnzymeCatalog();
-  saveNotice ??= t('ui:save_to_the_shared_draft_takes_effect_on_confirmation');
+  if (getHasDraft()) saveNotice ??= t('ui:save_to_the_shared_draft_takes_effect_on_confirmation');
   saveLabel ??= t('ui:save_primer');
   saveOnlyLabel ??= t('ui:save_primer_only');
-  const bank = useSelector((state: { cloning: ProjectSnapshotData }) => state.cloning.primers);
+  const bank = useProjectSelector(cloning => cloning.primers);
   const reference = referencedPrimer(initialValues, bank);
-  const sources = useSelector((state: { cloning: ProjectSnapshotData }) => state.cloning.sources);
+  const sources = useProjectSelector(cloning => cloning.sources);
   const [editKey] = React.useState(() => initialValues.editKey || initialValues.primerEditKey || (reference ? `primer:${reference.id}` : initialValues.id ? `annotation:${initialValues.id}` : `manual:${crypto.randomUUID()}`));
   const [name, setName] = React.useState(initialValues.name || reference?.name || '');
+  const creating = !editing && !readOnly && initialValues.id == null && initialValues.primerId == null && initialValues.originalPrimerId == null;
+  const [forward, setForward] = React.useState(() => initialValues.forward ?? (initialValues.strand !== -1));
   const [seed] = React.useState(() => {
     const { start, end } = initialValues;
     if (typeof start !== 'number' || typeof end !== 'number' || !Number.isInteger(start) || !Number.isInteger(end) || start < 1 || end < 1) return '';
     const context = { length: sequenceData.sequence.length, circular: !!sequenceData.circular };
     const span = fromDisplay({ start, end }, context);
-    const selected = splitSpan(validateSpan(span, context), context).map(span => sequenceData.sequence.slice(span.start, span.end)).join('');
-    return initialValues.forward === false || initialValues.strand === -1 ? getReverseComplementSequenceString(selected) : selected;
+    return splitSpan(validateSpan(span, context), context).map(span => sequenceData.sequence.slice(span.start, span.end)).join('');
   });
-  const [bases, setBases] = React.useState(() => initialValues.sequence ?? initialValues.bases ?? reference?.sequence ?? seed);
+  const [bases, setBases] = React.useState(() => initialValues.sequence ?? initialValues.bases ?? reference?.sequence ?? (forward ? seed : getReverseComplementSequenceString(seed)));
   const sequenceInput = React.useRef<HTMLTextAreaElement>(null);
   const sequenceInputId = React.useId();
   const [primerCaret, setPrimerCaret] = React.useState<number | null>(null);
@@ -166,7 +168,7 @@ export function ManualPrimerDialogContent({ initialValues = {}, sequenceData, re
   };
   const [notes, setNotes] = React.useState(() => noteRows(initialValues.notes ?? reference?.notes));
   const [oligoFeatures, setOligoFeatures] = React.useState(() => annotationList(initialValues.oligoFeatures ?? []));
-  const globalSettings = useSelector((state: { cloning: ProjectSnapshotData }) => state.cloning.globalPrimerSettings);
+  const globalSettings = useProjectSelector(cloning => cloning.globalPrimerSettings);
   const [parameters, setParameters] = React.useState<ParameterInputs>(() => ({
     minimum3PrimeMatch: initialValues.bindingSearch?.algorithm?.minimum_3prime_match ?? 10,
     allowIsolatedMismatch: initialValues.bindingSearch?.algorithm?.allow_isolated_mismatch ?? true,
@@ -279,6 +281,41 @@ export function ManualPrimerDialogContent({ initialValues = {}, sequenceData, re
     insertedCaret.current = start + sequence.length;
     setInsertAnchor(null);
   };
+  // Keep the creation choice in sync with native undo/redo, not with binding hits.
+  const directionEdits = React.useRef<{ before: string; after: string; forward: boolean }[]>([]);
+  const directionCursor = React.useRef(0);
+  const changeSequence = (event: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+    const value = event.target.value;
+    const type = (event.nativeEvent as InputEvent).inputType;
+    const cursor = directionCursor.current;
+    if (type === 'historyUndo') {
+      const edit = directionEdits.current[cursor - 1];
+      if (edit && bases === edit.after && value === edit.before) {
+        directionCursor.current--; setForward(!edit.forward);
+      }
+    } else if (type === 'historyRedo') {
+      const edit = directionEdits.current[cursor];
+      if (edit && bases === edit.before && value === edit.after) {
+        directionCursor.current++; setForward(edit.forward);
+      }
+    } else directionEdits.current.length = cursor;
+    changeBases(value); readPrimerCaret(event);
+  };
+  const reverseInput = () => {
+    const input = sequenceInput.current;
+    const after = bases ? getReverseComplementSequenceString(bases) : '';
+    if (after !== bases) {
+      if (!input || !replacePrimerInputText(input, 0, bases.length, after)) {
+        setError(t('ui:primerSelection.editFailed')); return;
+      }
+      if (creating) {
+        directionEdits.current.push({ before: bases, after, forward: !forward });
+        directionCursor.current++;
+        locatePrimerCaret(after.length);
+      }
+    }
+    if (creating) setForward(!forward);
+  };
   const validOligo = validBases(bases);
   const locked = !!readOnly || saving;
   const queryLocked = saving;
@@ -295,7 +332,7 @@ export function ManualPrimerDialogContent({ initialValues = {}, sequenceData, re
     setSaving(true); onSavingChange?.(true);
     try {
       const submit = onSave || callbacks.getRecordPrimerEdit();
-      if (!submit) throw new Error(t('ui:the_shared_primer_draft_is_not_connected'));
+      if (!submit) throw new Error(t('ui:primerEditUnavailable'));
       await submit({ targetId: sequenceData.id, editKey, ...(reference ? { originalPrimerId: reference.id } : initialValues.originalPrimerId !== undefined ? { originalPrimerId: initialValues.originalPrimerId } : {}),
         ...(initialValues.id ? { annotationId: initialValues.id } : {}), name: name.trim(), sequence: bases, notes: notesFromRows(notes), oligoFeatures: visibleFeatures,
         ...(latest.result ? { bindingSearch: latest.result } : {}), attach });
@@ -319,16 +356,24 @@ export function ManualPrimerDialogContent({ initialValues = {}, sequenceData, re
   const gc = bases.length ? Math.round((bases.match(/[GC]/gi)?.length || 0) / bases.length * 100) : 0;
   const hasBindingPreview = result?.status === 'hits';
   return <Box sx={{ display: 'flex', flexDirection: 'column', height: hasBindingPreview ? 'min(780px, calc(100dvh - 120px))' : undefined, maxHeight: 'calc(100dvh - 120px)', minHeight: 0, color: 'text.primary', bgcolor: 'background.paper' }}>
-    <Box sx={{ display: 'flex', flexDirection: 'column', flex: '1 1 auto', minHeight: 0, overflowY: 'auto' }}>
+    <Box sx={{ display: 'flex', flexDirection: 'column', flex: '1 1 auto', minHeight: 0, overflowY: 'auto', scrollbarGutter: 'stable' }}>
       <Stack spacing={1} sx={{ px: 2, py: 1, flexShrink: 0 }}>
         <TextField autoFocus size="small" label={t('ui:primer_name')} value={name} disabled={locked} onChange={event => setName(event.target.value)} />
+        {creating && <Stack direction="row" alignItems="center" useFlexGap flexWrap="wrap" columnGap={1}>
+          <DirectionField label={t('ui:featureEditor.direction')} value={forward ? 'forward' : 'reverse'}
+            disabled={queryLocked || (!!bases && !validOligo)} onChange={reverseInput} options={[
+              { value: 'forward', label: t('ui:featureEditor.positive'), icon: 'forward' },
+              { value: 'reverse', label: t('ui:featureEditor.negative'), icon: 'reverse' },
+            ]} />
+          {validOligo && <Typography variant="body2" color="text.secondary">{t('ui:primerDirectionChange')}</Typography>}
+        </Stack>}
         <Box data-testid="primer-sequence-entry">
           <InputLabel htmlFor={sequenceInputId} disabled={queryLocked} error={!!bases && !validOligo} sx={{ position: 'static', transform: 'none', fontSize: 12, lineHeight: '16px', mb: .5, maxWidth: '100%' }}>{readOnly ? t('ui:temporary_query_primer_5_3_calculation_only') : t('ui:complete_primer_sequence_5_3')}</InputLabel>
           <Box data-testid="primer-sequence-input-row" sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'flex-start', gap: 1 }}>
             <TextField id={sequenceInputId} size="small" sx={{ flex: '1 1 320px', minWidth: 0 }} multiline minRows={1} maxRows={3} inputRef={sequenceInput} onSelect={readPrimerCaret} onClick={readPrimerCaret} onKeyUp={readPrimerCaret} value={bases} disabled={queryLocked} inputProps={{ spellCheck: false, style: { fontFamily: 'monospace' } }}
-              error={!!bases && !validOligo} helperText={bases && !validOligo ? t('collab:business.PRIMER_SEQUENCE_REQUIRED') : null} onChange={event => { changeBases(event.target.value); readPrimerCaret(event); }} onBlur={() => compute()} />
+              error={!!bases && !validOligo} helperText={bases && !validOligo ? t('collab:business.PRIMER_SEQUENCE_REQUIRED') : null} onChange={changeSequence} onBlur={() => compute()} />
             <Stack data-testid="primer-sequence-actions" direction="row" spacing={.5} useFlexGap flexWrap="wrap" sx={{ flexShrink: 0, maxWidth: '100%', alignItems: 'flex-start', '& .MuiButton-root': { minHeight: 36, whiteSpace: 'nowrap' } }}>
-              <Button size="small" disabled={queryLocked || !validOligo} onClick={() => { const input = sequenceInput.current; if (input && !replacePrimerInputText(input, 0, bases.length, getReverseComplementSequenceString(bases))) setError(t('ui:primerSelection.editFailed')); }}>{t('ui:reverse_complement_string')}</Button>
+              {!creating && <Button startIcon={<ReverseComplementIcon />} size="small" disabled={queryLocked || !validOligo} onClick={reverseInput}>{t('ui:reverse_complement_string')}</Button>}
               <Button size="small" aria-haspopup="dialog" aria-expanded={!!insertAnchor} disabled={queryLocked} onClick={event => setInsertAnchor(event.currentTarget)}>{t('ui:insert')}</Button>
             </Stack>
           </Box>
@@ -342,7 +387,7 @@ export function ManualPrimerDialogContent({ initialValues = {}, sequenceData, re
           <FormControlLabel sx={{ m: 0 }} control={<Checkbox size="small" checked={showRestrictionSites} onChange={event => setShowRestrictionSites(event.target.checked)} disabled={queryLocked} />} label={t('ui:show_restriction_sites')} />
           <Button size="small" disabled={queryLocked} onClick={event => setEnzymeDisplayAnchor(event.currentTarget)}>{t('ui:choose_enzymes')}{shownEnzymes.length ? t('ui:punct_count_suffix', { count: shownEnzymes.length }) : ''}</Button>
           <Stack direction="row" spacing={.5} sx={{ ml: 'auto', flexWrap: 'wrap' }}>
-            {seed && <Button size="small" disabled={queryLocked} onClick={() => changeBases(seed, true)}>{t('ui:fill_from_initial_selection')}</Button>}
+            {seed && <Button size="small" disabled={queryLocked} onClick={() => changeBases(forward ? seed : getReverseComplementSequenceString(seed), true)}>{t('ui:fill_from_initial_selection')}</Button>}
             <Button size="small" disabled={queryLocked || !validOligo || !validParameters(current.current)} onClick={() => compute(true)}>{t('ui:recheck')}</Button>
           </Stack>
         </Stack>

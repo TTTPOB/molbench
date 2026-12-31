@@ -9,7 +9,7 @@ import { connectionBridgeUrl, loadConfig, loadUserConnection, resolveConnection,
 import { BRIDGE_HTTP_PATHS, bridgePath, parseWorkspaceLink, requireSessionId, workspacePath, type SessionDetails, type SessionInfo } from '@molbench/protocol';
 import { splitArgv } from './args.ts';
 import { commandError, readRecord, readText, requestBridge } from './bridge.ts';
-import { CliError, EXIT, commandFailure } from './errors.ts';
+import { CliError, EXIT, commandFailure, systemCode } from './errors.ts';
 import type { ExecuteOptions } from './execute.ts';
 
 export type ConnectionInteraction = { isTTY?: boolean; prompt?: (question: string) => Promise<string> };
@@ -185,7 +185,7 @@ const bundledSkill = fileURLToPath(new URL('../skill/molbench/SKILL.md', import.
 type SkillInstallResult = { status: 'installed' | 'updated' | 'current' | 'cancelled'; path: string };
 
 function skillFileError(path: string, cause: unknown) {
-  const reason = cause instanceof Error && 'code' in cause ? cause.code : undefined;
+  const reason = systemCode(cause);
   return new CliError('CLI_SKILL_FILE_FAILED', { params: { path, reason }, exitCode: EXIT.command });
 }
 

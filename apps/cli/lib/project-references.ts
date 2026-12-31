@@ -8,8 +8,7 @@ import type { ReferencePosition } from '@molbench/protocol/schema';
 import { baseRevisionFor, documentBaseState, readList, type BridgeClient, type PublishedState } from './bridge.ts';
 import { cliEnvironment, requireCliEnvironment } from './environment.ts';
 import { CliError, EXIT } from './errors.ts';
-import { readCliRootMarker } from './files.ts';
-import type { ExecuteOptions } from './execute.ts';
+import { readCliRootMarker, type FileCommandContext } from './files.ts';
 
 type LocalRoot = { root: LibraryRoot; path: string };
 const ioCode = (error: unknown) => error instanceof Error && 'code' in error ? error.code : undefined;
@@ -30,7 +29,7 @@ export function openedReferenceEdges(document: PublishedState['workspace']['open
 
 /** Pin the command to the exact summary read before doing any viewport file IO. */
 export async function prepareProjectReferenceCommand(name: OperationName, params: Record<string, unknown>, state: PublishedState, client: BridgeClient,
-  { cwd, env }: ExecuteOptions) {
+  { cwd, env }: FileCommandContext) {
   const document = state.workspace.openedDocuments.find(doc => doc.documentKey === params.documentKey);
   if (!document || document.kind !== 'project') return;
   const binding = document.binding && validateBinding(document.binding);
@@ -98,7 +97,7 @@ export async function prepareProjectReferenceCommand(name: OperationName, params
   if (name === 'previewAddProjectReference' || name === 'previewRelocateProjectReference') {
     if (path !== undefined) {
       if (typeof path !== 'string' || !path) throw new CliError('CLI_INVALID_VALUE', { params: { field: 'path', expected: 'non-empty path' } });
-      const absolute = resolve(cwd ?? process.cwd(), path);
+      const absolute = resolve(cwd, path);
       const target = locate(absolute, mounts.filter(mount => mount.root.rootId === holder?.rootId))
         ?? locate(absolute, mounts, authorized) ?? locate(absolute, mounts);
       if (!target) throw new CliError('REFERENCE_FILE_INACCESSIBLE', { params: { reason: 'target-outside-mounted-roots' } });

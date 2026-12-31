@@ -2,7 +2,7 @@ import { isEqual } from 'lodash-es';
 import defaultMainEditorProps from '@molbench/ui/config/defaultMainEditorProps';
 import { validateGelLadder } from '@molbench/utils/gelLadders';
 import { useCallback, useMemo, useSyncExternalStore } from 'react';
-import { i18n, t } from '@molbench/i18n';
+import { localizedError, i18n, t } from '@molbench/i18n';
 import { validateEnzymeGroups } from '@molbench/utils/enzymeGroups';
 import { isEditorViewPanels } from '@molbench/core/editor/viewTypes';
 
@@ -91,9 +91,9 @@ export function preferenceLabel(key: string) {
 }
 function parseJson(text: string): unknown {
   try { const value: unknown = JSON.parse(text); return value; }
-  catch { throw Object.assign(new Error(t('collab:browserPreferences.invalidFormat')), { code: 'BROWSER_PREFERENCES_INVALID_FORMAT' }); }
+  catch { throw localizedError('BROWSER_PREFERENCES_INVALID_FORMAT'); }
 }
-function invalid(key: string): never { throw Object.assign(new Error(t('collab:browserPreferences.invalidValue', { name: preferenceLabel(key) })), { code: 'BROWSER_PREFERENCES_INVALID_VALUE' }); }
+function invalid(key: string): never { throw localizedError('BROWSER_PREFERENCES_INVALID_VALUE', { name: preferenceLabel(key) }); }
 function validateApp(value: unknown, catalog?: Catalog) {
   if (!object(value) || Object.keys(value).some(key => !Object.hasOwn(preferenceDefaults, key))) invalid(PREFERENCES_KEY);
   const p = { ...preferenceDefaults, ...value,
@@ -153,9 +153,9 @@ export function exportBrowserPreferences() {
 // Validate the complete file before touching storage or view state.
 export function previewBrowserPreferences(text: string, catalog: Catalog) {
   const envelope = parseJson(text);
-  if (!object(envelope) || envelope.format !== 'MolBenchPreferences' || envelope.version !== 1 || !object(envelope.preferences)) throw Object.assign(new Error(t('collab:browserPreferences.invalidFormat')), { code: 'BROWSER_PREFERENCES_INVALID_FORMAT' });
+  if (!object(envelope) || envelope.format !== 'MolBenchPreferences' || envelope.version !== 1 || !object(envelope.preferences)) throw localizedError('BROWSER_PREFERENCES_INVALID_FORMAT');
   const values = envelope.preferences;
-  if (Object.keys(values).length !== PORTABLE_KEYS.length || PORTABLE_KEYS.some(key => !Object.hasOwn(values, key)) || Object.keys(values).some(key => !PORTABLE_KEYS.some(name => name === key))) throw Object.assign(new Error(t('collab:browserPreferences.invalidFormat')), { code: 'BROWSER_PREFERENCES_INVALID_FORMAT' });
+  if (Object.keys(values).length !== PORTABLE_KEYS.length || PORTABLE_KEYS.some(key => !Object.hasOwn(values, key)) || Object.keys(values).some(key => !PORTABLE_KEYS.some(name => name === key))) throw localizedError('BROWSER_PREFERENCES_INVALID_FORMAT');
   const preferences: Record<string, string | null> = {};
   for (const [key, raw] of Object.entries(values)) {
     if (raw === null) { preferences[key] = null; continue; }

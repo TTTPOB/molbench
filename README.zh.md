@@ -25,7 +25,7 @@ MolBench 是一个本地、文件驱动的分子克隆工作台，专为人类�
 
 ### 环境要求
 
-- **Node.js >= 22.18** 并启用 Corepack（`package.json` 固定使用 Yarn 4.9.1）
+- **Node.js >= 22.18** 并启用 Corepack（`package.json` 固定使用 Yarn 4.18.0）
 - **Python >= 3.11（< 4）** 与 [**uv**](https://docs.astral.sh/uv/)
 - *（可选，仅 Linux x86_64）* **MARS**，用于环状参考序列的 Sanger 测序比对（线性比对内置 Biopython，开箱即用）
 
@@ -142,7 +142,7 @@ MolBench 最初起步于 OpenCloning 与 Open Vector Editor (OVE)。由于上游
 
 衷心感谢 [**OpenCloning**](https://github.com/manulera/OpenCloning_frontend) 带来的重要灵感与算法起点，以及 [**Open Vector Editor (OVE)**](https://github.com/TeselaGen/tg-oss)、[**pydna**](https://github.com/pydna-group/pydna) 与 [**Primer3 / primer3-py**](https://github.com/libnano/primer3-py) 等优秀开源项目。
 
-- **原创代码及继承的 OpenCloning / OVE 代码：** 采用 MIT 许可（见 [LICENSE](LICENSE)、[services/algorithm-api/LICENSE](services/algorithm-api/LICENSE)、[packages/ove/LICENSE](packages/ove/LICENSE)）。
+- **原创代码及继承的 OpenCloning / OVE 代码：** 采用 MIT 许可（见 [LICENSE](LICENSE)、[services/algorithm-api/LICENSE](services/algorithm-api/LICENSE)、[packages/ui/src/editor/maps/circular/LICENSE](packages/ui/src/editor/maps/circular/LICENSE)）。
 - **浏览器工作台与独立 CLI 分发包：** 仅包含宽松许可依赖（MIT / Apache-2.0 / BSD / ISC）与选用 **EPL-2.0** 的 `elkjs`，**不含 GPL 依赖**；完整第三方声明见 [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt)。
 - **本地 Python 算法服务（`services/algorithm-api`）：** 内置 vendored `pydna`（**BSD-3-Clause**，见 [vendor/pydna/LICENSE.txt](vendor/pydna/LICENSE.txt)）与 `primer3-py` / `libprimer3`（**GPL-2.0-or-later**，见 [vendor/primer3-py/LICENSE](vendor/primer3-py/LICENSE)）。
 

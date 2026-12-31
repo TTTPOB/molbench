@@ -1,10 +1,11 @@
 import React from 'react';
 import CloningGraph from './CloningGraph';
-import { useWorkbenchView } from './WorkbenchViewContext';
+import { useDocumentViewport, useProjectView } from './WorkbenchViewContext';
 import SequenceMaterialDropZone from './SequenceMaterialDropZone';
 
 function CloningHistory(props: React.ComponentProps<typeof CloningGraph>) {
-  const { getDocumentViewState, getHasDraft } = useWorkbenchView();
+  const { getDocumentViewState } = useDocumentViewport();
+  const { getHasDraft } = useProjectView();
   const graph = <CloningGraph key={getDocumentViewState()?.documentKey} {...props} />;
   return props.onInspectSequence || getHasDraft() ? graph : <SequenceMaterialDropZone>{graph}</SequenceMaterialDropZone>;
 }

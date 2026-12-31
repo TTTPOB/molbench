@@ -2,8 +2,8 @@ import { useTaskParameter } from './sourceParameters';
 import { useTranslation } from '@molbench/i18n';
 import { Button, IconButton, Accordion, AccordionDetails, AccordionSummary, FormControl, ListItemText, Stack, Tooltip } from '@mui/material';
 import React from 'react';
-import { useWorkbenchView } from '../WorkbenchViewContext';
-import type { ValidatedProject } from '@molbench/core/document/projectEnvelope';
+import { useProjectChanges, useProjectNavigation } from '../WorkbenchViewContext';
+import type { ValidatedProject } from '@molbench/core/document/projectModel';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import CancelIcon from '@mui/icons-material/Cancel';
 import SingleInputSelector from './SingleInputSelector';
@@ -51,9 +51,10 @@ const emptySourceInput: Source['input'] = [];
 function PCRUnitForm(props: PCRUnitProps) {
   const { primers, forwardPrimerId, reversePrimerId, onChangeForward, onChangeReverse, sourceId, sourceInput = emptySourceInput, index = null, templateId } = props;
   const { t } = useTranslation('ui');
-  const { commitProjectChange, onNavigateView } = useWorkbenchView();
+  const { commitProjectChange } = useProjectChanges();
+  const { onNavigateView } = useProjectNavigation();
   const goToPrimerTab = () => {
-    onNavigateView?.('primers');
+    onNavigateView('primers');
   };
 
   const [draftInput, setDraftInput] = useTaskParameter('draftInput', sourceInput);

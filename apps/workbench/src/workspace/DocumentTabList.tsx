@@ -6,10 +6,11 @@ import useAutocomplete from '@mui/material/useAutocomplete';
 import { t } from '@molbench/i18n';
 import EntityTypeIcon from '@molbench/ui/components/EntityTypeIcon';
 import CompactName from '@molbench/ui/components/CompactName';
-import DocumentTabStatus from './DocumentTabStatus.tsx';
-import type { TabEntry } from './DocumentTabs.tsx';
+import DocumentTabStatus, { documentStatusLabels } from './DocumentTabStatus.tsx';
+import type { TabEntry } from './tabPaths.ts';
 
 type Props = {
+  triggerRef?: React.Ref<HTMLButtonElement>;
   documents: readonly TabEntry[];
   activeDocument?: string | null;
   onSelect(key: string): unknown;
@@ -17,10 +18,12 @@ type Props = {
 };
 
 function TabSearch({ documents, activeDocument, onSelect, onClose }: Omit<Props, 'disabled'> & { onClose(): void }) {
+  const [statusKey, setStatusKey] = React.useState<string>();
   const { getRootProps, getInputProps, getInputLabelProps, getListboxProps, getOptionProps, groupedOptions } = useAutocomplete<TabEntry>({
     options: documents,
     open: true,
     autoHighlight: true,
+    onHighlightChange: (_event, option, reason) => setStatusKey(reason === 'keyboard' ? option?.key : undefined),
     clearOnBlur: false,
     getOptionKey: document => document.key,
     getOptionLabel: document => document.name,
@@ -50,11 +53,13 @@ function TabSearch({ documents, activeDocument, onSelect, onClose }: Omit<Props,
             <EntityTypeIcon type={document.kind === 'project' ? 'project' : 'dna'} circular={document.circular} />
           </Box>
           <Box sx={{ minWidth: 0, flex: 1 }}>
-            <Box sx={{ display: 'flex', alignItems: 'baseline', gap: .75 }}>
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: .75 }}>
               <CompactName name={document.name} bold={current} title={document.name} />
-              {(document.dirty || document.hasDraft || document.agentModified) && <Typography component="span" variant="body2" color="text.secondary" sx={{ minWidth: 0, overflowWrap: 'anywhere' }}>
-                <DocumentTabStatus document={document} />
-              </Typography>}
+              {(document.dirty || document.hasDraft || document.agentModified) && <Tooltip describeChild
+                title={Object.values(documentStatusLabels(document)).filter(Boolean).join(' · ')}
+                open={statusKey === document.key} onOpen={() => setStatusKey(document.key)} onClose={() => setStatusKey(undefined)}>
+                <Box component="span" sx={{ display: 'flex', flexShrink: 0 }}><DocumentTabStatus document={document} /></Box>
+              </Tooltip>}
             </Box>
             {document.uploadSource && <Box sx={{ color: 'text.secondary' }}>
               <CompactName name={t('collab:documentTabs.uploadSource', { name: document.uploadSource })} title={document.uploadSource} />
@@ -72,7 +77,7 @@ function TabSearch({ documents, activeDocument, onSelect, onClose }: Omit<Props,
   </Box>;
 }
 
-export default function DocumentTabList({ documents, activeDocument, onSelect, disabled }: Props) {
+export default function DocumentTabList({ triggerRef, documents, activeDocument, onSelect, disabled }: Props) {
   const [anchor, setAnchor] = React.useState<HTMLButtonElement | null>(null);
   const id = React.useId();
   const open = anchor !== null;
@@ -82,7 +87,7 @@ export default function DocumentTabList({ documents, activeDocument, onSelect, d
     <Tooltip placement="right" disableInteractive title={open ? '' : label}>
       <Box component="span" sx={{ display: 'flex', flexShrink: 0, mx: .5 }}>
         {/* Keep the trigger focusable for Popover's focus restoration while selection is busy. */}
-        <IconButton size="small" aria-disabled={disabled || undefined} tabIndex={disabled ? -1 : 0}
+        <IconButton ref={triggerRef} size="small" aria-disabled={disabled || undefined} tabIndex={disabled ? -1 : 0}
           sx={{ '&[aria-disabled=true]': { cursor: 'default', color: 'action.disabled' } }} aria-label={label} aria-haspopup="dialog" aria-expanded={open}
           aria-controls={open ? id : undefined} onClick={event => { if (!disabled) setAnchor(event.currentTarget); }}>
           <ListAltOutlined fontSize="small" />

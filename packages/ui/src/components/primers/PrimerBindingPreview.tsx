@@ -35,6 +35,21 @@ export default function PrimerBindingPreview({ result, sequenceData, primer, nam
     if (element.firstElementChild) observer?.observe(element.firstElementChild);
     return () => observer?.disconnect();
   }, [projection]);
+  React.useLayoutEffect(() => {
+    const element = viewport.current;
+    if (!element || !candidate) return;
+    // Wait for the measured column count. Only a new hit moves the viewport;
+    // subsequent edits, resizes and manual scrolling belong to the reader.
+    const frame = requestAnimationFrame(() => {
+      if (element.querySelector('[data-primer-caret]')) return;
+      const middle = element.querySelector(`[data-primer-index="${Math.floor(primer.length / 2)}"]`);
+      if (!middle) return;
+      const glyph = middle.getBoundingClientRect(), box = element.getBoundingClientRect();
+      element.scrollLeft += glyph.left - box.left + (glyph.width - element.clientWidth) / 2;
+      element.scrollTop += glyph.top - box.top + (glyph.height - element.clientHeight) / 2;
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [candidate, primer.length]);
   if (!result || !candidate) return null;
   const thermo = candidate.thermodynamics;
   const hasStructure = candidate.duplex.columns.length > 0;
@@ -74,8 +89,8 @@ export default function PrimerBindingPreview({ result, sequenceData, primer, nam
           {scrolls && <Typography variant="caption" sx={{ color: '#9A6700' }}>{t('ui:scroll_within_the_diagram_to_view_the_full_pairing_structure')}</Typography>}
         </Box>
       </Stack>
-      <Box ref={viewport} data-testid="primer-binding-viewport" sx={{ overflow: 'auto', flex: 1, minHeight: 0 }}>
-        <PrimerBindingWindow sequenceData={projection.sequenceData} windowRanges={projection.windowRanges}
+      <Box ref={viewport} data-testid="primer-binding-viewport" sx={{ overflow: 'auto', scrollbarGutter: 'stable', display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }}>
+        <PrimerBindingWindow centerWindow sequenceData={projection.sequenceData} windowRanges={projection.windowRanges}
           primer={primer} restrictionEnzymes={showRestrictionSites && result.primer === primer ? restrictionEnzymes : []} restrictionSites={restrictionSites}
           primerCaret={result.primer === primer ? primerCaret : null} primerLength={primer.length} primerStrand={candidate.strand}
           onPrimerCaretChange={result.primer === primer ? onPrimerCaretChange : undefined} />

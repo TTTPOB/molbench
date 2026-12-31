@@ -1,23 +1,22 @@
+import { SequenceDirectionField } from '../form/DirectionField';
 import { useTaskParameter } from './sourceParameters';
 import { sourceNumberFieldSx } from './sourceFieldStyles';
 import { errorDisplayMessage, useTranslation } from '@molbench/i18n';
 import { fromDisplay, toDisplay, validateSpan } from '@molbench/protocol/coordinates';
 import React from 'react';
-import { shallowEqual, useSelector } from 'react-redux';
+import { shallowEqual } from 'react-redux';
 import ButtonWithDisabledReason from '../form/ButtonWithDisabledReason';
 import { useTemplateSelectionReason } from './useTemplateSelectionReason';
 import LoadingState from '../LoadingState';
 import { Alert, Button, InputAdornment, MenuItem, Stack, TextField, Typography } from '@mui/material';
-import { useWorkbenchView } from '../WorkbenchViewContext';
-import type { WorkbenchView } from '../WorkbenchViewContext';
-import type { ProjectSnapshotData } from '@molbench/core/sequenceProjection';
+import { useProjectSelector, useEditorSourceView, useTaskDraftActions } from '../WorkbenchViewContext';
+import type { EditorSourceView } from '../WorkbenchViewContext';
 import type { GatewaySitesResponse } from '@molbench/protocol/schema';
 import { gatewayTaskTemplate, primerTaskCommand } from './primerTaskRequest';
 
 type MaterialTemplate = ReturnType<typeof gatewayTaskTemplate>;
-type Selection = ReturnType<WorkbenchView['getEditorSelection']>;
+type Selection = ReturnType<EditorSourceView['getEditorSelection']>;
 type SelectedLocation = NonNullable<NonNullable<Selection>['location']>;
-type TaskState = { cloning: Pick<ProjectSnapshotData, 'sources' | 'sequences'> };
 type SiteMatch = GatewaySitesResponse['sites'][number];
 
 // Material display name prefers the molecule content over the Draft Source envelope.
@@ -40,7 +39,7 @@ function serializeSiteLocation(location: SiteMatch['location']): string {
 
 function InsertSelectionButton({ sequenceId, pending, onUse }: { sequenceId: number; pending: boolean; onUse(location: SelectedLocation): void }) {
   const { t } = useTranslation('ui');
-  const { getEditorSelection } = useWorkbenchView();
+  const { getEditorSelection } = useEditorSourceView();
   const reason = useTemplateSelectionReason(sequenceId, false);
   return <ButtonWithDisabledReason disabled={pending} disabledReason={reason} onClick={() => {
     const selection = getEditorSelection();
@@ -58,8 +57,8 @@ interface Props {
 
 export default function GatewayPrimerDesign({ inputIds, greedy }: Props) {
   const { t } = useTranslation('ui');
-  const { designTaskPrimers, openTaskTemplate, findGatewaySites } = useWorkbenchView();
-  const strategy = useSelector(({ cloning }: TaskState) => ({ sources: cloning.sources, sequences: cloning.sequences }), shallowEqual);
+  const { designTaskPrimers, openTaskTemplate, findGatewaySites } = useTaskDraftActions();
+  const strategy = useProjectSelector(cloning => ({ sources: cloning.sources, sequences: cloning.sequences }), shallowEqual);
   const candidateMaterials = strategy.sequences.filter(sequence => sequence.type !== 'TemplateSequence');
   const insertIdFromInputs = inputIds.find(id => candidateMaterials.some(sequence => sequence.id === id)) ?? null;
   const [insertId, setInsertId] = useTaskParameter<number | null>('insertId', insertIdFromInputs);
@@ -225,10 +224,7 @@ export default function GatewayPrimerDesign({ inputIds, greedy }: Props) {
           <TextField size="small" type="number" sx={sourceNumberFieldSx} label={t('ui:template_roi_end', { number: 1 })} value={roiDisplay(insertItem).end} disabled={pending} onChange={event => editRoi('end', event.target.value)} />
           <InsertSelectionButton sequenceId={insertId} pending={pending} onUse={applyTemplateSelection} />
         </Stack>
-        <TextField select size="small" sx={{ minWidth: 220 }} label={t('ui:gateway_insert_direction')} value={direction} disabled={pending} onChange={event => setDirection(Number(event.target.value) as 1 | -1)}>
-          <MenuItem value={1}>{t('ui:forward')}</MenuItem>
-          <MenuItem value={-1}>{t('ui:reverse_complement')}</MenuItem>
-        </TextField>
+        <SequenceDirectionField label={t('ui:gateway_insert_direction')} value={direction} disabled={pending} onChange={setDirection} />
       </>}
       {sitesLoading && <LoadingState variant="inline" label={t('ui:gateway_finding_att_sites')} />}
       {!sitesLoading && sitesError && <Alert severity="error" action={<Button size="small" onClick={() => setRetryCount(count => count + 1)}>{t('ui:retry')}</Button>}>{sitesError}</Alert>}

@@ -25,7 +25,7 @@ type StrandIntent = Required<Pick<Annotation, 'id'>> & { collection: AnnotationC
 type SpanPart = LocationPart & { span: Span };
 const hasSpan = (part: LocationPart): part is SpanPart => part.span !== undefined;
 const has = (value: object, key: PropertyKey) => Object.hasOwn(value, key);
-const fail: (code: string) => never = code => { throw new CoordinateError(code); };
+const fail: (code: CoordinateError['code']) => never = code => { throw new CoordinateError(code); };
 const contextOf = (data: Pick<Molecule, 'sequence' | 'circular'> & { noSequence?: unknown; size?: unknown }) => {
   if (typeof data?.sequence !== 'string') fail('COORDINATE_INVALID_CONTEXT');
   return validateContext({ length: moleculeLength(data), circular: data.circular === true });
@@ -82,7 +82,6 @@ export function annotationFromOve(value: unknown, context: CoordinateContext): C
   return localFeatures(result, annotation, annotationFromOve);
 }
 
-// OVE needs an enclosing visual range as well as the ordered compound locations.
 // Compute only that envelope; never reorder or coalesce the actual biological parts.
 /** Smallest forward-axis span envelope; boundaries and empty locations remain unrepresentable. */
 export function locationEnvelope(location: Location, context: CoordinateContext): Span | null {
@@ -109,13 +108,18 @@ export function locationEnvelope(location: Location, context: CoordinateContext)
   }
   return gap === 0 ? { start: parts[0].span.start, end: parts[0].span.start + context.length } : { start, end };
 }
-export function annotationToOve(annotation: Annotation, context: CoordinateContext): OveAnnotation & ReturnType<typeof toOve> & { locations?: ReturnType<typeof toOve>[] } {
-  if (['start', 'end', 'locations', 'segments', 'strand', 'forward'].some(key => has(annotation, key))) fail('COORDINATE_INVALID_LOCATION');
-  const originalLocation = validateLocation(annotation.location, context);
+/** A leading unannotated turn at the same anchor extends the following path. */
+export function annotationPath(originalLocation: Location, context: CoordinateContext) {
   const [first, next] = originalLocation.parts;
   const overlapsSelf = context.circular && next?.span && first.span && first.span.end - first.span.start === context.length
     && first.span.start === next.span.start && first.strand === next.strand && Object.keys(first).every(key => ['span', 'strand'].includes(key));
   const location = overlapsSelf ? { ...originalLocation, parts: originalLocation.parts.slice(1) } : originalLocation;
+  return { location, overlapsSelf: !!overlapsSelf };
+}
+export function annotationToOve(annotation: Annotation, context: CoordinateContext): OveAnnotation & ReturnType<typeof toOve> & { locations?: ReturnType<typeof toOve>[] } {
+  if (['start', 'end', 'locations', 'segments', 'strand', 'forward'].some(key => has(annotation, key))) fail('COORDINATE_INVALID_LOCATION');
+  const originalLocation = validateLocation(annotation.location, context);
+  const { location, overlapsSelf } = annotationPath(originalLocation, context);
   const enclosing = locationEnvelope(location, context);
   if (!enclosing) fail('COORDINATE_EMPTY_RANGE');
   const spanParts = location.parts;

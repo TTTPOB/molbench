@@ -1,4 +1,4 @@
-import { t } from '@molbench/i18n/runtime';
+import { localizedError } from '@molbench/i18n/runtime';
 
 export type FilePickerOptions = {
   startIn?: string | FileSystemHandle; id?: string; suggestedName?: string; multiple?: boolean;
@@ -62,14 +62,14 @@ export async function pickSaveFile(options: FilePickerOptions = {}) {
 
 export async function writeFile(handle: WritableFileHandle, data: FileSystemWriteChunkType, { savingDocumentKey }: { savingDocumentKey?: string } = {}) {
   if (await boundHandleCheck(handle, savingDocumentKey)) {
-    throw Object.assign(new Error(t('collab:documentSessions.targetAlreadyOpen')), { code: 'DOCUMENT_SESSIONS_TARGET_ALREADY_OPEN', params: {} });
+    throw localizedError('DOCUMENT_SESSIONS_TARGET_ALREADY_OPEN');
   }
   let writer;
   try { writer = await handle.createWritable(); await writer.write(data); await writer.close(); }
   catch (cause) {
     if (writer) try { await writer.abort(); } catch { /* Preserve the original write failure. */ }
     const params = { name: handle.name, reason: cause instanceof Error ? cause.message : String(cause) };
-    throw Object.assign(new Error(t('collab:workbenchFiles.saveFailed', params), { cause }), { code: 'WORKBENCH_FILES_SAVE_FAILED', params });
+    throw Object.assign(localizedError('WORKBENCH_FILES_SAVE_FAILED', params), { cause });
   }
 }
 

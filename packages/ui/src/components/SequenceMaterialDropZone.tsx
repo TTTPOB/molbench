@@ -5,11 +5,11 @@ import UploadFile from '@mui/icons-material/UploadFile';
 import CancelIcon from '@mui/icons-material/Cancel';
 import useDragAndDropFile from '../hooks/useDragAndDropFile';
 import useCloningAlerts from '../hooks/useCloningAlerts';
-import { useWorkbenchView } from './WorkbenchViewContext';
+import { useMaterialFiles } from './WorkbenchViewContext';
 
 export default function SequenceMaterialDropZone({ children }: React.PropsWithChildren) {
   const { t } = useTranslation('ui');
-  const { importMaterials } = useWorkbenchView();
+  const { importMaterials } = useMaterialFiles();
   const { addAlert } = useCloningAlerts();
   const { isDragging, handleDragLeave, handleDragOver, handleDrop, files, clearFiles } = useDragAndDropFile();
   React.useEffect(() => {

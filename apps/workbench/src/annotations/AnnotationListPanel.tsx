@@ -1,3 +1,4 @@
+import { useDraftWriteFeedback } from '../history/useDraftWriteFeedback.ts';
 import { t, useTranslation } from '@molbench/i18n';
 import { businessErrorData } from '@molbench/protocol/errors';
 import { errorDisplayMessage } from '@molbench/i18n';
@@ -16,7 +17,7 @@ import type { CoordinateContext } from '@molbench/protocol/coordinates';
 type ParsedList = Awaited<ReturnType<typeof parseAnnotationList>>;
 type Matched = ReturnType<typeof matchAnnotationList>;
 type SequenceInput = Parameters<typeof matchAnnotationList>[1];
-type PanelProps<Data extends SequenceInput> = { sequenceId: number; sequenceData: Data; busy?: boolean; draftActive?: boolean; onConfirmDraft?: () => unknown; onCancelDraft?: () => unknown; onAddAnnotations?: (change: { sequenceId: number; expectedSequenceData: Data; features: (Matched['hits'][number]['feature'] & { id: string })[] }) => unknown; onLocate?: (target: { boundary: Boundary } | { location: Location }) => unknown; onClose?: React.ComponentProps<typeof ToolPanel>['onClose'] };
+type PanelProps<Data extends SequenceInput> = { sequenceId: number; sequenceData: Data; busy?: boolean; draftActive?: boolean; draftVersion?: number; onConfirmDraft?: () => unknown; onCancelDraft?: () => unknown; onAddAnnotations?: (change: { sequenceId: number; expectedSequenceData: Data; features: (Matched['hits'][number]['feature'] & { id: string })[] }) => Promise<{ draftVersion: number }>; onLocate?: (target: { boundary: Boundary } | { location: Location }) => unknown; onClose?: React.ComponentProps<typeof ToolPanel>['onClose'] };
 
 const sourceText = (source: NonNullable<ParsedList['errors'][number]['source']>) => {
   if (source.line !== undefined) return source.fileName + ' ' + t('collab:annotationList.sourceLine', { line: source.line });
@@ -32,8 +33,9 @@ const coordinateLabel = (part: Matched['hits'][number]['feature']['location']['p
   return 'position' in display ? String(display.position) : `${display.start}–${display.end}`;
 };
 
-export default function AnnotationListPanel<Data extends SequenceInput>({ sequenceId, sequenceData, busy = false, draftActive = false, onConfirmDraft, onCancelDraft, onAddAnnotations, onLocate, onClose }: PanelProps<Data>) {
+export default function AnnotationListPanel<Data extends SequenceInput>({ sequenceId, sequenceData, busy = false, draftActive = false, draftVersion, onConfirmDraft, onCancelDraft, onAddAnnotations, onLocate, onClose }: PanelProps<Data>) {
   useTranslation('collab');
+  const feedback = useDraftWriteFeedback(draftVersion);
   const [file, setFile] = React.useState<{ name: string; text: string } | null>(null);
   const [mode, setMode] = React.useState('features');
   const [parsed, setParsed] = React.useState<ParsedList | null>(null);
@@ -49,14 +51,14 @@ export default function AnnotationListPanel<Data extends SequenceInput>({ sequen
   const disabled = busy || working;
   const selectFile = async ([uploaded]: File[]) => {
     if (!uploaded) return;
-    setWorking(true); setMessage(''); setPreview(null); setParsed(null);
+    feedback.clear(); setWorking(true); setMessage(''); setPreview(null); setParsed(null);
     try { setFile({ name: uploaded.name, text: await readSubmittedTextFile(uploaded) }); }
     catch (error) { setMessage(businessErrorData(error)); }
     finally { setWorking(false); }
   };
   React.useEffect(() => { setParsed(null); setPreview(null); setSelected([]); setMessage(''); }, [file, mode]);
   const match = file ? async () => {
-    setWorking(true); setMessage('');
+    feedback.clear(); setWorking(true); setMessage('');
     try {
       const result = await parseAnnotationList(file.text, { fileName: file.name, genbankMode: mode });
       const matched = matchAnnotationList(result.entries, sequenceData);
@@ -68,15 +70,16 @@ export default function AnnotationListPanel<Data extends SequenceInput>({ sequen
     finally { setWorking(false); }
   } : undefined;
   const apply = onAddAnnotations ? async () => {
-    setWorking(true); setMessage('');
+    feedback.clear(); setWorking(true); setMessage('');
     try {
-      await onAddAnnotations({ sequenceId, expectedSequenceData: structuredClone(sequenceData), features: chosen.map(hit => ({ ...structuredClone(hit.feature), id: `annotation-list-${crypto.randomUUID()}` })) });
+      const result = await onAddAnnotations({ sequenceId, expectedSequenceData: structuredClone(sequenceData), features: chosen.map(hit => ({ ...structuredClone(hit.feature), id: `annotation-list-${crypto.randomUUID()}` })) });
+      if (draftActive) feedback.accept(result);
       setSelected([]);
     } catch (error) { setMessage(businessErrorData(error)); }
     finally { setWorking(false); }
   } : undefined;
   const resolveDraft = async (callback: () => unknown) => {
-    setWorking(true); setMessage('');
+    feedback.clear(); setWorking(true); setMessage('');
     try { await callback(); }
     catch (error) { setMessage(businessErrorData(error)); }
     finally { setWorking(false); }
@@ -84,12 +87,12 @@ export default function AnnotationListPanel<Data extends SequenceInput>({ sequen
   return <ToolPanel data-testid="annotation-list-editor" title={t('collab:annotationList.label')} onClose={onClose} aria-label={t('collab:annotationList.label')}
     actions={<><Button variant={draftActive ? 'text' : 'contained'} disabled={disabled || !chosen.length || !onAddAnnotations} onClick={apply}>{t('collab:annotationList.addSelected', { v1: chosen.length })}</Button>
       {draftActive && <><Button variant="contained" disabled={disabled || !onConfirmDraft} onClick={onConfirmDraft ? () => resolveDraft(onConfirmDraft) : undefined}>{t('collab:annotationList.confirm')}</Button><Button color="error" disabled={disabled || !onCancelDraft} onClick={onCancelDraft ? () => resolveDraft(onCancelDraft) : undefined}>{t('collab:annotationList.discard')}</Button></>}</>}>
-    {draftActive && <Typography role="status" data-testid="draft-tool-success" variant="body2" sx={{ mb: 1 }}>{t('collab:annotationList.added')}</Typography>}
+    {draftActive && feedback.current && <Typography role="status" data-testid="draft-tool-success" variant="body2" sx={{ mb: 1 }}>{t('collab:annotationList.added')}</Typography>}
     <Typography variant="body2" sx={{ mb: 1 }}>{t('collab:annotationList.description')}</Typography>
     <LocalFilePicker label={t('collab:annotationList.openList')} disabled={disabled} accept=".csv,.tsv,.gb,.gbk,.genbank" onFiles={selectFile} />
     <Typography variant="body2">{t('collab:annotationList.csvHint')}</Typography>
     {file && <Typography data-testid="annotation-list-file-name" variant="body2" sx={{ overflowWrap: 'anywhere' }}>{file.name}</Typography>}
-    {genbank && <TextField select fullWidth size="small" label={t('collab:annotationList.importMode')} value={mode} onChange={event => setMode(event.target.value)} disabled={disabled} sx={{ my: 1 }}><MenuItem value="features">{t('collab:annotationList.extractAnnotations')}</MenuItem><MenuItem value="records">{t('collab:annotationList.recordFragments')}</MenuItem></TextField>}
+    {genbank && <TextField select fullWidth size="small" label={t('collab:annotationList.importMode')} value={mode} onChange={event => { feedback.clear(); setMode(event.target.value); }} disabled={disabled} sx={{ my: 1 }}><MenuItem value="features">{t('collab:annotationList.extractAnnotations')}</MenuItem><MenuItem value="records">{t('collab:annotationList.recordFragments')}</MenuItem></TextField>}
     <Button size="small" onClick={match} disabled={disabled || !file || !sequenceData?.sequence}>{t('collab:annotationList.match')}</Button>
     {parsed?.errors.map((error, i) => <Alert key={`error-${i}`} severity="error" sx={{ py: 0 }}>{issueText(error)}</Alert>)}
     {parsed?.warnings.map((warning, i) => <Alert data-testid="annotation-list-warning" key={`warning-${i}`} severity="warning" sx={{ py: 0 }}>{issueText(warning)}</Alert>)}

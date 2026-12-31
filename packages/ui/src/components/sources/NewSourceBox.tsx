@@ -2,12 +2,12 @@ import { useTranslation } from '@molbench/i18n';
 import React from 'react';
 import AddCircleIcon from '@mui/icons-material/AddCircle';
 import { Button, Tooltip, IconButton } from '@mui/material';
-import { useWorkbenchView } from '../WorkbenchViewContext';
+import { useTaskLaunch } from '../WorkbenchViewContext';
 
 // Shared starting-material action for the graph empty state and canvas ghost.
 function NewSourceBox({ inputSequencesIds = [], presentation = 'icon' }: { inputSequencesIds?: number[]; presentation?: 'icon' | 'ghost' | 'button' }) {
   const { t } = useTranslation('ui');
-  const { openOperationTask, openStartingMaterial } = useWorkbenchView();
+  const { openOperationTask, openStartingMaterial } = useTaskLaunch();
   const onClick = () => {
     if (!inputSequencesIds.length) { openStartingMaterial(); return; }
     openOperationTask({ method: '', inputIds: inputSequencesIds }).catch(() => {});

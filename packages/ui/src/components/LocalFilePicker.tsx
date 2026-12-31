@@ -3,23 +3,18 @@ import { Alert, Box, Button, MenuItem, Stack, Tooltip, Typography } from '@mui/m
 import { errorDisplayMessage, useTranslation } from '@molbench/i18n';
 import { businessErrorData } from '@molbench/protocol/errors';
 import { pickOpenFiles, supportsOpenFilePicker, supportsDirectoryPicker, pickDirectory, setBrowserFileDirectory } from '@molbench/utils/browserFileAccess';
-import { BrowserFileContext } from './BrowserFileContext.tsx';
+import { BrowserFileContext, type FilePickerEntry, type FileSelectionInput } from './BrowserFileContext.tsx';
 import FolderFileDialog from './FolderFileDialog.tsx';
 import type { ButtonProps, SxProps, Theme } from '@mui/material';
 import type { FilePickerOptions } from '@molbench/utils/browserFileAccess';
 
 import WorkbenchDialog from './dialogs/WorkbenchDialog';
 
-type NativeFileEntry = { file: File; handle: FileSystemFileHandle };
-// Uploads have no native handle; directory selections keep their original handle.
-export type FilePickerEntry = NativeFileEntry | { file: File; handle: null };
-export interface LocalFilePickerProps {
+export interface LocalFilePickerProps extends FileSelectionInput {
   /** Document batches read each handle independently; imports still receive all files together. */
   onOpenHandles?: React.ComponentProps<typeof FolderFileDialog>['onOpenHandles'];
   label?: string;
-  onFiles: (files: File[], entries: FilePickerEntry[]) => void | Promise<void>;
   multiple?: boolean;
-  accept?: string;
   pickerOptions?: FilePickerOptions;
   beforePick?: () => void;
   disabled?: boolean;

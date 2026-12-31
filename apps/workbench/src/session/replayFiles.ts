@@ -1,4 +1,3 @@
-import { CoreError } from '@molbench/core/document/shared';
 import { businessError } from '@molbench/protocol/errors';
 import type { Command } from '@molbench/protocol';
 import type { CommandResult } from '../../../bridge/session.ts';
@@ -16,7 +15,7 @@ export async function saveReplayNativeFile(options: Omit<ExportCommand, 'operati
     types: [{ description: t('collab:workbenchFiles.nativeFormat'), accept: { [PROJECT_ARCHIVE_MIME]: [extension] } }] });
   if (result.status === 'cancelled') return;
   const handle = result.handle;
-  if (handle && !handle.name.toLowerCase().endsWith(extension)) throw Object.assign(new CoreError('REPLAY_EXPORT_EXTENSION', t('collab:business.REPLAY_EXPORT_EXTENSION', { extension })), { params: { extension } });
+  if (handle && !handle.name.toLowerCase().endsWith(extension)) throw businessError('REPLAY_EXPORT_EXTENSION', { extension });
   if (!session) throw businessError('WORKBENCH_UNINITIALIZED');
   const file = await session.run({ operation: 'exportNativeFile', ...options });
   const bytes = decodeBase64(file.contentBase64);

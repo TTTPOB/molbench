@@ -1,15 +1,14 @@
+import { useProjectSelector } from '../../WorkbenchViewContext';
 import { useCallback } from 'react';
 import useBackendRoute from '../../../hooks/useBackendRoute';
 import useHttpClient from '../../../hooks/useHttpClient';
 import { isEqual } from 'lodash-es';
-import { useSelector } from 'react-redux';
 import { validateAlgorithmResponse } from '@molbench/utils/error2String';
-import type { ProjectSnapshotData } from '@molbench/core/sequenceProjection';
 
 export function usePrimerDetailsEndpoints() {
   const backendRoute = useBackendRoute();
   const httpClient = useHttpClient();
-  const globalPrimerSettings = useSelector((state: { cloning: Pick<ProjectSnapshotData, 'globalPrimerSettings'> }) => state.cloning.globalPrimerSettings, isEqual);
+  const globalPrimerSettings = useProjectSelector(cloning => cloning.globalPrimerSettings, isEqual);
   const url = backendRoute('primer_details');
   const heterodimerUrl = backendRoute('primer_heterodimer');
   // Each explicit check reaches the calculator. Stable callbacks keep the

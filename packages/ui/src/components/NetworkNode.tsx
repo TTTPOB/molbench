@@ -1,6 +1,5 @@
 import { useTranslation } from '@molbench/i18n';
 import React from 'react';
-import { useSelector } from 'react-redux';
 import { Box, Button, IconButton, Tooltip } from '@mui/material';
 import EntityTypeIcon from './EntityTypeIcon';
 import ProjectReferenceStatus from './ProjectReferenceStatus.tsx';
@@ -13,8 +12,7 @@ import { sourceDisplayName } from './sources/sourceDisplayName';
 import MiniSequenceMap from './cloningSchematic/MiniSequenceMap';
 import { NODE_INNER_WIDTH } from './cloningGraphLayout';
 import StepDetailsDialog from './StepDetailsDialog';
-import { useWorkbenchView } from './WorkbenchViewContext';
-import type { WorkbenchView } from './WorkbenchViewContext';
+import { useProjectSelector, usePublishedSequenceId, useProjectNavigation, useProjectView, useTaskLaunch, type ProjectView } from './WorkbenchViewContext';
 import type { Source } from '@molbench/protocol/schema';
 import type { colored } from './cloningSchematic/schematicHighlight';
 import type { ProjectSnapshotData } from '@molbench/core/sequenceProjection';
@@ -22,7 +20,6 @@ import { MaterialNodeContext } from './MaterialNodeContext';
 import './CloningGraph.css';
 
 type StepProps = React.ComponentProps<typeof StepDetailsDialog>;
-type CardState = { cloning: ProjectSnapshotData & { mainSequenceId: NonNullable<ReturnType<WorkbenchView['getEditorSelection']>>['sequenceId'] | null } };
 interface NetworkNodeProps {
   sourceId: StepProps['sourceId']; onOpenDetails: (sourceId: StepProps['sourceId']) => void;
   schematicHeight?: number; highlightColor?: string | null; outlineColor?: string | null;
@@ -68,14 +65,14 @@ function recordedEnzymes(source: Source) {
 }
 
 function useSourceCardInfo(sourceId: StepProps['sourceId']) {
-  const { getConfirmedSequenceData, getMaterialDisplayName } = useWorkbenchView();
-  return useSelector((state: CardState) => {
-    return sourceCardInfo(state.cloning, sourceId, getConfirmedSequenceData, getMaterialDisplayName);
+  const { getConfirmedSequenceData, getMaterialDisplayName } = useProjectView();
+  return useProjectSelector(cloning => {
+    return sourceCardInfo(cloning, sourceId, getConfirmedSequenceData, getMaterialDisplayName);
   }, isEqual);
 }
 
 export function sourceCardInfo(project: Pick<ProjectSnapshotData, 'sources' | 'sequences'>,
-  sourceId: number, getConfirmedSequenceData: WorkbenchView['getConfirmedSequenceData'], getMaterialDisplayName: WorkbenchView['getMaterialDisplayName']) {
+  sourceId: number, getConfirmedSequenceData: ProjectView['getConfirmedSequenceData'], getMaterialDisplayName: ProjectView['getMaterialDisplayName']) {
   const source = project.sources.find(item => item.id === sourceId);
   if (!source) return null;
   const sequence = project.sequences.find(item => item.id === sourceId);
@@ -99,12 +96,13 @@ export function sourceCardInfo(project: Pick<ProjectSnapshotData, 'sources' | 's
 function NetworkNode({ sourceId, onOpenDetails, schematicHeight = 0, highlightColor = null, outlineColor = null, highlightRanges, readOnly = false }: NetworkNodeProps & { readOnly?: boolean }) {
   const { t } = useTranslation('ui');
   const actions = React.useContext(MaterialNodeContext);
-  const { getScheme, onSelectSequence, openOperationTask, getHasDraft } = useWorkbenchView();
+  const { getScheme, getHasDraft, getConfirmedSequenceData } = useProjectView();
+  const { onSelectSequence } = useProjectNavigation();
+  const { openOperationTask } = useTaskLaunch();
   const scheme = getScheme();
   const info = useSourceCardInfo(sourceId);
-  const { getConfirmedSequenceData } = useWorkbenchView();
-  const mapUsage = useSelector((state: CardState) => recordedStepMapUsage(state.cloning, sourceId, getConfirmedSequenceData(sourceId)?.ligation), isEqual);
-  const mainSequenceId = useSelector((state: CardState) => state.cloning.mainSequenceId);
+  const mapUsage = useProjectSelector(cloning => recordedStepMapUsage(cloning, sourceId, getConfirmedSequenceData(sourceId)?.ligation), isEqual);
+  const mainSequenceId = usePublishedSequenceId();
   if (!info) return null;
 
   const isTarget = scheme?.target?.status === 'resolved' && scheme.target.sequenceId === sourceId;
@@ -131,7 +129,7 @@ function NetworkNode({ sourceId, onOpenDetails, schematicHeight = 0, highlightCo
     renderMap={() => <MiniSequenceMap sequenceId={sourceId} compact width={NODE_INNER_WIDTH}
       height={schematicHeight} arcs={highlightRanges} usage={mapUsage} />}
     previewOnly={readOnly}
-    onView={info.completed && !readOnly ? () => onSelectSequence?.(sourceId) : undefined}
+    onView={info.completed && !readOnly ? () => onSelectSequence(sourceId) : undefined}
     onMenu={canOpenMenu ? event => actions?.onContextMenu?.(event, sourceId, canExtend) : undefined}
     onExtend={canExtend ? addDownstreamStep : undefined} />;
 }
@@ -268,7 +266,7 @@ export function NetworkNodeView({ sourceId, info, statuses, previewOnly = false,
 export function GraphStepDetails({ sourceId, onClose }: Pick<StepProps, 'sourceId'> & { onClose: () => void }) {
   const { t } = useTranslation('ui');
   const info = useSourceCardInfo(sourceId);
-  const { getScheme } = useWorkbenchView();
+  const { getScheme } = useProjectView();
   const scheme = getScheme();
   const actions = React.useContext(MaterialNodeContext);
   React.useEffect(() => { if (!info) onClose(); }, [info, onClose]);

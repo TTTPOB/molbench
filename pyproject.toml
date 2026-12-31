@@ -29,18 +29,22 @@ dev = [
     "ruff>=0.17.2",
 ]
 test = [
+    "grpcio-tools>=1.86.1",
     "httpx2>=2.16.0",
+    "protobuf>=7.37.1",
     "pytest>=9.0.3",
     "pytest-cov>=4.1.0",
     "pytest-xdist>=3.8.0",
     "respx>=0.22.0",
+    "zstandard>=0.26.0",
 ]
 
 # This is needed for the notebooks in the docs
 ipython = ["ipython>=8.20.0", "ipykernel>=6.28.0"]
 
 [tool.pytest.ini_options]
-addopts = "--import-mode=importlib"
+addopts = ["--import-mode=importlib", "-m", "not external"]
+markers = ["external: requires a live third-party service"]
 
 [tool.ruff]
 line-length = 119

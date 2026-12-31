@@ -13,8 +13,10 @@ import type { Annotation } from '@molbench/protocol/schema';
 import { useTranslation } from '@molbench/i18n';
 import { fitPrimerText, layoutPrimerLabelHorizontal } from '@molbench/core/editor/primerGeometry/primerLayout';
 import { massageTickSpacing } from '@molbench/core/editor/tickSpacing';
-import type { AlignmentColumnMap, ColumnRange } from '@molbench/core/editor/alignmentColumns';
-import { alignmentAxisFontSize, alignmentSourceOrdinal, type AlignmentAnnotationGlyph, type AlignmentDifference, type AlignmentDisplay, type AlignmentPart, type AlignmentRowIndex } from '@molbench/core/editor/alignmentLayout';
+import type { AlignmentColumnMap, ColumnRange } from '@molbench/core/alignmentColumns';
+import { alignmentAxisFontSize, alignmentSourceOrdinal, type AlignmentAnnotationGlyph, type AlignmentPart, type AlignmentRowIndex } from '@molbench/core/editor/alignmentLayout';
+import type { AlignmentDisplay } from '@molbench/core/editor/types';
+import type { AlignmentDifference } from '@molbench/core/editor/alignmentDifferences';
 import { AnnotationSegment, SequenceText } from '../row/RowPrimitives.tsx';
 
 function AnnotationHover({ name, children }: { name: string; children: React.ReactNode }) {

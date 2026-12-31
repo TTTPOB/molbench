@@ -275,7 +275,7 @@ export function applyCanonicalSequenceEdit(data: SequencedMolecule, edit: EditEv
       validateLocation(annotation.location, context); byId.set(String(annotation.id), structuredClone(annotation));
     }
     for (const annotation of edit.add) {
-      if (byId.has(String(annotation.id))) throw businessError('DUPLICATE_FEATURE_ID');
+      if (byId.has(String(annotation.id))) throw businessError('DUPLICATE_FEATURE_ID', { v0: annotation.id ?? '?' });
       validateLocation(annotation.location, context); byId.set(String(annotation.id), structuredClone(annotation));
     }
     sequenceData = { ...structuredClone(data), [collection]: Array.isArray(data[collection]) || data[collection] === undefined ? [...byId.values()] : Object.fromEntries(byId) };

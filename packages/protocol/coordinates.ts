@@ -17,7 +17,7 @@ export function validateContext(value: unknown): CoordinateContext {
   return value;
 }
 const object = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === 'object' && !Array.isArray(value);
-function keys(value: unknown, expectedKeys: readonly string[], code: string): asserts value is Record<string, unknown> {
+function keys(value: unknown, expectedKeys: readonly string[], code: import('./errors.ts').CoordinateError['code']): asserts value is Record<string, unknown> {
   if (!object(value)) fail(code, { path: '', expectedType: 'object', expectedKeys });
   const unexpectedKeys = Object.keys(value).filter(key => !expectedKeys.includes(key));
   if (unexpectedKeys.length) fail(code, { path: '', unexpectedKeys, expectedKeys });

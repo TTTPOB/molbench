@@ -1,13 +1,13 @@
-import { t, errorDisplayMessage } from '@molbench/i18n';
+import { localizedError, errorDisplayMessage } from '@molbench/i18n';
 import { branchImpact } from '@molbench/core/operations/projectChanges';
 import { computePrimerDeletionImpact } from '@molbench/core/document/primerDeletion';
 import { file2base64 } from '@molbench/utils/browserFileReaders';
-import { businessError, businessErrorData } from '@molbench/protocol/errors';
+import { businessError, businessErrorData, errorFromData } from '@molbench/protocol/errors';
 import { OPERATIONS } from '@molbench/protocol/operations';
 import type { Command } from '@molbench/protocol';
 import type { computeOperationCandidates } from '@molbench/core/executeOperation';
 import type { SessionSnapshot } from '../../../bridge/snapshot.ts';
-import type { WorkbenchFileStatus } from './createRuntime.ts';
+import type { WorkbenchFileStatus } from './viewportState.ts';
 import type { createSessionMirror } from './mirror.ts';
 import type { WorkspaceRun } from './workspaceCommands.ts';
 import { assertEditorCompositionAllowsCommand } from '../editor/editorComposition.ts';
@@ -70,8 +70,8 @@ export function installCommands({ getRuntime, c }: { getRuntime: () => CommandRu
       const inputs = await Promise.all(files.map(async file => {
         try { return { name: file.name, contentBase64: await file2base64(file) }; }
         catch (cause) {
-          const { code, params, details } = businessErrorData(cause, 'FILE_READ_FAILED');
-          throw businessError(code, params, { ...details, fileName: file.name });
+          const failure = businessErrorData(cause, 'FILE_READ_FAILED');
+          throw errorFromData({ ...failure, details: { ...failure.details, fileName: file.name } });
         }
       }));
       const preview = await getRuntime().run<Command<'previewVerificationImport'>>({ operation: 'previewVerificationImport', content: 'full', sequenceId, files: inputs, baseState, humanConfirmation: true });
@@ -82,7 +82,7 @@ export function installCommands({ getRuntime, c }: { getRuntime: () => CommandRu
         if (c.getState().preview?.candidates.some(current => current.candidateId === candidate.candidateId)) {
           await getRuntime().run({ operation: 'discardPreview' });
         }
-        throw Object.assign(new Error(t('ui:sequencing_upload_cancelled')), { code: 'SEQUENCING_UPLOAD_CANCELLED' });
+        throw localizedError('SEQUENCING_UPLOAD_CANCELLED');
       }
       // The imported tracks are the result; this receipt needs no separate candidate panel.
       const restorePresentation = runtime.operationPresentation.presentCommitInline(candidate.candidateId);

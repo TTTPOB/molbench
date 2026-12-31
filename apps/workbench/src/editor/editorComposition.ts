@@ -1,5 +1,4 @@
-import { CoreError } from '@molbench/core/document/shared';
-import { t } from '@molbench/i18n';
+import { localizedError } from '@molbench/i18n';
 import { OPERATIONS } from '@molbench/protocol/operations';
 type Timer = Parameters<typeof clearTimeout>[0];
 type Clock = { schedule?: (callback: () => void) => Timer; cancel?: typeof clearTimeout };
@@ -43,9 +42,9 @@ export function hasUncommittedSequenceInput(doc = document) {
 }
 
 export function assertEditorCompositionAllowsCommand(gate: Pick<ReturnType<typeof createEditorCompositionGate>, 'isActive'> | undefined, operation: keyof typeof OPERATIONS) {
-  if (gate?.isActive() && OPERATIONS[operation]?.compositionRead !== true) throw new CoreError('COMPOSITION_ACTIVE', t('collab:business.COMPOSITION_ACTIVE'));
+  if (gate?.isActive() && OPERATIONS[operation]?.compositionRead !== true) throw localizedError('COMPOSITION_ACTIVE');
   if (['save', 'activateDocument', 'closeDocument'].includes(operation) && hasUncommittedSequenceInput()) {
-    throw new CoreError('PROJECT_FILES_FINISH_INPUT', t('collab:projectFiles.finishInput'));
+    throw localizedError('PROJECT_FILES_FINISH_INPUT');
   }
 }
 

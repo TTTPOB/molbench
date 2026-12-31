@@ -7,7 +7,7 @@ export { summarizePrimerBinding } from './biologicalChecks.ts';
 import { recordMolecule } from '@molbench/utils/sequenceRecord';
 import designTypeStrategies from '@molbench/utils/designTypeStrategies';
 import type { ExtensionMap } from '@molbench/protocol/schema';
-import type { ValidatedProject } from './document/projectEnvelope.ts';
+import type { ValidatedProject } from './document/projectModel.ts';
 
 type BuildInput = Parameters<typeof designTypeStrategies.gibson_assembly.buildRequest>[0];
 type TemplateMolecules = Parameters<typeof designTypeStrategies.simple_pair.buildRequest>[0]['moleculesById'];
@@ -44,7 +44,7 @@ export function buildPrimerDesign(strategy: ValidatedProject['strategy'], comman
   const sequenceIds: Array<BuildInput['sequenceIds'][number]> = [];
   for (const [index, ref] of templates.entries()) {
     const sequence = strategy.sequences.find(x => x.id === ref.sequenceId);
-    if (!sequence) throw businessError('DESIGN_TEMPLATE_NOT_FOUND', { v0: ref.sequenceId });
+    if (!sequence) throw businessError('DESIGN_TEMPLATE_NOT_FOUND', { v0: ref.sequenceId ?? '?' });
     const data = recordMolecule(sequence); moleculesById[sequence.id] = data;
     sequenceIds.push(sequence.id);
     const context = { length: data.sequence.length, circular: !!data.circular };

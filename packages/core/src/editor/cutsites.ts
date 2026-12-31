@@ -1,21 +1,30 @@
-import type { Annotation, Boundary, EnzymeDefinition, Identifier, Location, Molecule, Span } from '@molbench/protocol/schema';
+import type { Annotation, Boundary, Identifier, Molecule } from '@molbench/protocol/schema';
+import type { RestrictionSite } from '../restrictionSites.ts';
 import { isEqual } from 'lodash-es';
 import { calculateEnzymeSites, sequenceSplice } from '@molbench/utils/incrementalCutsites';
 import { createEnzymeCatalog } from '@molbench/utils/enzymeCatalog';
 import { assignEnzymeColors } from './enzymeColors.ts';
 
 export type EnzymeRegistry = ReturnType<typeof createEnzymeCatalog>['byName'];
-export type CanonicalCutsite = {
+export type CanonicalCutsite = RestrictionSite & {
   /** Display projection only: each original enzyme still owns its analysis fact. */
   readonly memberEnzymeNames?: readonly string[];
-  annotation: Annotation & {id:Identifier;name:string;location:CanonicalCutsite['recognition']}; recognition: Location & {parts:[{strand:1|-1;span:Span}]}; top: Boundary | null; bottom: Boundary | null;
-  upstreamTop: Boundary | null; upstreamBottom: Boundary | null; enzyme: EnzymeDefinition & {name:string};
-  numberOfSites: number; color: string; overhang: string; overhangSize: number;
-  topBeforeBottom: boolean; upstreamTopBeforeBottom: boolean;
+  annotation: Annotation & {id:Identifier;name:string;location:RestrictionSite['recognition']};
+  color: string;
 };
 /** Recorded snips are evidence, not inferred enzyme recognition intervals. */
 export interface RecordedMapCut { readonly id?:Identifier; readonly boundary:Boundary; readonly crickBoundary?:Boundary|null; readonly label?:string; readonly color?:string }
 export type RecordedRowCutsite = { recorded:RecordedMapCut; annotation:Annotation & {id:Identifier;name:string}; top:Boundary; bottom:Boundary|null; color:string };
+export function recordedMapSites(cuts: readonly RecordedMapCut[], length: number): RecordedRowCutsite[] {
+  return cuts.filter(cut => cut.boundary.position >= 0 && cut.boundary.position <= length).map((cut, index) => ({
+    recorded: cut,
+    annotation: { id: cut.id ?? 'recorded-' + index, name: cut.label ?? '', color: cut.color ?? '#DBEAFE',
+      location: { operator: 'join', parts: [{ boundary: cut.boundary, strand: 0 }] } },
+    top: cut.boundary,
+    bottom: cut.crickBoundary && cut.crickBoundary.position >= 0 && cut.crickBoundary.position <= length ? cut.crickBoundary : null,
+    color: cut.color ?? '#475569',
+  }));
+}
 export type RowCutsite = CanonicalCutsite | RecordedRowCutsite;
 export const cutsiteAnchor = (site:RowCutsite) => 'recorded' in site ? site.top.position : site.top?.position ?? site.recognition.parts[0].span.start;
 
@@ -25,7 +34,7 @@ type Entry = { sequence: string; circular: boolean; catalog: EnzymeRegistry; enz
 const cache: Entry[] = [];
 const MAX_CACHED_ANALYSES = 16;
 
-/** One analysis cache shared by canonical rows, maps and the remaining native drawing adapters. */
+/** One analysis cache shared by canonical rows and maps. */
 export function createCutsiteAnalysis() {
   return ({ molecule, catalog, names }: CutsiteInput): readonly CanonicalCutsite[] => {
     const sequence = (molecule.sequence ?? '').toUpperCase(), circular = !!molecule.circular;

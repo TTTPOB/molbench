@@ -1,12 +1,12 @@
 import { exportOmissionNotices } from '@molbench/utils/metadataLosses';
 import { bridgePath, sameFileDiskState } from '@molbench/protocol';
-import { t, errorDisplayMessage } from '@molbench/i18n';
+import { localizedError, t, errorDisplayMessage } from '@molbench/i18n';
 import { decodeBase64 } from '@molbench/protocol/bytes';
-import { businessError, businessErrorData } from '@molbench/protocol/errors';
+import { businessError, businessErrorData, decodeBusinessError, type BusinessErrorData } from '@molbench/protocol/errors';
 import type { Command } from '@molbench/protocol';
 import type { SessionBridgeEvents } from '../../../bridge/snapshot.ts';
 import { assertEditorCompositionAllowsCommand, hasUncommittedSequenceInput } from '../editor/editorComposition.ts';
-import { pickSaveFile, writeFile, downloadFile, supportsSaveFilePicker, getBrowserFileDirectory } from '@molbench/utils/browserFileAccess';
+import { isFilePickerCancellation, pickSaveFile, writeFile, downloadFile, supportsSaveFilePicker, getBrowserFileDirectory } from '@molbench/utils/browserFileAccess';
 import { validEntryName } from '@molbench/utils/browserDirectory';
 import { readFileHandle, bindFileHandle } from '../files/fileBindings.ts';
 import { authorizedSaveRoots, indexSavedLibraryFile, locateLibraryFile } from '../library/browserRoots.ts';
@@ -15,7 +15,8 @@ import { PROJECT_ARCHIVE_EXTENSION, MOLECULE_ARCHIVE_EXTENSION, PROJECT_ARCHIVE_
 import { fileDescriptor } from '@molbench/core/operations/materialRequests';
 import { moleculeRecord } from '@molbench/utils/sequenceRecord';
 import { metadataLossNotices } from '@molbench/utils/metadataLosses';
-import type { DocumentData, WorkbenchFileStatus } from './createRuntime.ts';
+import type { DocumentData, WorkbenchFileStatus, WorkspaceData } from './viewportState.ts';
+import type { BrowserRootsClient } from '../library/browserRoots.ts';
 import type { WorkspaceRun } from './workspaceCommands.ts';
 import type { createSessionMirror } from './mirror.ts';
 import type { installProjection } from './projection.ts';
@@ -23,12 +24,16 @@ type Controller = ReturnType<typeof createSessionMirror>;
 type CommandFields<Input extends Command> = { [Key in keyof Input as Key extends 'operation' ? never : Key]: Input[Key] };
 type FileHandle = NonNullable<DocumentData['handle']>;
 type SaveRequest =  Extract<SessionBridgeEvents['viewport-command']['command'], { operation: 'save' }>;
-function isFileHandle(value: unknown): value is FileHandle {
+export function isFileHandle(value: unknown): value is FileHandle {
   return value !== null && typeof value === 'object' && 'kind' in value && value.kind === 'file'
     && 'name' in value && typeof value.name === 'string' && 'isSameEntry' in value && typeof value.isSameEntry === 'function'
     && 'getFile' in value && typeof value.getFile === 'function' && 'createWritable' in value && typeof value.createWritable === 'function';
 }
-type FileContext = Pick<DocumentData, 'handle' | 'origin' | 'workspace' | 'kind' | 'fileStatus' | 'pendingSaveTarget' | 'key' | 'lastSavedTime' | 'binding'> & {
+type FileContext = Pick<DocumentData, 'handle' | 'origin' | 'kind' | 'fileStatus' | 'pendingSaveTarget' | 'key' | 'lastSavedTime' | 'binding'> & {
+  workspace: Pick<WorkspaceData<unknown>, 'sessionId' | 'requestDecision' | 'decisionPending'> & {
+    library: Pick<BrowserRootsClient, 'resolveFileForSave'>;
+    request: (path: string, body: object) => Promise<unknown>; run: WorkspaceRun;
+  };
   compositionGate: Parameters<typeof assertEditorCompositionAllowsCommand>[0];
   currentSequenceId: (viewKey?: string | null) => number | null;
   run: WorkspaceRun; error: (cause: unknown) => void; updateFileStatus: (status: WorkbenchFileStatus) => void;
@@ -42,7 +47,7 @@ export function installFiles({ getRuntime, c, selectedData, assertDescriptionCom
   const downloadArchive = (bytes: Parameters<typeof downloadFile>[0], name: string) => downloadFile(bytes, name, { type: PROJECT_ARCHIVE_MIME });
   const pickerLocation = () => getRuntime().handle || getRuntime().origin.directory || getRuntime().origin.sourceHandle || getBrowserFileDirectory() || 'documents';
   const assertInputCommitted = () => {
-    if (hasUncommittedSequenceInput()) throw Object.assign(new Error(t('collab:projectFiles.finishInput')), { code: 'PROJECT_FILES_FINISH_INPUT' });
+    if (hasUncommittedSequenceInput()) throw localizedError('PROJECT_FILES_FINISH_INPUT');
   };
   const pickHandle = async (kind: DocumentData['kind'], name?: string | null, startIn = pickerLocation()) => {
     const result = await pickSaveFile({ id: 'molbench-files', startIn, suggestedName: suggestedName(kind, name), types: [{ description: t('collab:workbenchFiles.nativeFormat'), accept: { [PROJECT_ARCHIVE_MIME]: [extension(kind)] } }] });
@@ -50,7 +55,7 @@ export function installFiles({ getRuntime, c, selectedData, assertDescriptionCom
     return result.handle || null;
   };
   const directorySaveHandle = async (name: string, directory: NonNullable<DocumentData['origin']['directory']>, kind: DocumentData['kind'] = 'molecule'): Promise<FileHandle | null> => {
-    if (directory.requestPermission && await directory.requestPermission({ mode: 'readwrite' }) !== 'granted') throw Object.assign(new Error(t('collab:workbenchFiles.noWritePermission')), { code: 'WORKBENCH_FILES_NO_WRITE_PERMISSION' });
+    if (directory.requestPermission && await directory.requestPermission({ mode: 'readwrite' }) !== 'granted') throw localizedError('WORKBENCH_FILES_NO_WRITE_PERMISSION');
     let existing;
     try { existing = await directory.getFileHandle(name); }
     catch (cause) { if (!cause || typeof cause !== 'object' || !('name' in cause) || cause.name !== 'NotFoundError') throw cause; }
@@ -93,7 +98,7 @@ export function installFiles({ getRuntime, c, selectedData, assertDescriptionCom
     assertInputCommitted(); assertEditorCompositionAllowsCommand(getRuntime().compositionGate, 'save');
     if (descriptionHistoryCandidateId === undefined) assertDescriptionCommitted();
     else if (c.getState().preview?.status !== 'ready' || !c.getState().preview?.candidates.some(candidate => candidate.candidateId === descriptionHistoryCandidateId)) throw businessError('STALE_PREVIEW');
-    if (c.getState().history.requiresDraftResolution) throw Object.assign(new Error(t('collab:workbenchFiles.resolveDraftShort')), { code: 'WORKBENCH_FILES_RESOLVE_DRAFT_SHORT' });
+    if (c.getState().history.requiresDraftResolution) throw localizedError('WORKBENCH_FILES_RESOLVE_DRAFT_SHORT');
   };
   const pickWithDecision = async (kind: DocumentData['kind'], name: string, bound: boolean, message?: string): Promise<FileHandle> => {
     if (!supportsSaveFilePicker()) throw businessError('DOCUMENT_FILE_NOT_BOUND');
@@ -121,7 +126,7 @@ export function installFiles({ getRuntime, c, selectedData, assertDescriptionCom
     getRuntime().workspace.library.resolveFileForSave(rootId, relPath, userAction);
   const movedNotice = (reason?: string) => reason === 'missing' ? t('collab:workbenchFiles.cliSaveMoved') : undefined;
   const actionReceiveSave = async (command: SaveRequest) => {
-    let response: { ok: true; binding: NonNullable<SaveRequest['binding']> } | { ok: false; code: string; params: unknown };
+    let response: { ok: true; binding: NonNullable<SaveRequest['binding']> } | ({ ok: false } & BusinessErrorData);
     let handle: FileHandle | null | undefined;
     try {
       const { descriptionHistoryCandidateId } = command;
@@ -156,9 +161,11 @@ export function installFiles({ getRuntime, c, selectedData, assertDescriptionCom
           }
         }
       }
-      if (!handle.name.toLowerCase().endsWith(extension(getRuntime().kind))) throw Object.assign(new Error(t('collab:workbenchFiles.requiredExtension', { extension: extension(getRuntime().kind) })), { code: 'WORKBENCH_FILES_REQUIRED_EXTENSION', params: { extension: extension(getRuntime().kind) } });
-      if (!(same && cli) && handle.requestPermission && await handle.requestPermission({ mode: 'readwrite' }) !== 'granted') throw Object.assign(new Error(t('collab:workbenchFiles.noWritePermission')), { code: 'WORKBENCH_FILES_NO_WRITE_PERMISSION' });
+      if (!handle.name.toLowerCase().endsWith(extension(getRuntime().kind))) throw localizedError('WORKBENCH_FILES_REQUIRED_EXTENSION', { extension: extension(getRuntime().kind) });
+      if (!(same && cli) && handle.requestPermission && await handle.requestPermission({ mode: 'readwrite' }) !== 'granted') throw localizedError('WORKBENCH_FILES_NO_WRITE_PERMISSION');
       const rootLocation = same && cli ? undefined : await locateLibraryFile(handle, { durable: true }) ?? undefined;
+      // The session has frozen the export. Later edits belong to the next save point.
+      if (pending?.editable === 'preparing') pending.editable = 'writing';
       await writeFile(handle, decodeBase64(command.contentBase64), { savingDocumentKey: getRuntime().key });
       const savedFile = await handle.getFile();
       const binding = same && cli ? { ...cli.binding, diskState: { mtimeMs: savedFile.lastModified, size: savedFile.size } }
@@ -166,12 +173,11 @@ export function installFiles({ getRuntime, c, selectedData, assertDescriptionCom
       response = { ok: true, binding };
     } catch (cause) {
       const diagnostic = cause !== null && typeof cause === 'object' && 'message' in cause && typeof cause.message === 'string' ? cause.message : String(cause);
-      const code = cause !== null && typeof cause === 'object' && 'name' in cause && cause.name === 'AbortError' ? (command.binding ? 'DOCUMENT_SAVE_CANCELLED' : 'DOCUMENT_FIRST_SAVE_CANCELLED')
-        : businessErrorData(cause, 'WORKBENCH_FILES_SAVE_FAILED').code;
-      const params = cause !== null && typeof cause === 'object' && 'params' in cause && cause.params
-        || (code === 'WORKBENCH_FILES_SAVE_FAILED' ? { name: handle?.name || command.binding?.displayName, reason: diagnostic } : {});
-      response = { ok: false, code, params };
-      if (command.descriptionHistoryCandidateId === undefined) getRuntime().error({ code, params, details: { diagnostic } });
+      const failure = isFilePickerCancellation(cause)
+        ? businessError(command.binding ? 'DOCUMENT_SAVE_CANCELLED' : 'DOCUMENT_FIRST_SAVE_CANCELLED')
+        : decodeBusinessError(cause) ?? businessError('WORKBENCH_FILES_SAVE_FAILED', { name: handle?.name || command.binding?.displayName, reason: diagnostic });
+      response = { ok: false, ...failure };
+      if (command.descriptionHistoryCandidateId === undefined) getRuntime().error(failure);
     }
     const receipt = await getRuntime().workspace.request(bridgePath('saveAck', { saveId: command.saveId, sessionId: getRuntime().workspace.sessionId }), response).catch(error => {
       // A negative ACK also rejects the initiating save. Report that outcome there, not again from SSE.
@@ -188,7 +194,9 @@ export function installFiles({ getRuntime, c, selectedData, assertDescriptionCom
     }
     return receipt;
   };
-  const actionSave = async (saveAs = false, selectedHandle?: FileHandle | null, descriptionHistoryCandidateId?: string): Promise<boolean | undefined> => {
+  const actionSave = async (saveAs = false, selectedHandle?: FileHandle | null,
+    { descriptionHistoryCandidateId, standalone }: { descriptionHistoryCandidateId?: string; standalone?: boolean } = {},
+  ): Promise<boolean | undefined> => {
     assertSaveAllowed(descriptionHistoryCandidateId);
     const { binding, kind, origin, workspace } = getRuntime();
     const name = suggestedName(kind, binding?.displayName || getRuntime().handle?.name || origin.suggestedName || getRuntime().fileStatus.fileName || c.getState().project.name);
@@ -204,7 +212,7 @@ export function installFiles({ getRuntime, c, selectedData, assertDescriptionCom
       else if (original?.reason === 'permission' && supportsSaveFilePicker()) handle = await pickWithDecision(kind, name, true);
       else if (!saveAs && !binding && kind === 'molecule' && origin.directory) handle = await directorySaveHandle(name, origin.directory);
       else handle = await pickHandle(kind, name);
-    } catch (cause) { if (cause !== null && typeof cause === 'object' && 'name' in cause && cause.name === 'AbortError') return; throw cause; }
+    } catch (cause) { if (isFilePickerCancellation(cause)) return; throw cause; }
     if (!handle) {
       if (descriptionHistoryCandidateId !== undefined) throw businessError('DOCUMENT_FILE_NOT_BOUND');
       // A download cannot acknowledge a required history backup.
@@ -212,7 +220,8 @@ export function installFiles({ getRuntime, c, selectedData, assertDescriptionCom
       const file = await actionNativeFile(); downloadArchive(file.bytes, file.name);
       getRuntime().updateFileStatus({ ...getRuntime().fileStatus, downloadNotice: 'downloaded' }); return;
     }
-    getRuntime().pendingSaveTarget = { handle, cliBindingId, descriptionHistoryCandidateId };
+    // Close, Save As and history backups must finish their surrounding transaction first.
+    getRuntime().pendingSaveTarget = { handle, cliBindingId, descriptionHistoryCandidateId, editable: standalone ? 'preparing' : undefined };
     try {
       const receipt = await workspace.run<Command<'save'>>({ operation: 'save', documentKey: getRuntime().key, saveAs: saveAs || binding?.owner === 'cli' && !cliBindingId, ...(descriptionHistoryCandidateId !== undefined ? { descriptionHistoryCandidateId } : {}) });
       if (receipt === null || typeof receipt !== 'object' || !('status' in receipt) || !('dirty' in receipt) || typeof receipt.dirty !== 'boolean') throw businessError('INVALID_REQUEST');
@@ -236,11 +245,13 @@ export function installFiles({ getRuntime, c, selectedData, assertDescriptionCom
   const actionSaveMolecule = async () => {
     assertSaveAllowed();
     if (c.getState().draft) throw businessError('DRAFT_ACTIVE');
-    const data = selectedData(getRuntime().currentSequenceId());
+    const sequenceId = getRuntime().currentSequenceId();
+    if (sequenceId == null) throw businessError('DNA_NOT_FOUND', { v0: sequenceId });
+    const data = selectedData(sequenceId);
     let handle;
     try { handle = await pickHandle('molecule', data.name); }
-    catch (cause) { if (cause !== null && typeof cause === 'object' && 'name' in cause && cause.name === 'AbortError') return; throw cause; }
-    const file = await actionNativeFile({ kind: 'molecule' });
+    catch (cause) { if (isFilePickerCancellation(cause)) return; throw cause; }
+    const file = await actionNativeFile({ kind: 'molecule', sequenceId });
     if (handle) await writeFile(handle, file.bytes); else downloadArchive(file.bytes, file.name);
     getRuntime().updateFileStatus({ ...getRuntime().fileStatus, downloadNotice: 'moleculeCopied' });
   };
@@ -277,7 +288,7 @@ export function installFiles({ getRuntime, c, selectedData, assertDescriptionCom
     origin: { ...fileDescriptor(file), warning: result.warning, recordCount: result.sequences.length },
   }));
   const actionImportMaterials = async (files: readonly File[]) => {
-    if (c.getState().draft) throw Object.assign(new Error(t('collab:workbenchFiles.resolveDraftBeforeImport')), { code: 'WORKBENCH_FILES_RESOLVE_DRAFT_BEFORE_IMPORT' });
+    if (c.getState().draft) throw localizedError('WORKBENCH_FILES_RESOLVE_DRAFT_BEFORE_IMPORT');
     const baseState = c.getState().baseState, records: ReturnType<typeof materialRecords> = [];
     for (const file of files) {
       const result = await readMaterialFile(file);

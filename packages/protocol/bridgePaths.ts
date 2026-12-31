@@ -1,10 +1,10 @@
 import { fail } from './errors.ts';
-import { SessionProtocolError } from './session.ts';
+import { protocolError } from './session.ts';
 
 export const SESSION_ID_PATTERN = /^[a-z2-7]{26}$/;
 export function isSessionId(value: unknown): value is string { return typeof value === 'string' && SESSION_ID_PATTERN.test(value); }
 export function requireSessionId(value: unknown): string {
-  if (!isSessionId(value)) throw new SessionProtocolError('INVALID_SESSION_ID', {}, { path: 'sessionId' });
+  if (!isSessionId(value)) throw protocolError('INVALID_SESSION_ID', {}, { path: 'sessionId' });
   return value;
 }
 export const SESSION_ERROR_STATUS = Object.freeze({ INVALID_SESSION_ID: 400, SESSION_NOT_FOUND: 404, SESSION_IN_USE: 409 });

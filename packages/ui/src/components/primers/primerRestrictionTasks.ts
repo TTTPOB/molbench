@@ -1,4 +1,5 @@
-import { calculateEnzymeSites, type CatalogModel } from '@molbench/utils/enzymeCatalog';
+import type { CatalogModel } from '@molbench/utils/enzymeCatalog';
+import { calculateEnzymeSites } from '@molbench/utils/incrementalCutsites';
 import { getPrimerRestrictionSites } from '@molbench/utils/primerRestrictionSites';
 import type { Molecule } from '@molbench/protocol/schema';
 

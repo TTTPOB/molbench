@@ -1,5 +1,5 @@
 import React from 'react';
-import type { SearchQuery } from '@molbench/core/editor/search';
+import type { SearchQuery } from '@molbench/core/sequenceSearch';
 import type { FindState } from '@molbench/core/editor/viewTypes';
 import type { RequestedFacts } from '../background/index.ts';
 

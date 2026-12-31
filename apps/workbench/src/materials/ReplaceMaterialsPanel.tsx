@@ -14,13 +14,11 @@ import { BrowserFileContext } from '@molbench/ui/components/BrowserFileContext.t
 import { readMaterialFile, readMaterialHandle } from '../files/readMaterialFile.ts';
 
 import type { Molecule } from '@molbench/protocol/schema';
-import type { ValidatedProject } from '@molbench/core/document/projectEnvelope';
+import type { ValidatedProject } from '@molbench/core/document/projectModel';
 
-type FileRead = Awaited<ReturnType<typeof readMaterialFile>>;
+import type { StageMetadata, StagedPair } from './replacementStage.ts';
 type HandleRead = Awaited<ReturnType<typeof readMaterialHandle>>;
 type PendingRead = HandleRead & { targetId: number | undefined };
-type StagedPair = { source: FileRead['sources'][number]; sequence: ReturnType<typeof moleculeRecord<FileRead['sequences'][number]>> };
-type StageMetadata = { warnings: ReturnType<typeof metadataLossNotices>; fileName: File['name']; recordIndex: number; recordCount: number; warning?: FileRead['warning'] };
 type ReplacementDisplay = Pick<StageMetadata, 'fileName' | 'recordIndex'> & Partial<Pick<StageMetadata, 'warnings' | 'warning'>>;
 type PanelProps = { titleProvidedBy?: string; onCloseDisabledChange?: (disabled: boolean) => void; sequences: readonly { id: ValidatedProject['strategy']['sequences'][number]['id']; name?: Molecule['name'] }[]; targetId?: number; onTargetChange: (id: number) => void; replacements: Readonly<Record<string, ReplacementDisplay>>; directory?: FileSystemDirectoryHandle | null; reloadSource?: { handle: Parameters<typeof readMaterialHandle>[0] } | null; reloadRequest?: { handle: Parameters<typeof readMaterialHandle>[0] } | null; onStage: (targetId: PendingRead['targetId'], pair: StagedPair, metadata: StageMetadata) => unknown; onRemove: (id: number) => unknown; onPreview: () => unknown; onClose?: React.ComponentProps<typeof ToolPanel>['onClose']; busy?: boolean };
 

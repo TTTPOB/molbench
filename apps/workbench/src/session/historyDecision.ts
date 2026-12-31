@@ -1,10 +1,9 @@
-import { t } from '@molbench/i18n';
-import { CoreError } from '@molbench/core/document/shared';
-import { businessErrorData } from '@molbench/protocol/errors';
-import type { WorkbenchView } from '@molbench/ui/components/WorkbenchViewContext';
+import { localizedError, t } from '@molbench/i18n';
+import { businessErrorData, type BusinessErrorData } from '@molbench/protocol/errors';
+import type { Decisions } from '@molbench/ui/components/WorkbenchViewContext';
 import type { createSessionMirror } from './mirror.ts';
 type HistoryController = Pick<ReturnType<typeof createSessionMirror>, 'getState' | 'dispatch'>;
-type DecisionWorkspace = Pick<WorkbenchView, 'requestDecision'> & { decisionPending?: boolean };
+type DecisionWorkspace = Decisions & { decisionPending?: boolean };
 
 // A rejected operation, not a failure message: local text-only form reporters stay empty.
 export class HistoryDecisionCancelled extends Error {
@@ -16,17 +15,19 @@ export function isHistoryDecisionCancelled(cause: unknown): cause is HistoryDeci
 }
 
 export function assertDecisionIdle(workspace: Pick<DecisionWorkspace, 'decisionPending'>) {
-  if (workspace.decisionPending) throw new CoreError('OPERATION_IN_PROGRESS', t('collab:business.OPERATION_IN_PROGRESS'));
+  if (workspace.decisionPending) throw localizedError('OPERATION_IN_PROGRESS');
 }
 
 // Successful editor events remain synchronous. Only destructive history consent yields.
 export function installHistoryDecision({ r, c, w }: { r: { save: (candidateId?: string) => Promise<unknown> }; c: HistoryController; w: DecisionWorkspace }) {
-  const decide = async <Input extends Record<string, unknown>, Result>(command: Input, apply: (value: Input) => Result, failure: unknown, code: string): Promise<Awaited<Result>> => {
+  const checkEditBasis = (command: Record<string, unknown>, epoch: number) => {
+    if (command.direct && c.getState().baseState.stateEpoch !== epoch) throw localizedError('EDIT_BASIS_CHANGED');
+  };
+  const decide = async <Input extends Record<string, unknown>, Result>(command: Input, apply: (value: Input) => Result, { code, details }: BusinessErrorData): Promise<Awaited<Result>> => {
     w.decisionPending = true;
     try {
       const state = c.getState();
       // Only committed redo is lost for good; a draft's own fine steps need no save.
-      const { details } = businessErrorData(failure);
       const committedRedo = code === 'REDO_TRUNCATION_REQUIRED' && 'futureCount' in details && Number(details.futureCount) > 0;
       const needsSave = (committedRedo || code === 'HISTORY_CAPACITY_REQUIRED') && state.savedRevision !== state.baseState.revision;
       // Never navigate or export an unresolved overlay on the user's behalf.
@@ -60,26 +61,24 @@ export function installHistoryDecision({ r, c, w }: { r: { save: (candidateId?: 
         try {
           const saved = await r.save(state.descriptionDraft !== null ? detailsId : undefined);
           if (detailsId !== undefined && saved === undefined) throw new HistoryDecisionCancelled();
-          if (!saved || c.getState().savedRevision !== c.getState().baseState.revision) throw new CoreError('REDO_SAVE_REQUIRED', t('collab:historyDecision.saveRequired'));
+          if (!saved || c.getState().savedRevision !== c.getState().baseState.revision) throw localizedError('REDO_SAVE_REQUIRED');
         } catch (error) {
           if (detailsId !== undefined && ['DOCUMENT_SAVE_CANCELLED', 'DOCUMENT_FIRST_SAVE_CANCELLED'].includes(businessErrorData(error).code)) throw new HistoryDecisionCancelled();
           throw error;
         }
       }
       // Clear the gate only for the synchronous retry, after all consent and IO.
+      checkEditBasis(command, state.baseState.stateEpoch);
       w.decisionPending = false;
       return await run(inputImpact ? { ...command, confirmAffectedSteps: true } : { ...command, allowTruncate: true, allowTrim: true }, async value => apply(value));
     } finally { w.decisionPending = false; }
   };
-  const confirmDetachingReference = async <Input extends Record<string, unknown>, Result>(command: Input, apply: (value: Input) => Result, failure: unknown): Promise<Awaited<Result>> => {
-    const { params, details } = businessErrorData(failure);
+  const confirmDetachingReference = async <Input extends Record<string, unknown>, Result>(command: Input, apply: (value: Input) => Result, failure: unknown, { targetId, affectedSteps: affected }: BusinessErrorData<'REFERENCE_DETACH_REQUIRED'>['params']): Promise<Awaited<Result>> => {
     const state = c.getState();
-    const targetId = typeof params === 'object' && 'targetId' in params ? params.targetId : undefined;
     const reference = state.project.strategy.sources.find(source => source.id === targetId)?.project_reference;
     if (!reference) throw failure;
     const name = reference.rooted.rel_path.split('/').at(-1);
-    const affected = 'affectedSteps' in details && Array.isArray(details.affectedSteps) ? details.affectedSteps : [];
-    const impact = affected.map((step: { sourceId: number; name?: string | null }) => '#' + step.sourceId + (step.name ? ' · ' + step.name : '')).join('\n');
+    const impact = affected.map(step => '#' + step.sourceId + (step.name ? ' · ' + step.name : '')).join('\n');
     w.decisionPending = true;
     try {
       const choice = await w.requestDecision({
@@ -88,19 +87,21 @@ export function installHistoryDecision({ r, c, w }: { r: { save: (candidateId?: 
         options: [{ value: 'continue', label: t('collab:projectReferences.detachAndEdit'), primary: true }, { value: 'cancel', label: t('ui:cancel') }],
       });
       if (choice !== 'continue') throw new HistoryDecisionCancelled();
+      checkEditBasis(command, state.baseState.stateEpoch);
       w.decisionPending = false;
       return await run({ ...command, baseState: command.baseState ?? state.baseState, detachReference: true,
-        ...(command.operation === 'confirmDraft' && affected.length ? { confirmAffectedSteps: true } : {}) }, async value => apply(value));
+        ...((command.direct || command.operation === 'confirmDraft') && affected.length ? { confirmAffectedSteps: true } : {}) }, async value => apply(value));
     } finally { w.decisionPending = false; }
   };
   const recover = <Input extends Record<string, unknown>, Result>(command: Input, apply: (value: Input) => Result, failure: unknown): Promise<Awaited<Result>> => {
-    const code = businessErrorData(failure).code;
+    const rejection = businessErrorData(failure);
+    const { code } = rejection;
     if ((command.actor || 'human') !== 'human') throw failure;
-    if (code === 'REFERENCE_DETACH_REQUIRED' && !command.detachReference && ['confirmDraft', 'previewDraft', 'previewEdit'].includes(String(command.operation))) {
-      return confirmDetachingReference(command, apply, failure);
+    if (code === 'REFERENCE_DETACH_REQUIRED' && !command.detachReference && (command.direct || ['confirmDraft', 'previewDraft', 'previewEdit'].includes(String(command.operation)))) {
+      return confirmDetachingReference(command, apply, failure, rejection.params);
     }
     if (!['REDO_TRUNCATION_REQUIRED', 'HISTORY_CAPACITY_REQUIRED', 'INPUT_IMPACT_CONFIRMATION_REQUIRED'].includes(code)) throw failure;
-    return decide(command, apply, failure, code);
+    return decide(command, apply, rejection);
   };
   const dispatch = <Input extends Record<string, unknown>>(command: Input) => {
     assertDecisionIdle(w);

@@ -7,7 +7,8 @@ import { t, useTranslation } from '@molbench/i18n';
 import { bridgePath, type DocumentOverview } from '@molbench/protocol';
 import { sessionRequest } from '../session/bridge.ts';
 import { getSessionId } from './sessionContext.ts';
-import type { TabEntry } from './DocumentTabs.tsx';
+import { documentStatusLabels } from './DocumentTabStatus.tsx';
+import type { TabEntry } from './tabPaths.ts';
 
 type Load = { version: string; request: Promise<DocumentOverview> };
 const overviewSequenceId = (tab: TabEntry | undefined) => tab?.kind === 'project-node' ? tab.sequenceId : undefined;
@@ -87,6 +88,7 @@ export default function DocumentTabOverview({ document, anchor, overview }: {
   const molecule = useMemo(() => overview && typeof overview !== 'string' && overview.kind !== 'project'
     ? annotationMapMolecule({ length: overview.length, circular: overview.circular, name: document.name, features: overview.map.features })
     : null, [overview, document.name]);
+  const statuses = Object.values(documentStatusLabels(document)).filter(Boolean);
   const last = document.lastChange;
   const lastActor = last?.actor === 'human' || last?.actor === 'agent' ? last.actor : null;
   return <Popper open anchorEl={placementAnchor} placement="right-start" modifiers={placementModifiers} popperOptions={popperOptions}
@@ -102,10 +104,8 @@ export default function DocumentTabOverview({ document, anchor, overview }: {
       </Box>
       <Typography variant="body2" color="text.secondary">{document.shortPath || document.fileStatus?.binding?.displayName || t('collab:documentTabs.overview.noFile')}</Typography>
       {document.uploadSource && <Typography variant="body2" color="text.secondary">{t('collab:documentTabs.uploadSource', { name: document.uploadSource })}</Typography>}
-      {(document.dirty || document.hasDraft || document.agentModified) && <Box sx={{ mt: .75, color: 'warning.dark' }}>
-        {document.dirty && <Typography variant="body2">{t('collab:projectFiles.unsaved')}</Typography>}
-        {document.hasDraft && <Typography variant="body2">{t('collab:documentTabs.overview.draft')}</Typography>}
-        {document.agentModified && <Typography variant="body2">{t('collab:documentTabs.overview.agentModified')}</Typography>}
+      {statuses.length > 0 && <Box sx={{ mt: .75, color: 'warning.dark' }}>
+        {statuses.map(status => <Typography key={status} variant="body2">{status}</Typography>)}
       </Box>}
       {lastActor && last?.timestamp && <Typography variant="body2" color="text.secondary" sx={{ mt: .75 }}>
         {t('collab:documentTabs.overview.lastChange', {

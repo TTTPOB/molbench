@@ -1,0 +1,101 @@
+import type { NavigateContext } from '../workspace/contextPanel.ts';
+import type { BrowserRootsState } from '../library/browserRoots.ts';
+import type { PermissionHandle } from '../files/fileSystemProbe.ts';
+import type { Dispatch, SetStateAction } from 'react';
+import type { ViewSelection } from '@molbench/core/editor/viewTypes';
+import type { fileDescriptor } from '@molbench/core/operations/materialRequests';
+import type { PrimerDesignPair } from '@molbench/protocol/schema';
+import type { TabReading } from '@molbench/ui/components/MainSequenceEditor';
+import type { Decisions } from '@molbench/ui/components/WorkbenchViewContext';
+import type { AgentAnalysisOperation, OperationOutcome } from '@molbench/protocol/operations';
+import type { ConnectionView as BridgeConnection } from './bridge.ts';
+import type { queryWorkspacePermissions } from './sessionPermissions.ts';
+import type { WorkbenchReplacements } from '../materials/replacementStage.ts';
+import type { createSessionMirror } from './mirror.ts';
+import type { createOperationPresentation } from './operationPresentation.ts';
+import type { createWorkbenchStore } from '../store/createStore.ts';
+import type { SessionSnapshot, SessionBridgeEvents } from '../../../bridge/snapshot.ts';
+import type { CommandResult } from '../../../bridge/session.ts';
+import type { Command } from '@molbench/protocol';
+
+type ResultMap = { [Op in Command['operation']]: CommandResult<Op> };
+export type RuntimeSelection = Omit<ViewSelection, 'sequenceId'> & { sequenceId?: ViewSelection['sequenceId'] | null };
+type Controller = ReturnType<typeof createSessionMirror>;
+type OpenedDocument = SessionSnapshot['workspace']['openedDocuments'][number];
+type Setter<Value> = Dispatch<SetStateAction<Value>>;
+export type WorkspaceTab = Omit<SessionSnapshot['views'][number], 'viewKey' | 'documentKey' | 'name'> & {
+  name?: string | null; key: string; sessionKey: string; dirty?: boolean; hasDraft?: boolean; fileStatus?: WorkbenchFileStatus; agentModified?: boolean;
+  contentRevision?: OpenedDocument['contentRevision']; historyEntryId?: string; lastChange?: { timestamp: number; actor?: string };
+  uploadSource?: string;
+  sourcePath?: string | null;
+  tabReading?: TabReading;
+};
+export type WorkspaceData<Document> = {
+  sessionId: string;
+  sessions: Map<string, Document>; documents: WorkspaceTab[];
+  activeDocument: string | null; activeProjectKey: string | null;
+  pendingOpen: SessionSnapshot['workspace']['pendingDocument'] | null;
+  browserId: string; initialized: boolean; disposed: boolean; revision: number; workspaceRevision: number;
+  dirty: boolean; busy: boolean; disconnected: boolean; requestDecision: Decisions['requestDecision'];
+  receivingState?: boolean; applyingState?: boolean; activating?: boolean; roundTripMs?: number;
+  snapshot?: SessionSnapshot; decisionPending?: boolean;
+};
+type FileHandle = FileSystemFileHandle & PermissionHandle;
+type DirectoryHandle = FileSystemDirectoryHandle & PermissionHandle;
+type MaterialOrigin = Partial<ReturnType<typeof fileDescriptor>> & {
+  sourceBindingId?: string; sourceHandle?: FileHandle | null; nativeHandle?: FileHandle | null;
+  directory?: DirectoryHandle | null; suggestedName?: string; path?: string | null;
+  recordIndex?: number; recordCount?: number; recordName?: string; fileName?: string; warning?: string;
+};
+export type DocumentData = {
+  c: Controller; key: OpenedDocument['documentKey']; kind: OpenedDocument['kind'];
+  selectionVersion: number; agentModified: boolean; snapshot: ReturnType<Controller['getState']>;
+  handle: FileHandle | null; binding: OpenedDocument['binding']; contentRevision: OpenedDocument['contentRevision'];
+  nativeDocument: NonNullable<OpenedDocument['recovery']['document']>; fileStatus: WorkbenchFileStatus;
+  origin: MaterialOrigin; replayResult: OpenedDocument['replayResult'] | null;
+  unsavedContent: boolean; operationPresentation: ReturnType<typeof createOperationPresentation>;
+  pendingSelection?: { selection: ReturnType<Controller['getState']>['selection'] } | null;
+  selectionPending?: Promise<void> | null; replaceRejectedMirror?: boolean; pendingRecord?: OpenedDocument | null;
+  projectedState?: ReturnType<Controller['getState']>; dirty?: boolean;
+  replayBaseState?: OpenedDocument['replayBaseState']; agentAnalysis?: OpenedDocument['agentAnalysis'];
+  replacementStrategy?: ReturnType<Controller['getState']>['project']['strategy'] | null;
+  loadedBinding?: string; lastSavedTime?: Date; pendingSaveTarget?: { editable?: 'preparing' | 'writing'; handle: FileHandle; cliBindingId?: string; descriptionHistoryCandidateId?: string };
+  agentSelection?: SessionBridgeEvents['selection']['selection']; agentSelectionVersion?: number;
+};
+export type WorkbenchFileStatus = Partial<OpenedDocument['fileStatus']> & {
+  state: string; notice?: string; time?: Date; previous?: WorkbenchFileStatus; downloadNotice?: string;
+  messages?: { severity: string; message: string }[];
+  importFormat?: string[];
+};
+export type WorkbenchConnectionState = BridgeConnection & {
+  busy: boolean;
+  commandPending?: boolean;
+  syncing: boolean;
+  pendingEditCount: number;
+  editSyncPaused: boolean;
+  editResetPending: boolean;
+  permissions: Awaited<ReturnType<typeof queryWorkspacePermissions>>['pending'];
+};
+type ConnectionView = WorkbenchConnectionState & Partial<Pick<SessionSnapshot, 'revision' | 'workspaceRevision'>> & {
+  pendingDocument?: SessionSnapshot['workspace']['pendingDocument'];
+  recoveryFailures?: SessionSnapshot['workspace']['recoveryFailures'];
+  editWarning?: Pick<import('@molbench/protocol/errors').BusinessErrorData<'BROWSER_EDITS_REJECTED'>, 'code' | 'params'> | null;
+  sessionNotice?: SessionSnapshot['workspace']['notice'] | null; documentNotice?: string | null;
+  referenceObservations?: OpenedDocument['referenceObservations'];
+};
+export type ViewportOutputs = {
+  store: ReturnType<typeof createWorkbenchStore>;
+  setView: Setter<ConnectionView>;
+  setState: Setter<ReturnType<Controller['getState']> | null>;
+  setReplayResult: Setter<OpenedDocument['replayResult'] | null>;
+  setDocuments: Setter<WorkspaceTab[]>; setActiveDocument: Setter<string | null>;
+  navigateContext: NavigateContext; setProjectSection: Setter<string>;
+  setFileStatus: Setter<WorkbenchFileStatus>; setAnalysis: (value: OperationOutcome<ResultMap, AgentAnalysisOperation> | null) => void;
+  setReplacements: Setter<WorkbenchReplacements>; setActiveSourceId: Setter<number | null>;
+  setTaskPrimerPair: Setter<PrimerDesignPair | null>;
+  setVerificationId: (value: null) => void; setPrimerDialogEdit: (value: null) => void; setPrimerCandidateEdit: (value: null) => void;
+  requestDecision: Decisions['requestDecision'];
+  restoreRoots?: (state: BrowserRootsState) => unknown;
+  excludedDirectoryNames: readonly string[];
+  onDocumentClosed?: (key: OpenedDocument['documentKey']) => unknown;
+};

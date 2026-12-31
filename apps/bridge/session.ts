@@ -1,4 +1,8 @@
+import { businessError, businessErrorData, decodeBusinessError, errorFromData, type ErrorArgs, type ErrorCode } from '@molbench/protocol/errors';
 import { randomUUID } from 'node:crypto';
+import { createEffectiveContent } from '@molbench/core/editor/effectiveContent';
+import { defaultRowDisplay } from '@molbench/core/editor/types';
+import { renderCircularMapSvg, renderLinearMapSvg } from '@molbench/ui/static-map';
 import { contentValue, previewContent, selectPreviewCandidate } from '@molbench/protocol/content';
 import { workspaceContent } from './content.ts';
 import { ProjectReferenceObservations, referenceCapability } from './project-references.ts';
@@ -12,55 +16,35 @@ import type { CoordinateContext } from '@molbench/protocol/coordinates';
 import type { Revision, Molecule, MoleculeRecord, Entry } from '@molbench/protocol/schema';
 import type { AlgorithmRequest } from '@molbench/utils/sequenceFiles';
 import type { ExportOmission } from '@molbench/protocol/schema';
+import { createSnapshotReader, type SnapshotSource, type ProjectedSession } from './session-projection.ts';
+import { createViewportSelections, dirty, displayName, sessionReply } from './session-state.ts';
+import type { AddOptions, AgentAnalysis, Binding, Capture, CapturedRecord, Controller, DocumentCapabilities, DocumentResultMap,
+  DocumentView, EditAccepted, EditReceipt, FailedRecord, PendingOpen, ReplyMetadata, SessionRecord } from './session-state.ts';
 type CommandFor<Operation extends Command['operation']> = Extract<Command, { operation: Operation }>;
 type DocumentExecutionInput<Input extends Command> = Omit<Parameters<SessionRuntime['executeDocumentCommand']>[0], 'command'> & { command: Input };
-type DocumentCapabilities = ReturnType<SessionRuntime['createDocumentCommandExecutors']>;
-type DocumentResultMap = { [Operation in keyof DocumentCapabilities['commands']]: Awaited<ReturnType<DocumentCapabilities['commands'][Operation]>> } & {
-  commitCandidate: Awaited<ReturnType<DocumentCapabilities['commitDocumentCandidate']>>;
-  discardPreview: Awaited<ReturnType<DocumentCapabilities['discardDocumentPreview']>>;
-};
 type DocumentOperation = keyof DocumentResultMap;
 type DocumentBusinessResult = DocumentResultMap[DocumentOperation];
-type Controller = ReturnType<SessionRuntime['createCollabController']>;
-type Binding = ReturnType<typeof validateBinding>;
 type By = 'browser' | 'agent';
-export type DocumentView = { key: string; sessionKey: string; kind: 'project' | 'molecule' | 'project-node'; name?: string | null; sequenceId?: number | null };
-type EditAccepted = { status: 'accepted'; documentKey: string; baseState: ReturnType<Controller['getState']>['baseState'] };
-type EditReceipt = { batchId: string; result: EditAccepted; receipt?: ReturnType<typeof DocumentSession.prototype.reply<EditAccepted>> };
-export type SessionRecord = {
-  key: string; kind: NonNullable<NonNullable<ReturnType<Controller['exportProject']>['document']>['kind']>; c: Controller; name: string | null; binding: Binding | null;
-  selections: ReturnType<typeof createViewportSelections>; unsavedContent: boolean; agentSeenContentVersion?: number | null;
-  editReceipts?: Map<string, EditReceipt>
-} & Pick<Parameters<SessionRuntime['createDocumentCommandExecutors']>[0]['record'], 'replayResult' | 'replayBaseState'>;
 import { commandOutcome, isAgentAnalysisOperation } from '@molbench/protocol/operations';
-import type { AgentAnalysisOperation, OperationOutcome } from '@molbench/protocol/operations';
-type AgentAnalysis = { contentVersion: number; value: OperationOutcome<DocumentResultMap, AgentAnalysisOperation> & { at: number } };
 type AgentRequest = { operation: Command['operation']; documentKey: unknown; startedAt: number };
-type AddOptions = { binding?: Binding | null; name?: string | null; unsavedContent?: boolean };
-type PendingOpen = AddOptions & { previewId: string; candidateId: string; kind: 'new' | 'open'; envelope: ReturnType<SessionRuntime['validateNativeEnvelope']>; name: string | null };
 type SaveRequest = { operation: 'save'; saveId: string; documentKey: string; binding: Binding | null; name: string; type: string; contentBase64: string; saveAs: boolean; descriptionHistoryCandidateId?: string };
 type BrowserCommand = (Command & { operation: 'setAnnotationViewSettings' }) | SaveRequest | { operation: 'flushSelection' };
 type PendingSave = { saveId: string; documentKey: string; owner: 'browser' | 'cli'; baseState: Revision; historyEntryId: string; materialState: ReturnType<Controller['getStateAt']>; binding: Binding | null; request: SaveRequest; browserId?: string | null; resolve?: (result: ReturnType<DocumentSession['reply']>) => void; reject?: (error: Error) => void };
-type CapturedRecord = Omit<SessionRecord, 'c' | 'selections'> & Partial<Pick<SessionRecord, 'selections'>> & { recovery: ReturnType<Controller['captureRecovery']> };
-export type Capture = ReturnType<DocumentSession['capture']>;
 const object = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === 'object' && !Array.isArray(value);
 const integer = (value: unknown): value is number => Number.isSafeInteger(value);
 import { editLeaseMs, EDIT_FLUSH_WAIT_MS } from '@molbench/protocol/session';
-import { createSnapshotReader, createViewportSelections } from './snapshot.ts';
 import { isDeepStrictEqual } from 'node:util';
 import { existsSync, readFileSync, mkdirSync, openSync, writeFileSync, fsyncSync, closeSync, renameSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { serialize, deserialize } from 'node:v8';
 import { sessionStateDelta, OPERATIONS, expectedCommandRevision, commandDocumentKey, commandScope, validateAcknowledgement, validateBinding, validateEditBatch, validateSelection, normalizeViewportSelection, selectionAfterMoleculeChange, deletionImpact, workspaceFingerprint } from '@molbench/protocol';
 
-export class SessionError extends Error {
-  declare status: number;
-  declare code: string;
-  declare params: Record<string, unknown>;
-  declare details: Record<string, unknown>;
-  constructor(status: number, code: string, params: Record<string, unknown> = {}, details: Record<string, unknown> = {}) { super(code); Object.assign(this, { status, code, params, details }); }
+export function sessionFailure<C extends ErrorCode>(status: number, code: C, ...args: ErrorArgs<NoInfer<C>>) {
+  return Object.assign(businessError(code, ...args), { status });
 }
-function reject(condition: unknown, status: number, code: string, params?: Record<string, unknown>): asserts condition { if (!condition) throw new SessionError(status, code, params); }
+function reject<C extends ErrorCode>(condition: unknown, status: number, code: C, ...args: ErrorArgs<NoInfer<C>>): asserts condition {
+  if (!condition) throw sessionFailure(status, code, ...args);
+}
 const selectionGeometries = new WeakMap<object, { draft: ReturnType<Controller['getState']>['draft']; values: Map<unknown, (CoordinateContext & {molecule:Molecule}) | null> }>();
 export class DocumentSession {
   declare runtime: SessionRuntime;
@@ -72,12 +56,12 @@ export class DocumentSession {
   declare documents: DocumentView[];
   roots: LibraryRoot[] = [];
   declare library: ReturnType<typeof createLibraryService> | undefined;
-  failedRecords = new Map<string, { record: CapturedRecord; views: DocumentView[]; error: { code: string; params: Record<string, unknown>; details: Record<string, unknown> } }>();
+  failedRecords = new Map<string, FailedRecord>();
   declare activeDocument: string | null;
   declare workspaceRevision: number;
   declare pendingOpen: PendingOpen | null;
   declare agentModified: Set<string>;
-  declare activeDocumentChange: { by: By; viewKey: string | null; seq: number } | null;
+  declare activeDocumentChange: SnapshotSource['activeDocumentChange'];
   declare agentAnalyses: Map<string, AgentAnalysis>;
   readonly referenceObservations = new ProjectReferenceObservations();
   declare agentRequests: Set<AgentRequest>;
@@ -85,8 +69,8 @@ export class DocumentSession {
   declare editWaiters: Map<unknown, Set<() => void>>;
   declare saves: Map<string, PendingSave>;
   declare journal: string;
-  declare notice: { code: string; params: { path: string } } | null;
-  declare onState: (state: ReturnType<ReturnType<typeof createSnapshotReader>>) => void;
+  declare notice: SnapshotSource['notice'];
+  declare onState: (state: ProjectedSession) => void;
   declare onSelection: (event: ReturnType<DocumentSession['selection']>) => void;
   declare onAgentRequests: (value: { requests: AgentRequest[] }) => void;
   declare requestBrowser: ((command: BrowserCommand, save?: PendingSave) => Promise<unknown>) | null;
@@ -182,7 +166,7 @@ export class DocumentSession {
     return !!this.pendingOpen || !!this.saves.size || !!this.editing.size || !!this.editWaiters.size || !!this.agentRequests.size
       || [...this.records.values()].some(record => !!record.c.getState().preview);
   }
-  capture(transient = false) {
+  capture(transient = false): Capture {
     return {
       roots: this.roots, workspaceRevision: this.workspaceRevision, documents: [...this.documents, ...[...this.failedRecords.values()].flatMap(failure => failure.views)], activeDocument: this.activeDocument, pendingOpen: transient ? this.pendingOpen : null,
       records: [...this.records.values()].map(({ c, editReceipts, ...record }): CapturedRecord => ({
@@ -209,10 +193,8 @@ export class DocumentSession {
       try { c = this.controller(recovery, transient ? recovery.recovery.preview : undefined); }
       catch (cause) {
         if (transient) throw cause;
-        const error = object(cause) ? cause : {};
         this.failedRecords.set(record.key, { record: captured, views: saved.documents.filter(view => view.sessionKey === record.key),
-          error: { code: typeof error.code === 'string' ? error.code : 'OPERATION_FAILED',
-            params: object(error.params) ? error.params : {}, details: object(error.details) ? error.details : { diagnostic: String(cause) } } });
+          error: businessErrorData(cause) });
         continue;
       }
       const selections = transient ? record.selections : createViewportSelections();
@@ -229,7 +211,7 @@ export class DocumentSession {
       try { writeFileSync(fd, serialize({ journalVersion: JOURNAL_VERSION, ...this.capture() })); fsyncSync(fd); } finally { closeSync(fd); }
       renameSync(temporary, this.journal);
       const directory = openSync(this.stateDir, 'r'); try { fsyncSync(directory); } finally { closeSync(directory); }
-    } catch (cause) { const error = object(cause) ? cause : {}; throw new SessionError(500, 'SESSION_PERSIST_FAILED', { reason: error.code || error.message }); }
+    } catch (cause) { const error = object(cause) ? cause : {}; throw sessionFailure(500, 'SESSION_PERSIST_FAILED', { reason: String(error.code || error.message || cause) }); }
   }
   commit<Value>(change: () => Value, { by = null, afterPersist }: { by?: By | null; afterPersist?: () => void } = {}) {
     const before = this.capture(true), fingerprint = workspaceFingerprint(this.snapshot());
@@ -250,13 +232,10 @@ export class DocumentSession {
     this.publishState();
     return result;
   }
-  dirty(record: SessionRecord) { return record.c.getState().dirty || record.unsavedContent; }
-  displayName(record: SessionRecord) { return record.binding?.displayName || (record.kind === 'project' && record.c.getState().project.name) || record.name || null; }
-  fileStatus(record: SessionRecord) { return { state: this.dirty(record) ? 'unsaved' : record.binding ? 'clean' : 'unwritten', fileName: this.displayName(record), binding: record.binding }; }
-  metadata() {
+  metadata(): ReplyMetadata {
     return { stateSeq: this.stateSeq, revision: this.documentSession()?.c.getState().baseState.revision ?? this.workspaceRevision, workspaceRevision: this.workspaceRevision };
   }
-  reply<Result>(result: Result) { return { ok: true, ...this.metadata(), result }; }
+  reply<Result>(result: Result) { return sessionReply(this.metadata(), result); }
   snapshot() { return this.readSnapshot(this); }
   summary() { const snapshot = this.snapshot(); return sessionStateDelta(snapshot, snapshot); }
   publishState() {
@@ -265,12 +244,12 @@ export class DocumentSession {
   }
   assertRevision(command: Parameters<typeof expectedCommandRevision>[1] & { readonly baseRevision?: unknown }) {
     const snapshot = this.snapshot(), expected = expectedCommandRevision(snapshot, command, this.workspaceRevision);
-    if (command.documentKey) reject(this.records.get(command.documentKey), 422, 'DOCUMENT_SESSIONS_NO_DOCUMENT', { documentKey: command.documentKey });
+    if (command.documentKey) reject(this.records.get(command.documentKey), 422, 'DOCUMENT_SESSIONS_NO_DOCUMENT', { documentKey: String(command.documentKey) });
     reject(expected !== null, 422, 'DOCUMENT_SESSIONS_NO_DOCUMENT');
     reject(integer(command.baseRevision) && command.baseRevision >= 0, 400, 'INVALID_BASE_REVISION');
     reject(expected === command.baseRevision, 409, 'STALE_REVISION', { expected, received: command.baseRevision });
   }
-  requireRecord(key?: unknown) { const r = key === undefined ? this.documentSession() : this.records.get(key); reject(r, 422, 'DOCUMENT_SESSIONS_NO_DOCUMENT', { documentKey: key }); return r; }
+  requireRecord(key?: unknown) { const r = key === undefined ? this.documentSession() : this.records.get(key); reject(r, 422, 'DOCUMENT_SESSIONS_NO_DOCUMENT', { documentKey: key == null ? null : String(key) }); return r; }
   documentOverview(documentKey: string, sequenceId?: number): DocumentOverview {
     const record = this.requireRecord(documentKey);
     const view = this.documents.find(tab => tab.sessionKey === documentKey
@@ -302,7 +281,7 @@ export class DocumentSession {
     const document = record.c.captureRecovery().document ?? { kind: record.kind };
     reject(record.kind !== 'project' || sequenceId !== undefined, 422, 'LINK_SEQUENCE_REQUIRED');
     const material = this.runtime.deepLinkMaterial(project, document, sequenceId);
-    reject(material, 422, 'SEQUENCE_NOT_FOUND', { sequenceId });
+    reject(material, 422, 'SEQUENCE_NOT_FOUND', { sequenceId: document.kind === 'molecule' && 'rootMoleculeId' in document ? document.rootMoleculeId ?? null : sequenceId ?? null });
     const resolved = this.runtime.deepLinkTargetWithFallback(project, material, target, draft);
     reject(resolved, 422, 'LINK_TARGET_NOT_FOUND');
     const metadata = this.metadata();
@@ -337,14 +316,14 @@ export class DocumentSession {
   async waitForEdits(key: unknown, { flush = false, timeoutMs = EDIT_FLUSH_WAIT_MS } = {}) {
     const retryAfterMs = this.editingRemaining(key);
     if (!retryAfterMs) return;
-    reject(flush, 409, 'HUMAN_EDIT_PENDING', { documentKey: key, retryAfterMs });
+    reject(flush, 409, 'HUMAN_EDIT_PENDING', { documentKey: String(key), retryAfterMs });
     this.requestFlush?.({ reason: 'command', documentKey: key });
     await new Promise<void>(resolve => {
       const timer = setTimeout(done, timeoutMs); const list = this.editWaiters.get(key) || new Set(); const self = this;
       function done() { clearTimeout(timer); list.delete(done); if (!list.size) self.editWaiters.delete(key); resolve(); }
       list.add(done); this.editWaiters.set(key, list);
     });
-    reject(!this.editingRemaining(key), 409, 'HUMAN_EDIT_PENDING', { documentKey: key, retryAfterMs: this.editingRemaining(key) });
+    reject(!this.editingRemaining(key), 409, 'HUMAN_EDIT_PENDING', { documentKey: String(key), retryAfterMs: this.editingRemaining(key) });
   }
   edits(key: unknown, input: unknown) {
     const original = this.requireRecord(key);
@@ -393,7 +372,7 @@ export class DocumentSession {
     reject(typeof file.contentBase64 === 'string', 400, 'INVALID_FILE');
     reject(/\.(mbproj|mbmol)$/i.test(file.name), 422, 'WORKBENCH_FILES_NATIVE_ONLY');
     try { return { envelope: await this.runtime.parseProjectArchive(Buffer.from(file.contentBase64, 'base64'), { kind: /\.mbmol$/i.test(file.name) ? 'molecule' : 'project', lazy: true }), fileName: file.name }; }
-    catch (cause) { if (object(cause)) cause.params = { ...Object(cause.params), name: file.name, nativeFileName: file.name }; throw cause; }
+    catch (cause) { if (object(cause) && decodeBusinessError(cause) && 'params' in cause) cause.params = { ...Object(cause.params), nativeFileName: file.name }; throw cause; }
   }
   binding(command: Command) {
     const file: Record<string, unknown> = Object(command.file || {});
@@ -427,7 +406,7 @@ export class DocumentSession {
     const hasSequence = command.sequenceId !== undefined;
     const params = { documentKey: record.key, viewKey: command.viewKey ?? null, sequenceId: command.sequenceId ?? null };
     reject(command.viewKey === undefined || typeof command.viewKey === 'string' && command.viewKey.length > 0, 422, 'DOCUMENT_VIEW_MISMATCH', params);
-    if (hasSequence) reject(project.strategy.sequences.some((sequence: MoleculeRecord) => sequence.id === command.sequenceId), 422, 'SEQUENCE_NOT_FOUND', params);
+    if (hasSequence) reject(project.strategy.sequences.some((sequence: MoleculeRecord) => sequence.id === command.sequenceId), 422, 'SEQUENCE_NOT_FOUND', { ...params, sequenceId: command.sequenceId });
     const material = hasSequence && record.kind === 'project'
       ? this.runtime.currentMaterialDocument({ kind: 'project-node', sequenceId: command.sequenceId }, project) : null;
     const sequenceId = material?.sequenceId ?? command.sequenceId;
@@ -477,7 +456,7 @@ export class DocumentSession {
     const basis = original.c.getState().baseState;
     if (command.referenceReadPackage) reject(command.baseState && isDeepStrictEqual(command.baseState, basis), 409, 'STALE_REVISION');
     const readsReferences = definition.readsProjectReferences;
-    const reference = readsReferences ? referenceCapability(this.runtime, original, command, this.roots) : undefined;
+    const reference = readsReferences ? referenceCapability(this.runtime, original.binding, command, this.roots) : undefined;
     const referenceBlocks = command.operation === 'previewRecompute' ? this.referenceObservations.blocks(original, this.runtime) : undefined;
     const bindingId = original.binding?.bindingId;
     // A new calculation supersedes the previous candidates before asynchronous work.
@@ -491,7 +470,7 @@ export class DocumentSession {
     }, { by });
     const agentRead = by === 'agent' && definition.readOnly && !definition.waitsForHumanEdits;
     const readBasis = agentRead && operation !== 'inspectProjectReferences' ? new Map([...this.records].map(([key, record]) => [key, record.c.getContentVersion()])) : null;
-    const activePreview = operation === 'inspectProjectReferences' ? original.c.getState().preview?.previewId : undefined;
+    const activePreview = operation === 'inspectProjectReferences' || operation === 'previewRecompute' ? original.c.getState().preview?.previewId : undefined;
     const record = { ...original, c: original.c.fork(), referenceCapability: reference, referenceBlocks };
     const documentCommand = { ...command, actor: command.viewport === 'browser' ? 'human' : 'agent',
       ...(command.operation === 'inspectProjectReferences' && this.editingRemaining(original.key) ? { followMoves: false } : {}) };
@@ -543,7 +522,11 @@ export class DocumentSession {
       }
       return this.reply(result);
     }
-    if (command.operation === 'previewRecompute') this.runtime.assertRecomputeReferences(current.c.getState().project, this.referenceObservations.blocks(current, this.runtime));
+    if (command.operation === 'previewRecompute') {
+      // Recomputing on a fork must not overwrite a newer preview or restore a discarded one.
+      reject(current.c.getState().preview?.previewId === activePreview, 409, 'STALE_PREVIEW');
+      this.runtime.assertRecomputeReferences(current.c.getState().project, this.referenceObservations.blocks(current, this.runtime));
+    }
     if (command.viewport !== 'browser' && isAgentAnalysisOperation(outcome.operation)) {
       switch (outcome.operation) {
         case 'analyzeJunctions': case 'checkDesign':
@@ -606,13 +589,16 @@ export class DocumentSession {
         const record = command.documentKey ? this.requireRecord(command.documentKey) : this.documentSession();
         const preview = pending?.previewId === command.previewId ? this.openPreview(pending) : record?.c.getState().preview;
         reject(preview && preview.status === 'ready' && preview.previewId === command.previewId, 422, 'PREVIEW_NOT_FOUND', { previewId: command.previewId });
-        if (by === 'agent' && record) this.rememberAgentContentVersions([[record.key, record.c.getContentVersion()]]);
         const selected = selectPreviewCandidate(preview, command.candidateId);
         const retained = 'method' in preview && preview.method === 'replay_project' && record?.replayResult ? { ...record.replayResult, preview: selected } : selected;
-        return this.reply(previewContent(retained, command.content, 'workspacePreview' in preview ? undefined : command.documentKey || record?.key));
+        const owner = 'workspacePreview' in preview ? undefined : record;
+        const content = previewContent(retained, command.content, owner?.key);
+        if (by === 'agent' && owner) this.rememberAgentContentVersions([[owner.key, owner.c.getContentVersion()]]);
+        return this.reply(content);
       },
       inspectWorkspace: async (command: CommandFor<'inspectWorkspace'>) => {
-        const { by } = this.prepareCommand(command, await this.waitForCommand(command)), snapshot = workspaceContent(this, command.content);
+        const { by } = this.prepareCommand(command, await this.waitForCommand(command));
+        const snapshot = workspaceContent(this.summary(), key => this.requireRecord(key).c.getState(), this.runtime.describeScheme, command.content);
         if (by === 'agent') this.rememberAgentContentVersions([...this.records.values()].map(record => [record.key, record.c.getContentVersion()]));
         return this.reply(snapshot);
       },
@@ -650,6 +636,17 @@ export class DocumentSession {
         this.prepareCommand(command, await this.waitForCommand(command));
         return this.save(this.requireRecord(command.documentKey), command);
       },
+      convert: async (command: CommandFor<'convert'>) => {
+        this.prepareCommand(command, await this.waitForCommand(command));
+        const { kind, file, record } = command;
+        reject(kind === 'molecule' || kind === 'project', 422, 'WORKBENCH_FILES_NATIVE_ONLY');
+        const parsed = await this.runtime.readMaterialFile(file, { request: this.algorithmRequest });
+        reject(parsed.sequences.length, 422, 'SEQUENCE_PARSE_FAILED', { name: String(file.name) });
+        const envelope = this.runtime.materialFileEnvelope(parsed, kind, record);
+        const bytes = await this.runtime.serializeProjectArchive(envelope);
+        return this.reply({ kind, record, recordCount: parsed.sequences.length, contentBase64: Buffer.from(bytes).toString('base64'),
+          warning: parsed.warning, warnings: this.runtime.metadataLossNotices(parsed.metadataLosses) });
+      },
       export: exportFile,
       exportNativeFile: exportFile,
       closeDocument: async (command: CommandFor<'closeDocument'>) => {
@@ -660,16 +657,16 @@ export class DocumentSession {
         const { by, basisWorkspace } = this.prepareCommand(command, await this.waitForCommand(command)), original = this.requireRecord(closing.sessionKey);
         const owner = closing.kind === 'project' || closing.kind === 'molecule';
         if (command.dryRun) return this.reply({
-          status: 'dry-run', dryRun: true, documentKey: original.key, dirty: this.dirty(original), hasDraft: !!original.c.getState().draft, taskDraft: owner ? original.c.getState().taskDraft : null,
-          deletionImpact: owner && this.dirty(original) ? deletionImpact([{ what: 'historyEntry', ids: original.c.getState().history.entries.map((e: Entry) => e.id), names: original.c.getState().history.entries.map((e: Entry) => this.runtime.displayLabel(e, original.c.getState().project) ?? null), where: { documentKey: original.key }, count: original.c.getState().history.entries.length }], { documentKey: original.key }) : null
+          status: 'dry-run', dryRun: true, documentKey: original.key, dirty: dirty(original), hasDraft: !!original.c.getState().draft, taskDraft: owner ? original.c.getState().taskDraft : null,
+          deletionImpact: owner && dirty(original) ? deletionImpact([{ what: 'historyEntry', ids: original.c.getState().history.entries.map((e: Entry) => e.id), names: original.c.getState().history.entries.map((e: Entry) => this.runtime.displayLabel(e, original.c.getState().project) ?? null), where: { documentKey: original.key }, count: original.c.getState().history.entries.length }], { documentKey: original.key }) : null
         });
         reject(!owner || command.discard || !original.c.getState().taskDraft, 409, 'TASK_DRAFT_ACTIVE', { documentKey: original.key });
-        if (owner && !command.discard && this.dirty(original)) {
+        if (owner && !command.discard && dirty(original)) {
           if (command.save) {
-            if (original.binding?.owner === 'cli' && command.viewport !== 'browser') throw new SessionError(409, 'SAVE_REQUIRED', { documentKey: original.key });
+            if (original.binding?.owner === 'cli' && command.viewport !== 'browser') throw sessionFailure(409, 'SAVE_REQUIRED', { documentKey: original.key });
             await this.save(original, command);
-            reject(!this.dirty(original), 409, 'DOCUMENT_HAS_UNSAVED_INPUT', { documentKey: original.key });
-          } else throw new SessionError(409, 'DOCUMENT_HAS_UNSAVED_INPUT', { documentKey: original.key });
+            reject(!dirty(original), 409, 'DOCUMENT_HAS_UNSAVED_INPUT', { documentKey: original.key });
+          } else throw sessionFailure(409, 'DOCUMENT_HAS_UNSAVED_INPUT', { documentKey: original.key });
         }
         reject(command.discard || !owner || !original.c.getState().history.requiresDraftResolution, 422, 'DOCUMENT_SESSIONS_RESOLVE_BEFORE_CLOSE');
         reject(this.workspaceRevision === basisWorkspace, 409, 'STALE_REVISION');
@@ -756,23 +753,48 @@ export class DocumentSession {
     this.normalizeSelections(record, previousController, previousSelections);
     if (!this.documents.some(d => d.key === this.activeDocument)) this.activeDocument = record.key;
   }
+  private algorithmRequest: AlgorithmRequest = (path, options) => fetch(this.apiBaseUrl.replace(/\/$/, '') + path.replace(/^\/api/, ''), options);
+  private async exportMap(record: SessionRecord, command: Partial<Command>) {
+    const { sequenceId, kind, textMode, width = 1000, language = 'zh' } = command;
+    reject(typeof sequenceId === 'number' && Number.isSafeInteger(sequenceId), 422, 'ANALYSIS_SEQUENCE_REQUIRED');
+    reject((kind === 'linear' || kind === 'circular') && (textMode === 'text' || textMode === 'paths')
+      && Number.isSafeInteger(width) && width >= 160 && (language === 'zh' || language === 'en'), 422, 'SVG_OPTIONS_INVALID');
+    reject(!this.runtime.pendingIds(record.c.getState().project).includes(sequenceId), 422, 'SVG_MATERIAL_PENDING', { sequenceId });
+    const molecule = this.runtime.selectedSequenceData(record.c, sequenceId);
+    const content = createEffectiveContent()(molecule);
+    reject(content.length, 422, 'SVG_MATERIAL_EMPTY');
+    const render = kind === 'linear' ? renderLinearMapSvg : renderCircularMapSvg;
+    const contentVersion = record.c.getContentVersion();
+    try {
+      // Keep the analysis dependency graph off the startup path of every session worker.
+      const { createRowAnalysis } = await import('@molbench/core/editor/analysis');
+      const svg = await render({ sequenceId, contentVersion, analysis: createRowAnalysis()(content),
+        display: defaultRowDisplay, width, language, textMode });
+      return { name: (molecule.name || 'DNA-' + sequenceId) + '-' + kind + '.svg', type: 'image/svg+xml', text: svg };
+    } catch (error) {
+      throw sessionFailure(422, 'SVG_RENDER_FAILED', { reason: error instanceof Error ? error.message : String(error) });
+    }
+  }
   async export(record: SessionRecord, command: Partial<Command> = {}) {
     this.assertDescription(record);
+    if (command.format !== 'svg') {
+      reject(command.width === undefined && command.textMode === undefined && command.language === undefined
+        && command.kind !== 'linear' && command.kind !== 'circular', 422, 'SVG_OPTIONS_INVALID');
+    }
     if (command.candidateId) {
       const file = await this.runtime.replayNativeFile(record.c, { ...command, candidateId: command.candidateId, baseState: command.baseState, sequenceId: command.sequenceId, name: command.name });
       return { name: file.name, type: file.type, contentBase64: Buffer.from(file.bytes).toString('base64') };
     }
-    if (command.format && command.format !== 'native') reject(!record.c.getState().draft, 422, 'DRAFT_ACTIVE');
-    const envelope = record.c.exportProject();
     if (command.format && command.format !== 'native') {
+      reject(!record.c.getState().draft, 422, 'DRAFT_ACTIVE');
       let text, name, omissions: ExportOmission[] = [], type = 'text/plain';
-      if (command.format === 'primers') { text = this.runtime.exportPrimerTsv(envelope.project); name = 'primers.tsv'; type = 'text/tab-separated-values'; }
+      if (command.format === 'svg') ({ text, name, type } = await this.exportMap(record, command));
+      else if (command.format === 'primers') { text = this.runtime.exportPrimerTsv(record.c.exportProject().project); name = 'primers.tsv'; type = 'text/tab-separated-values'; }
       else {
         reject(command.format === 'fasta' || command.format === 'genbank', 422, 'EXPORT_FORMAT_REQUIRED');
         reject(Number.isSafeInteger(command.sequenceId), 422, 'ANALYSIS_SEQUENCE_REQUIRED');
-        const data = this.runtime.projectSequenceExport(envelope.project.strategy, Number(command.sequenceId), this.runtime.selectedSequenceData(record.c, command.sequenceId));
-        const request: AlgorithmRequest = (path, options) => fetch(this.apiBaseUrl.replace(/\/$/, '') + path.replace(/^\/api/, ''), options);
-        ({ text, omissions } = await this.runtime.exportSequence(data, command.format, { request }));
+        const data = this.runtime.projectSequenceExport(record.c.exportProject().project.strategy, Number(command.sequenceId), this.runtime.selectedSequenceData(record.c, command.sequenceId));
+        ({ text, omissions } = await this.runtime.exportSequence(data, command.format, { request: this.algorithmRequest }));
         name = (data.name || 'DNA-' + command.sequenceId) + (command.format === 'fasta' ? '.fasta' : '.gb');
       }
       return { name, type, contentBase64: Buffer.from(text).toString('base64'), ...(omissions.length ? { omissions } : {}) };
@@ -780,11 +802,11 @@ export class DocumentSession {
     const kind = command.kind || record.kind;
     reject(kind === 'project' || kind === 'molecule', 422, 'WORKBENCH_FILES_NATIVE_ONLY');
     if (kind === 'molecule' && command.viewport !== 'browser') reject(Number.isSafeInteger(command.sequenceId) || record.kind === 'molecule', 422, 'WORKBENCH_FILES_MOLECULE_REQUIRED');
-    return this.nativeSaveFile(record, envelope, kind, command);
+    return this.nativeSaveFile(record, record.c.exportProject(), kind, command);
   }
   private async nativeSaveFile(record: SessionRecord, envelope: ReturnType<SessionRecord['c']['exportProject']>, kind: 'project' | 'molecule', command: Partial<Command> = {}) {
     const bytes = await this.runtime.serializeProjectArchive(envelope, { kind, ...(command.sequenceId != null ? { rootMoleculeId: command.sequenceId } : {}) });
-    const name = (command.name || this.displayName(record) || (kind === 'molecule' ? 'molecule' : 'molbench-project')).replace(/\.(mbproj|mbmol)$/i, '') + (kind === 'molecule' ? '.mbmol' : '.mbproj');
+    const name = (command.name || displayName(record) || (kind === 'molecule' ? 'molecule' : 'molbench-project')).replace(/\.(mbproj|mbmol)$/i, '') + (kind === 'molecule' ? '.mbmol' : '.mbproj');
     return { name, type: this.runtime.PROJECT_ARCHIVE_MIME, contentBase64: Buffer.from(bytes).toString('base64') };
   }
   async save(record: SessionRecord, command: Command) {
@@ -795,7 +817,8 @@ export class DocumentSession {
     reject(!record.c.getState().history.requiresDraftResolution, 422, 'WORKBENCH_FILES_RESOLVE_DRAFT_SHORT');
     const pathSave = command.operation === 'save' && command.viewport === 'agent' && command.cliPathSave;
     const baseState = record.c.getState().baseState, state = record.c.getState(), historyEntryId = state.history.entries[state.history.cursor].id;
-    const materialState = record.c.getStateAt(state.history.cursor);
+    // A retained draft baseline can be cancelled without changing the navigable history entry.
+    const materialState = { project: state.project, draft: state.draft };
     const file = descriptionHistoryCandidateId === undefined ? await this.export(record)
       : await this.nativeSaveFile(record, record.c.exportProject(descriptionHistoryCandidateId), 'project');
     const saveId = randomUUID();
@@ -813,14 +836,14 @@ export class DocumentSession {
   acknowledgeSave(saveId: string, body: unknown) {
     const save = this.saves.get(saveId); reject(save, 409, 'UNKNOWN_SAVE');
     const ack = validateAcknowledgement(body);
-    const fail = (error: SessionError): never => { this.saves.delete(saveId); save.reject?.(error); throw error; };
-    if (!ack.ok) return fail(new SessionError(422, ack.code || 'SAVE_FAILED', ack.params));
+    const fail = (error: Error): never => { this.saves.delete(saveId); save.reject?.(error); throw error; };
+    if (!ack.ok) return fail(Object.assign(errorFromData(ack), { status: 422 }));
     const record = this.requireRecord(save.documentKey);
+    if (record.binding?.bindingId !== save.binding?.bindingId) return fail(sessionFailure(409, 'DOCUMENT_SAVE_BINDING_CHANGED'));
     let binding = validateBinding(ack.binding);
     if (save.owner === 'browser' && binding.owner === 'cli' && !save.request.saveAs && save.binding?.owner === 'cli' && save.binding.rootLocation) {
       reject(binding.bindingId === save.binding.bindingId, 400, 'INVALID_FILE_BINDING');
       // The browser can update the disk receipt, not the CLI path or its identity.
-      if (record.binding?.bindingId !== save.binding.bindingId) return fail(new SessionError(409, 'DOCUMENT_SAVE_BINDING_CHANGED'));
       binding = { ...save.binding, diskState: binding.diskState };
     } else reject(binding.owner === save.owner, 400, 'INVALID_FILE_BINDING');
     reject(![...this.records.values()].some(r => r.key !== record.key && r.binding?.bindingId === binding.bindingId), 409, 'FILE_ALREADY_OPEN');
@@ -828,7 +851,7 @@ export class DocumentSession {
       record.c.acknowledgeSaved({ baseState: save.baseState, historyEntryId: save.historyEntryId, materialState: save.materialState });
       record.binding = binding; record.name = binding.displayName; record.unsavedContent = false;
     });
-    const state = record.c.getState(), result = { status: 'saved', documentKey: record.key, fileName: binding.displayName, dirty: this.dirty(record), savedBaseState: state.savedBaseState, savedHistoryEntryId: state.savedHistoryEntryId };
+    const state = record.c.getState(), result = { status: 'saved', documentKey: record.key, fileName: binding.displayName, dirty: dirty(record), savedBaseState: state.savedBaseState, savedHistoryEntryId: state.savedHistoryEntryId };
     this.saves.delete(saveId); save.resolve?.(this.reply(result)); return result;
   }
 }

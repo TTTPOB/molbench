@@ -76,14 +76,12 @@ export function workspaceEntryManifestPaths(): string[] {
   return result;
 }
 
+export function renderNotices(sections: readonly string[]) {
+  return [COVERAGE_HEADER, '', NOTICE_FOOTER, '', ...sections.flatMap(section => [section, ''])].join('\n');
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const sections = runtimeSectionText(workspaceEntryManifestPaths());
-  writeFileSync(resolve(root, 'THIRD_PARTY_NOTICES.txt'), [
-    COVERAGE_HEADER,
-    '',
-    NOTICE_FOOTER,
-    '',
-    ...sections.flatMap(section => [section, '']),
-  ].join('\n'));
+  writeFileSync(resolve(root, 'THIRD_PARTY_NOTICES.txt'), renderNotices(sections));
   console.log('Wrote THIRD_PARTY_NOTICES.txt (' + sections.length + ' packages)');
 }

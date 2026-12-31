@@ -1,12 +1,12 @@
 import type { ViewNavigation, ViewSelection } from '@molbench/core/editor/viewTypes';
-import { cleavageEndpoint, endpointAtBoundary, fragmentAnchor, fragmentSelection } from '@molbench/core/editor/fragmentSelection';
-import { selectionForKey, resolveNavigationBoundary, selectionAnchor, selectionFromAnchor, selectionIncludingLocation, selectionIncludingCleavage } from '@molbench/core/editor/interactions';
+import { extendHitSelection } from '../annotationHit';
+import { cleavageEndpoint } from '@molbench/core/editor/fragmentSelection';
+import { extendsAnnotationSelection, selectionForKey, resolveNavigationBoundary, selectionAnchor, selectionFromAnchor } from '@molbench/core/editor/interactions';
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent, MouseEvent, PointerEvent, ReactNode } from 'react';
-import { toDisplay } from '@molbench/protocol/coordinates';
 import type { Identifier } from '@molbench/protocol/schema';
 import type { SequencedMolecule } from '@molbench/utils/sequenceValidation';
-import type { MapHighlight, SourceColorRun } from '@molbench/core/editor/types';
+import type { MapHighlight, PrimerPaints, SourceColorRun } from '@molbench/core/editor/types';
 import { moleculeLength } from '@molbench/utils/sequenceContent';
 import type { EnzymeRegistry, RecordedMapCut } from '@molbench/core/editor/cutsites';
 import { Box, Button, IconButton, Paper, Slider, Stack, Tooltip, Typography } from '@mui/material';
@@ -14,18 +14,23 @@ import Add from '@mui/icons-material/Add';
 import Remove from '@mui/icons-material/Remove';
 import RotateLeft from '@mui/icons-material/RotateLeft';
 import RotateRight from '@mui/icons-material/RotateRight';
-import { t, useTranslation } from '@molbench/i18n';
+import { useTranslation } from '@molbench/i18n';
 import EnzymeViewer from "../../components/form/EnzymeViewer";
 import FloatingTooltip from '../annotations/FloatingTooltip';
 import { AnnotationLabelMenu } from '../annotations/AnnotationLabelGroup';
 import { prepareDragCursor, lockDragCursor, updateCircularCursor, releaseDragCursor } from '@molbench/utils/dragCursor';
-import { createCircularDrawingAdapter, projectMapAnalysis } from './oveDrawingAdapter.ts';
+import useFontVersion from '../../hooks/useFontVersion';
+import { createCanvasTextMeasurer } from '../canvasTextWidth.ts';
+import { createCircularScene, type DrawScene, type MapCamera } from './circularScene.ts';
+import { circularGroupLabel, type MapHit } from './circularProjection.ts';
+import { projectMapAnalysis, type CircularMapAnalysis, type MapDisplay } from './mapAnalysis.ts';
+import type { MapSelectionOverlay } from './CircularFragmentOverlay.tsx';
+import { normalizeAngle } from './circular/normalizeAngle.ts';
 import { createEffectiveContent } from '@molbench/core/editor/effectiveContent';
 import { projectRowDisplay } from '@molbench/core/editor/display';
 import { useBackgroundRowAnalysis } from '../backgroundRows/index.ts';
 import AnalysisLayerStatus from '../backgroundRows/AnalysisLayerStatus.tsx';
 import type { RequestedFacts } from '../../background/index.ts';
-import type { CircularMapAnalysis, DrawScene, MapCamera, MapDisplay, MapHit, MapSelectionOverlay, PrimerMapProjections } from './oveDrawingAdapter.ts';
 
 export type MapViewIntent = 'user' | 'projection' | 'correction';
 export interface MapContextMenu { readonly hit: MapHit | null; readonly boundary: number; readonly clientX: number; readonly clientY: number }
@@ -46,7 +51,7 @@ export interface CircularMapCanvasProps {
   readonly recordedCutsites?: readonly RecordedMapCut[];
   readonly catalog?: EnzymeRegistry;
   readonly enzymeGroups?: Readonly<Record<string, readonly string[]>>;
-  readonly primerProjections?: PrimerMapProjections;
+  readonly primerProjections?: PrimerPaints;
   readonly camera?: MapCamera;
   readonly selection?: ViewSelection | null;
   readonly selectionOverlays?: readonly MapSelectionOverlay[];
@@ -69,17 +74,16 @@ export interface CircularMapCanvasProps {
   readonly onAnnotationEdit?: (hit: MapHit) => void;
   readonly onContextMenu?: (menu: MapContextMenu) => void;
   readonly renderTooltip?: (hit: MapHit) => ReactNode;
-  /** Read-only projection fact for hosts such as the print legend; the adapter cache refreshes only when its key changes. */
-  readonly onScene?: (scene: Pick<DrawScene, 'hitIndex'>) => void;
+  /** Read-only projection fact for hosts such as the print legend; the scene cache refreshes only when its key changes. */
+  readonly onScene?: (scene: Pick<DrawScene, 'hitIndex' | 'layout'> & { font: ReturnType<typeof createCircularFont> }) => void;
 }
 type Point = { x: number; y: number };
 type RangeGesture = { kind: 'range'; pointerId: number; before: ViewSelection | null; anchor: number; previousAngle: number; distance: number;
   start: Point; hit: MapHit | null; moved: boolean; selection: ViewSelection; activate?: () => void };
 type PinchGesture = { kind: 'pinch'; distance: number; angle: number; camera: MapCamera };
 const empty = {};
-const cameraArea = { width: 286, height: 36 };
+const compactStrip = { height: 36, cameraArea: { width: 286, height: 36 } };
 const tau = Math.PI * 2;
-const normalizeAngle = (angle: number) => (angle % tau + tau) % tau;
 const signedAngle = (angle: number) => normalizeAngle(angle + Math.PI) - Math.PI;
 const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
 
@@ -119,25 +123,19 @@ const MapCameraControls = memo(function MapCameraControls({ camera, rotation, zo
     </Stack>;
 });
 
-export function circularGroupLabel(hit: MapHit, molecule: SequencedMolecule) {
-  const name = hit.label;
-  // A multipart annotation may have a single selection envelope. Cut labels already include their position.
-  if (hit.cutsite || hit.recordedCut || hit.annotation.location?.parts.length !== 1) return name;
-  const parts = hit.selection?.location?.parts;
-  const range = hit.selection?.boundary ?? (parts?.length === 1 ? parts[0].span : undefined);
-  if (!range) return name;
-  const coordinate = toDisplay(range, { length: moleculeLength(molecule), circular: !!molecule.circular });
-  const position = coordinate.position === undefined ? `${coordinate.start}–${coordinate.end}` : String(coordinate.position);
-  return t('ove:annotationGroup.positionedLabel', { name, position });
+export function createCircularFont() {
+  const measure = createCanvasTextMeasurer();
+  return { fontFamily: 'system-ui, sans-serif', textWidth: (text: string, family: string, size: number) => measure(text, `${size}px ${family}`) };
 }
 
 export default function CircularMapCanvas(props: CircularMapCanvasProps) {
-  const { t } = useTranslation('ove');
+  const { t, i18n } = useTranslation('ove');
+  const language = i18n.resolvedLanguage;
   const length = moleculeLength(props.molecule);
-  const [prepare] = useState(createCircularDrawingAdapter), [derive] = useState(createEffectiveContent);
-  const [hover, setHover] = useState<{ id: string; hit: MapHit; target: Element | { getBoundingClientRect: () => DOMRect; contextElement: Element } } | null>(null);
-  const tooltipAnchor = useRef<{ point: NonNullable<typeof hover>['target']; getBoundingClientRect(): DOMRect; contextElement: Element } | null>(null);
-  const [group, setGroup] = useState<{ entries: { hit: MapHit; name: string }[]; trigger: Element; pinned: boolean } | null>(null);
+  const [prepare] = useState(createCircularScene), [derive] = useState(createEffectiveContent);
+  const [hoveredId, setHover] = useState<string | null>(null);
+  const tooltipAnchor = useRef<{ point: { getBoundingClientRect(): DOMRect }; getBoundingClientRect(): DOMRect; contextElement: Element } | null>(null);
+  const [group, setGroup] = useState<{ ids: readonly string[]; trigger: Element; pinned: boolean } | null>(null);
   const root = useRef<HTMLDivElement>(null);
   const compactTrigger = useRef<HTMLButtonElement | null>(null);
   const bindCompactTrigger = useCallback((node: HTMLButtonElement | null) => {
@@ -151,12 +149,7 @@ export default function CircularMapCanvas(props: CircularMapCanvasProps) {
   const pointers = useRef(new Map<number, Point>());
   const gesture = useRef<RangeGesture | PinchGesture | null>(null);
   const suppressClick = useRef(false);
-  const [inlineCut, setInlineCut] = useState<string | null>(null);
-  useLayoutEffect(() => {
-    const id = hover?.hit.ref.collection === 'cutsites' ? hover.id : null;
-    setInlineCut(id && root.current?.querySelector(`[data-complete-cut="${CSS.escape(id)}"]`) ? id : null);
-  }, [hover, props.camera?.zoom, props.width, props.height, props.display, props.molecule]);
-  const tooltipOpen = hover !== null;
+  const tooltipOpen = hoveredId !== null;
   useEffect(() => {
     if (!tooltipOpen) return;
     const doc = root.current?.ownerDocument, win = doc?.defaultView;
@@ -197,7 +190,7 @@ export default function CircularMapCanvas(props: CircularMapCanvasProps) {
   const orfSettings = useMemo(() => ({ minimumSize: minimumOrfSize ?? 300, additionalStartCodons: !!useAdditionalOrfStartCodons }),
     [minimumOrfSize, useAdditionalOrfStartCodons]);
   const siteCatalog = useMemo(() => Object.keys(catalog).length ? catalog : undefined, [catalog]);
-  const localFacts = useBackgroundRowAnalysis(content, undefined, props.primerProjections, {
+  const localFacts = useBackgroundRowAnalysis(content, props.primerProjections, {
     orfs: standalone ? orfSettings : undefined,
     catalog: props.molecule.isOligo || props.recordedCutsites !== undefined ? undefined : siteCatalog,
   }, false);
@@ -205,29 +198,49 @@ export default function CircularMapCanvas(props: CircularMapCanvasProps) {
     [props.analysis, localFacts.analysis, enzymeFilter, rowDisplay, catalog, groups]);
   const analysisLayers = props.analysisLayers ?? (standalone ? [localFacts.cutsites, localFacts.orfs] : []);
   const maxZoom = Math.max(5, Math.floor(length / 100));
-  const labelListHeight = 36;
+  const labelListHeight = compactStrip.height;
   const compactLabelList = props.showControls && props.onCameraChange && !props.fitToContent &&
-    (props.onSelectionChange || props.onAnnotationActivate) ? {
-      height: labelListHeight, cameraArea,
-      render: (ids: readonly string[]) => <Box sx={{ height: labelListHeight, display: 'flex', justifyContent: 'center', alignItems: 'center' }}>
-        <Button ref={bindCompactTrigger} size="small" sx={{ minHeight: 28 }} data-drawing-group={JSON.stringify(ids)}
+    (props.onSelectionChange || props.onAnnotationActivate) ? compactStrip : undefined;
+  const renderCompactList = () => <Box sx={{ height: labelListHeight, display: 'flex', justifyContent: 'center', alignItems: 'center' }}>
+        <Button ref={bindCompactTrigger} size="small" sx={{ minHeight: 28 }} data-drawing-group="compact"
           aria-haspopup="menu" aria-expanded="false">{t('annotationGroup.list')}</Button>
-      </Box>,
-    } : undefined;
-  const scene = prepare({ ...props, analysis, hoveredId: hover?.id, compactLabelList });
+      </Box>;
+  const fontVersion = useFontVersion();
+  const font = useMemo(createCircularFont, [fontVersion]);
+  const scene = prepare({ ...props, font, analysis, hoveredId, compactLabelList, renderCompactList });
   // Published from the committed layout only; hosts such as the print legend may not observe a discarded render.
   const { onScene } = props;
-  useLayoutEffect(() => { onScene?.({ hitIndex: scene.hitIndex }); }, [onScene, scene.hitIndex]);
+  const { hitIndex, layout } = scene;
+  // Languages and overlays can relayout the same material without ending its interaction.
+  useLayoutEffect(() => {
+    setHover(null);
+    setGroup(null);
+    tooltipAnchor.current = null;
+  }, [props.molecule, props.sequenceId, props.paneId]);
+  useLayoutEffect(() => {
+    if (group && !group.trigger.isConnected) setGroup(null);
+  }, [layout, group]);
+  const hover = hoveredId ? hitIndex.get(hoveredId) : undefined;
+  const entries = useMemo(() => group?.ids.flatMap(id => {
+    const hit = hitIndex.get(id);
+    return hit ? [{ hit, name: circularGroupLabel(hit, props.molecule, language) }] : [];
+  }), [group, hitIndex, props.molecule, language]);
+  const cuts = layout.tracks.find(track => track.layout.annotationType === 'cutsite')?.layout;
+  const cutTrack = cuts?.annotationType === 'cutsite' ? cuts : undefined;
+  const inlineCut = hover?.ref.collection === 'cutsites' && cutTrack?.detailRows === 2 &&
+    cutTrack.glyphs.some(glyph => glyph.drawingId === hoveredId && glyph.complete);
+  useLayoutEffect(() => { onScene?.({ hitIndex, layout, font }); }, [onScene, hitIndex, layout, font]);
   const hitAt = (target: EventTarget | null, x: number, y: number) => {
     const element = target instanceof Element ? target : null;
     const id = element?.closest('[data-drawing-hit]')?.getAttribute('data-drawing-hit');
     if (id) return scene.hitIndex.get(id) ?? null;
-    const band = root.current?.querySelector<SVGGElement>('[data-drawing-cut-band]');
-    const matrix = band?.getScreenCTM();
-    if (!band || !matrix || !length) return null;
+    const band = cutTrack?.band;
+    if (!band || !length) return null;
+    const matrix = root.current?.querySelector<SVGCircleElement>('[data-drawing-axis]')?.getScreenCTM?.();
+    if (!matrix) return null;
     const point = new DOMPoint(x, y).matrixTransform(matrix.inverse()), radius = Math.hypot(point.x, point.y);
     const tolerance = 4 / Math.hypot(matrix.a, matrix.b);
-    if (radius < Number(band.getAttribute('data-cutsite-inner')) - tolerance || radius > Number(band.getAttribute('data-cutsite-outer')) + tolerance) return null;
+    if (radius < band.inner - tolerance || radius > band.outer + tolerance) return null;
     const position = normalizeAngle(Math.atan2(point.x, -point.y)) / tau * length;
     const enzyme = element?.closest('[data-drawing-cut-enzyme]')?.getAttribute('data-drawing-cut-enzyme') ?? undefined;
     const candidate = scene.cutsiteAt(position, enzyme);
@@ -278,37 +291,34 @@ export default function CircularMapCanvas(props: CircularMapCanvasProps) {
     return () => element.removeEventListener('wheel', wheel);
   }, []);
   const openGroup = (trigger: Element, pinned: boolean) => {
-    const ids: string[] = JSON.parse(trigger.getAttribute('data-drawing-group') ?? '[]');
+    const index = trigger.getAttribute('data-drawing-group');
+    const ids = index === 'compact' ? layout.labels?.compactLabelIds : layout.labels?.rows[Number(index)]?.hits;
+    if (!ids?.length) return;
     setHover(null);
     setGroup(previous => {
       if (previous?.trigger === trigger && (previous.pinned || !pinned)) return previous;
-      const hits = ids.flatMap(id => { const hit = scene.hitIndex.get(id); return hit ? [hit] : []; });
-      const entries = hits.map(hit => ({ hit, name: circularGroupLabel(hit, props.molecule) }));
-      return { entries, trigger, pinned };
+      return { ids, trigger, pinned };
     });
   };
-  const extendHit = (hit: MapHit | null, shift: boolean): MapHit | null => shift && hit?.selection?.location && !hit.selection.fragment ? { ...hit,
-    selection: { ...hit.selection, ...selectionIncludingLocation(props.selection, hit.selection.location, { length, circular: !!props.molecule.circular }) } } : hit;
   const clickHit = (hit: MapHit | null, event: Pick<React.MouseEvent, 'metaKey' | 'ctrlKey' | 'altKey' | 'shiftKey'>): MapHit | null => {
-    const site = hit?.cutsite;
-    if (!site) return hit;
-    const cleavage=hit?.selection?.cleavage??cleavageEndpoint(site);
-    const boundary = event.altKey ? cleavage?.bottom??site.bottom : cleavage?.top??site.top;
-    if (event.shiftKey) {
-      const left = fragmentAnchor(props.selection, props.molecule), right = cleavage??(boundary ? endpointAtBoundary(site, boundary) : null);
-      const selection = left && right ? fragmentSelection(props.sequenceId, left, right, props.molecule) : null;
-      if (selection) return { ...hit, selection };
-      if(!right){props.onFragmentUnavailable?.();return hit;}
-      return { ...hit, selection: { sequenceId: props.sequenceId, ...selectionIncludingCleavage(props.selection, right, { length, circular: !!props.molecule.circular }) } };
+    if (!hit?.selection) return hit;
+    const site = hit.cutsite;
+    const cleavage = hit.selection.cleavage ?? (site ? cleavageEndpoint(site) : undefined);
+    if (extendsAnnotationSelection(event)) {
+      const selection = extendHitSelection(hit, hit.selection, props.selection, cleavage);
+      if (!selection) props.onFragmentUnavailable?.();
+      return { ...hit, selection };
     }
-    if (event.metaKey || event.ctrlKey || site.enzyme.cutKnown === false) return hit;
-    return boundary ? { ...hit, selection: { sequenceId: props.sequenceId, location: null, boundary, ...(cleavage?{cleavage}:{}) } } : hit;
+    if (!site || event.metaKey || event.ctrlKey || site.enzyme.cutKnown === false) return hit;
+    const boundary = event.altKey ? cleavage?.bottom ?? site.bottom : cleavage?.top ?? site.top;
+    return boundary ? { ...hit, selection: { sequenceId: props.sequenceId, location: null, boundary, ...(cleavage ? { cleavage } : {}) } } : hit;
   };
   const down = (event: PointerEvent<HTMLDivElement>) => {
     if (event.button !== 0 || (!props.onSelectionChange && !props.onCameraChange) ||
       (event.target instanceof Element && (!event.currentTarget.contains(event.target) || event.target.closest('[data-map-controls], [data-drawing-group]')))) return;
     // Capture the actual pressed glyph before focus/owner callbacks can replace it.
-    const hit = extendHit(clickHit(hitAt(event.target, event.clientX, event.clientY), event), event.shiftKey);
+    const additive = extendsAnnotationSelection(event);
+    const hit = clickHit(hitAt(event.target, event.clientX, event.clientY), event);
     const directHandle = event.target instanceof Element ? event.target.closest('[data-drawing-handle]') : null;
     const handleTarget = directHandle;
     const handleName = handleTarget?.closest('[data-drawing-handle]')?.getAttribute('data-drawing-handle');
@@ -337,7 +347,7 @@ export default function CircularMapCanvas(props: CircularMapCanvasProps) {
     if (handle) lockDragCursor();
     gesture.current = { kind: 'range', pointerId: event.pointerId, before: existing ?? null, anchor, previousAngle: angle, distance,
       start: { x: event.clientX, y: event.clientY }, hit, moved: false, selection,
-      activate: hit && props.onAnnotationActivate ? () => props.onAnnotationActivate?.(hit, event.shiftKey || event.ctrlKey || event.metaKey) : undefined };
+      activate: hit && props.onAnnotationActivate ? () => props.onAnnotationActivate?.(hit, additive) : undefined };
     props.onAnnotationActivate?.(null); props.onSelectionPendingChange?.(true);
     if (event.pointerType !== 'touch' && (!hit || hit.selection)) {
       const pressed = !handle && hit?.selection ? hit.selection : selection;
@@ -383,8 +393,7 @@ export default function CircularMapCanvas(props: CircularMapCanvasProps) {
       if (tooltipAnchor.current) tooltipAnchor.current.point = point;
       else tooltipAnchor.current = { point, contextElement, getBoundingClientRect() { return this.point.getBoundingClientRect(); } };
     }
-    const target = tooltipAnchor.current;
-    setHover(previous => previous?.id === hit?.drawingId ? previous : hit && target ? { id: hit.drawingId, hit, target } : null);
+    setHover(hit?.drawingId ?? null);
   };
   const up = (event: PointerEvent<HTMLDivElement>) => {
     pointers.current.delete(event.pointerId);
@@ -440,16 +449,28 @@ export default function CircularMapCanvas(props: CircularMapCanvasProps) {
     const selection = { sequenceId: props.sequenceId, ...next.selection };
     props.onSelectionChange(selection, 'user'); props.onSelectionFinished?.(selection);
   };
+  const openContext = (event: MouseEvent, target?: MapHit) => {
+    if (event.shiftKey || !props.onContextMenu) return;
+    event.preventDefault(); event.stopPropagation();
+    const { clientX, clientY } = event;
+    const trigger = event.target instanceof Element ? event.target.closest('[data-drawing-group]') : null;
+    if (trigger && !target) { openGroup(trigger, true); return; }
+    setHover(null);
+    const hit = target ?? hitAt(event.target, clientX, clientY);
+    let boundary = hit?.selection?.boundary?.position ?? hit?.selection?.location?.parts[0]?.span?.start;
+    if (boundary === undefined) {
+      const angle = angleAt(clientX, clientY);
+      if (angle === null) return;
+      boundary = atBoundary(angle);
+    }
+    root.current?.focus({ preventScroll: true });
+    props.onContextMenu({ hit, boundary, clientX, clientY });
+  };
   return <Box ref={root} tabIndex={props.onSelectionChange ? 0 : undefined} role="group" aria-label={t('circularView')}
     data-testid="canonical-circular-map" data-editor-interaction-root onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={() => cancel()}
     onPointerLeave={() => { if (!gesture.current) setHover(null); }} onClick={click} onKeyDown={keyDown}
     onDoubleClick={event => { const hit = hitAt(event.target, event.clientX, event.clientY); if (hit && hit.ref.collection !== 'cutsites') props.onAnnotationEdit?.(hit); }}
-    onContextMenu={event => { if (!props.onContextMenu) return; event.preventDefault(); event.stopPropagation();
-      const hit = hitAt(event.target, event.clientX, event.clientY), angle = angleAt(event.clientX, event.clientY);
-      const boundary = hit?.selection?.boundary?.position ?? hit?.selection?.location?.parts[0]?.span?.start ?? (angle === null ? undefined : atBoundary(angle));
-      if (boundary === undefined) return;
-      root.current?.focus({ preventScroll: true });
-      props.onContextMenu({ hit, boundary, clientX: event.clientX, clientY: event.clientY }); }}
+    onContextMenu={event => openContext(event)}
     sx={{ position: 'relative', width: props.width, height: props.height, touchAction: 'none',
       '&:focus-visible': { outline: '2px solid', outlineColor: 'primary.main', outlineOffset: -2 } }}>
     {scene.paint}
@@ -458,12 +479,12 @@ export default function CircularMapCanvas(props: CircularMapCanvasProps) {
     </div>
     {props.showControls && props.onCameraChange && <MapCameraControls camera={camera} rotation={props.camera?.rotation ?? 0} zoom={props.camera?.zoom ?? 1}
       length={length} maxZoom={maxZoom} changeCamera={changeCamera} />}
-    {hover && hover.id !== inlineCut && !gesture.current && <FloatingTooltip open targetRef={tooltipAnchor} style={{ pointerEvents: 'none' }}>
+    {hover && !inlineCut && !gesture.current && <FloatingTooltip open targetRef={tooltipAnchor} style={{ pointerEvents: 'none' }}>
       <Paper sx={{ p: 1, maxWidth: 360 }}>
-        {props.renderTooltip?.(hover.hit) ?? <MapAnnotationTooltip hit={hover.hit} />}
+        {props.renderTooltip?.(hover) ?? <MapAnnotationTooltip hit={hover} />}
       </Paper>
     </FloatingTooltip>}
-        {group && <AnnotationLabelMenu trigger={group.trigger} pinned={group.pinned} onClose={() => setGroup(null)}
+    {group && entries?.length ? <AnnotationLabelMenu trigger={group.trigger} pinned={group.pinned} onClose={() => setGroup(null)}
       within={root.current ?? undefined}
       avoid={group.trigger === compactTrigger.current ? () => {
         const backbone = root.current?.querySelector<SVGGElement>('[data-map-backbone]');
@@ -475,11 +496,14 @@ export default function CircularMapCanvas(props: CircularMapCanvasProps) {
         const radiusX = bounds.width / 2 * Math.hypot(matrix.a, matrix.c);
         return { left: centerX - radiusX, right: centerX + radiusX };
       } : undefined}
-      labels={group.entries.map(({ hit, name }) => ({ id: hit.ref.collection + ':' + hit.ref.id, name, onSelect: event => {
-        const selected = extendHit(clickHit(hit, event), event.shiftKey) ?? hit;
-        if (props.onAnnotationActivate) props.onAnnotationActivate(selected, event.shiftKey || event.ctrlKey || event.metaKey);
+      labels={entries.map(({ hit, name }) => ({ id: hit.ref.collection + ':' + hit.ref.id, name,
+        onContextMenu: props.onContextMenu ? event => openContext(event, hit) : undefined, onSelect: event => {
+        root.current?.focus({ preventScroll: true });
+        const additive = extendsAnnotationSelection(event);
+        const selected = clickHit(hit, event) ?? hit;
+        if (props.onAnnotationActivate) props.onAnnotationActivate(selected, additive);
         else if (selected.selection) props.onSelectionChange?.(selected.selection, 'user');
         if (selected.selection) props.onSelectionFinished?.(selected.selection);
-      } }))}/ >}
+      } }))} /> : null}
   </Box>;
 }

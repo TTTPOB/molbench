@@ -20,8 +20,9 @@ import { createDirectoryListingReader, DirectoryBranch, dropTargetProps, FolderW
 import { BrowserFileContext } from '@molbench/ui/components/BrowserFileContext.tsx';
 import { hasListedDirectoryEntry, DIRECTORY_MAX_ENTRIES, supportedFile, validEntryName } from '@molbench/utils/browserDirectory';
 
-import type { BrowserRootsState, DirectoryChange } from '../library/browserRoots.ts';
-import { useRootProgress, useRootProgressStatus, useRootCoverage, type LibraryProgressSource } from '../library/useLibraryProgress.ts';
+import type { DirectoryChange } from '../library/directoryManifest.ts';
+import type { BrowserRootsState } from '../library/browserRoots.ts';
+import { useRootProgress, useRootProgressStatus, useRootCoverage, useLibraryMoves, type LibraryMoves, type LibraryProgressSource } from '../library/useLibraryProgress.ts';
 import LoadingState from '@molbench/ui/components/LoadingState';
 import useLatestCallback from '@molbench/ui/hooks/useLatestCallback';
 import useDragCursor from '@molbench/ui/hooks/useDragCursor';
@@ -31,7 +32,7 @@ import WorkbenchDialog from '@molbench/ui/components/dialogs/WorkbenchDialog';
 import type { SxProps, Theme } from '@mui/material';
 
 type LocalPickerProps = React.ComponentProps<typeof LocalFilePicker>;
-type SidebarProps = { beforeModifyEntry?: (handle: FileSystemFileHandle | FileSystemDirectoryHandle) => Promise<void>; onOpenFile: (handle: FileSystemFileHandle, path: string, directory: FileSystemDirectoryHandle, rootId?: string) => unknown; onOpenFiles: LocalPickerProps['onFiles']; onOpenHandles?: LocalPickerProps['onOpenHandles']; beforePickOpen?: LocalPickerProps['beforePick']; openPickerOptions?: LocalPickerProps['pickerOptions']; onClearReveal?: () => void; rootState?: BrowserRootsState; progressSource?: LibraryProgressSource; onSearchLibrary?: () => unknown; onSearchRoot: (rootId: string, folder?: string) => unknown; onReauthorize?: (rootId: string) => Promise<unknown>; onWriteRootMarker?: (rootId: string) => Promise<unknown>; onRemoveRoot?: (rootId: string) => Promise<unknown>; onReindex?: (rootId: string) => Promise<unknown>; onRootChanges?: (rootId: string, changes: readonly DirectoryChange[]) => Promise<unknown>; onEntryMoved?: (rootId: string, oldPath: string, newPath: string) => Promise<unknown>; onAttachRoot?: (options?: { expectedRootId?: string }) => Promise<unknown>; onRenameRoot?: (rootId: string) => Promise<unknown>; onActivateRoot?: (rootId: string) => void; onRootReadError?: (rootId: string, cause: unknown) => Promise<unknown>; disabled?: boolean };
+type SidebarProps = { beforeModifyEntry?: (handle: FileSystemFileHandle | FileSystemDirectoryHandle) => Promise<void>; onOpenFile: (handle: FileSystemFileHandle, path: string, directory: FileSystemDirectoryHandle, rootId?: string) => unknown; onOpenFiles: LocalPickerProps['onFiles']; onOpenHandles?: LocalPickerProps['onOpenHandles']; beforePickOpen?: LocalPickerProps['beforePick']; openPickerOptions?: LocalPickerProps['pickerOptions']; onClearReveal?: () => void; rootState?: BrowserRootsState; progressSource?: LibraryProgressSource; onSearchLibrary?: () => unknown; onSearchRoot: (rootId: string, folder?: string) => unknown; onReauthorize?: (rootId: string) => Promise<unknown>; onWriteRootMarker?: (rootId: string) => Promise<unknown>; onRemoveRoot?: (rootId: string) => Promise<unknown>; onReindex?: (rootId: string) => Promise<unknown>; onRootChanges?: (rootId: string, changes: readonly DirectoryChange[]) => Promise<unknown>; moves?: LibraryMoves; onAttachRoot?: (options?: { expectedRootId?: string }) => Promise<unknown>; onRenameRoot?: (rootId: string) => Promise<unknown>; onActivateRoot?: (rootId: string) => void; onRootReadError?: (rootId: string, cause: unknown) => Promise<unknown>; disabled?: boolean };
 type MenuEntry = Omit<DirectoryTreeEntry, 'parent'> & { parent?: FileSystemDirectoryHandle; rootId?: string };
 type MovableHandle = FileSystemHandle & { move?: (destination: FileSystemDirectoryHandle, name?: string) => Promise<void> };
 const isMovable = (handle: FileSystemHandle): handle is MovableHandle => typeof (handle as MovableHandle).move === 'function';
@@ -337,7 +338,7 @@ function RootGroup({ root, access, progress: fallbackProgress, progressSource, c
   </section>;
 }
 
-export default function FolderSidebar({ beforeModifyEntry, onOpenFile, onOpenFiles, onOpenHandles, beforePickOpen, openPickerOptions, onClearReveal, rootState, progressSource, onSearchLibrary, onSearchRoot, onReauthorize, onWriteRootMarker, onRemoveRoot, onReindex, onRootChanges, onEntryMoved, onAttachRoot, onRenameRoot, onActivateRoot, onRootReadError, disabled = false }: SidebarProps) {
+export default function FolderSidebar({ beforeModifyEntry, onOpenFile, onOpenFiles, onOpenHandles, beforePickOpen, openPickerOptions, onClearReveal, rootState, progressSource, onSearchLibrary, onSearchRoot, onReauthorize, onWriteRootMarker, onRemoveRoot, onReindex, onRootChanges, moves, onAttachRoot, onRenameRoot, onActivateRoot, onRootReadError, disabled = false }: SidebarProps) {
   useTranslation('collab');
   const [error, setError] = useState('');
   const [notice, setNotice] = useState<string | null>(null);
@@ -373,17 +374,18 @@ export default function FolderSidebar({ beforeModifyEntry, onOpenFile, onOpenFil
   const [nameDialog, setNameDialog] = useState<{ entry: MenuEntry; create: boolean } | null>(null);
   const [name, setName] = useState('');
   const [operationError, setOperationError] = useState('');
-  const [operating, setOperating] = useState(false);
+  const [entryBusy, setEntryBusy] = useState(false);
+  const moveState = useLibraryMoves(moves);
+  const operating = entryBusy || !!moveState?.busy;
+  const pending = moveState?.pending;
   const operatingRef = useRef(false);
-  const setBusy = (next: boolean) => { operatingRef.current = next; setOperating(next); };
+  const setBusy = (next: boolean) => { operatingRef.current = next; setEntryBusy(next); };
   // HTML5 drag-to-move within a root: the dragged entry lives in a reference (drop handlers read it
   // synchronously, so a drag that starts and ends within one frame still sees its source) and the
   // pointer's current target is state so exactly one folder highlights.
   const dragSourceRef = useRef<{ rootId: string; entry: MenuEntry } | null>(null);
   const [dragOver, setDragOver] = useState<{ rootId: string; path: string } | null>(null);
-  // Moves whose reference record failed to persist queue in move order until they commit; new moves and
-  // renames stay blocked while any entry waits, because the bridge records reference moves in write order.
-  const [pendingRecords, setPendingRecords] = useState<readonly { rootId: string; oldPath: string; newPath: string; name: string }[]>([]);
+
   const dragCursor = useDragCursor();
   const openEntryMenu = (position: { left: number; top: number }, entry: MenuEntry) => {
     if (!disabled && !operating && !operatingRef.current) setMenu({ position, entry });
@@ -397,41 +399,31 @@ export default function FolderSidebar({ beforeModifyEntry, onOpenFile, onOpenFil
   const askName = (entry: MenuEntry, create: boolean) => {
     setMenu(null); setOperationError(''); setName(create ? '' : entry.name); setNameDialog({ entry, create });
   };
-  // Replay queued records in move order; drop each entry only when it commits, and stop ordering-safe
-  // after the first failure. Missing onEntryMoved means nothing to record, so the queue clears like a move.
-  const retryPendingRecords = async () => {
-    setBusy(true);
-    try {
-      for (const queued of pendingRecords) {
-        if (!onEntryMoved) { setPendingRecords([]); break; }
-        try { await onEntryMoved(queued.rootId, queued.oldPath, queued.newPath); }
-        catch (cause) { setError(t('collab:projectReferences.moveRecordFailed', { name: queued.name, reason: errorDisplayMessage(cause) })); break; }
-        setPendingRecords(previous => previous[0] === queued ? previous.slice(1) : previous);
-      }
-    } finally { setBusy(false); }
+  const retryMoveRecord = async () => {
+    if (!pending || !moves) return;
+    setError('');
+    try { await moves.retryMoveRecord(); }
+    catch (cause) { setError(t('collab:projectReferences.moveRecordFailed', { name: pending.name, reason: errorDisplayMessage(cause) })); }
   };
-  // Shared rename and drag-to-folder move: relocate inside the root, then record the move for references.
-  // destination is the target folder entry (undefined renames in place); newPath is the root-relative path after the move.
   const moveEntry = async (entry: MenuEntry, nextName: string, destination: (MenuEntry & { handle: FileSystemDirectoryHandle }) | undefined, newPath: string) => {
     const parent = destination?.handle ?? entry.parent;
     if (!parent) return;
-    await beforeModifyEntry?.(entry.handle);
-    const handle: MovableHandle = entry.handle;
-    if (!handle.move) throw new Error(t('ui:directoryMenu.moveUnsupported'));
+    if (!moves || !entry.rootId) throw new Error(t('ui:directoryMenu.moveUnsupported'));
     const oldPath = entry.path.replace(/\/$/, '');
-    if (await hasListedDirectoryEntry(parent, nextName)) throw new Error(t('ui:directoryMenu.nameExists'));
-    await handle.move(parent, nextName);
-    entry.refreshParent();
-    destination?.refresh();
-    const rootId = entry.rootId;
-    if (!rootId || !onEntryMoved || newPath === oldPath) return;
-    try { await onEntryMoved(rootId, oldPath, newPath); }
-    catch (cause) { setPendingRecords(previous => [...previous, { rootId, oldPath, newPath, name: nextName }]); }
+    await moves.moveEntry({ rootId: entry.rootId, oldPath, newPath, name: nextName }, async () => {
+      await beforeModifyEntry?.(entry.handle);
+      const handle: MovableHandle = entry.handle;
+      if (!handle.move) throw new Error(t('ui:directoryMenu.moveUnsupported'));
+      if (await hasListedDirectoryEntry(parent, nextName)) throw new Error(t('ui:directoryMenu.nameExists'));
+      await handle.move(parent, nextName);
+      entry.refreshParent();
+      destination?.refresh();
+    });
   };
 
   const clearDrag = () => { dragSourceRef.current = null; setDragOver(null); dragCursor.release(); };
   const startDrag = (rootId: string, entry: MenuEntry, event: React.DragEvent) => {
-    if (disabled || operating || operatingRef.current || pendingRecords.length) { event.preventDefault(); return; }
+    if (disabled || operating || operatingRef.current || !moves || pending) { event.preventDefault(); return; }
     event.dataTransfer.effectAllowed = 'move';
     event.dataTransfer.setData('text/plain', entry.path);
     dragSourceRef.current = { rootId, entry }; setDragOver(null);
@@ -453,17 +445,14 @@ export default function FolderSidebar({ beforeModifyEntry, onOpenFile, onOpenFil
     // clearDrag() nulls the live source, then clear and touch no file, exactly like the not-allowed cursor.
     const allowed = !!source && source.rootId === rootId && dropStateFor(rootId, destination.path) === 'allowed';
     clearDrag();
-    if (!source || !allowed || disabled || operating || operatingRef.current || pendingRecords.length) return;
+    if (!source || !allowed || disabled || operating || operatingRef.current || !moves || pending) return;
     const nextName = source.entry.name;
     const path = destination.path;
-    // Hold operating from drop until onEntryMoved settles (or queues into pendingRecords),
-    // preventing a second move or rename from racing ahead of an in-flight move record.
-    setBusy(true);
+
     setMenu(null);
     setError('');
     try { await moveEntry(source.entry, nextName, destination, path === '' ? nextName : path + '/' + nextName); }
     catch (cause) { setError(t('ui:directoryMenu.operationFailed', { name: source.entry.path || source.entry.name, reason: errorDisplayMessage(cause) })); }
-    finally { setBusy(false); }
   };
   const submitName = async () => {
     if (!nameDialog) return;
@@ -471,7 +460,8 @@ export default function FolderSidebar({ beforeModifyEntry, onOpenFile, onOpenFil
     const nextName = name.trim();
     if (!validEntryName(nextName)) { setOperationError(t('ui:directoryMenu.invalidName')); return; }
     if (!create && nextName === entry.name) { setNameDialog(null); return; }
-    setBusy(true); setOperationError('');
+    if (create) setBusy(true);
+    setOperationError('');
     try {
       const parent = create && entry.handle.kind === 'directory' ? entry.handle : entry.parent;
       if (!parent) return;
@@ -486,7 +476,7 @@ export default function FolderSidebar({ beforeModifyEntry, onOpenFile, onOpenFil
       }
       setNameDialog(null);
     } catch (cause) { setOperationError(t('ui:directoryMenu.operationFailed', { name: entry.path || entry.name, reason: errorDisplayMessage(cause) })); }
-    finally { setBusy(false); }
+    finally { if (create) setBusy(false); }
   };
   const deleteEntry = (entry: MenuEntry) => runEntryAction(entry, async () => {
     if (!entry.parent) return;
@@ -534,7 +524,7 @@ export default function FolderSidebar({ beforeModifyEntry, onOpenFile, onOpenFil
         onOpenFile={(handle, path, parent) => openFile(handle, path, parent, root.rootId)} onEntryContextMenu={(position, entry) => openEntryMenu(position, { ...entry, rootId: root.rootId })} onDragStartEntry={startDrag} isDraggingEntry={rootId => dragSourceRef.current?.rootId === rootId} dropState={dropStateFor} hoverDrag={hoverDrag} isDropHovered={path => dragOver?.rootId === root.rootId && dragOver.path === path} onDragEnd={clearDrag} onDropFolder={dropIntoFolder} isFileSupported={isFileSupported}
         reveal={rootState.focusRoot?.rootId === root.rootId && rootState.focusRoot.relPath ? { path: rootState.focusRoot.relPath, sequence: rootState.focusRoot.sequence } : undefined} focus={rootState.focusRoot?.rootId === root.rootId ? rootState.focusRoot.sequence : undefined} onRename={onRenameRoot} onActivate={onActivateRoot} onReadError={onRootReadError} onAttachOriginal={attachFolder} onReauthorize={onReauthorize} onWriteMarker={onWriteRootMarker} onRemove={onRemoveRoot} onReindex={onReindex} onChanges={onRootChanges} onSearch={onSearchRoot} reportError={cause => setError(errorDisplayMessage(cause))} />)}
       <Snackbar open={!!notice} autoHideDuration={6000} onClose={() => setNotice(null)}><Alert severity="info" onClose={() => setNotice(null)}>{notice}</Alert></Snackbar>
-      {pendingRecords.length > 0 && <Alert data-testid="folder-move-record-pending" severity="warning" action={<Button data-testid="folder-move-record-retry" color="inherit" size="small" disabled={operating} onClick={() => void retryPendingRecords()}>{t('collab:projectReferences.retryRecord')}</Button>}>{t('collab:projectReferences.moveRecordPending', { count: pendingRecords.length, name: pendingRecords[0].name })}</Alert>}
+      {pending && <Alert data-testid="folder-move-record-pending" severity="warning" action={<Button data-testid="folder-move-record-retry" color="inherit" size="small" disabled={operating} onClick={() => void retryMoveRecord()}>{t('collab:projectReferences.retryRecord')}</Button>}>{t('collab:projectReferences.moveRecordPending', { count: 1, name: pending.name })}</Alert>}
       {error && <Alert data-testid="folder-operation-error" severity="error" onClose={() => setError('')}>{error}</Alert>}
       <Menu open={!!menu && !disabled && !operating} onClose={() => setMenu(null)} anchorReference="anchorPosition" anchorPosition={menu?.position}>
         {menu && (() => {
@@ -548,7 +538,7 @@ export default function FolderSidebar({ beforeModifyEntry, onOpenFile, onOpenFil
             handle.kind === 'directory' && <MenuItem key="refresh" onClick={() => { setMenu(null); entry.refresh(); }}>{t('collab:folderSidebar.refresh')}</MenuItem>,
             handle.kind === 'directory' && <MenuItem key="create" onClick={() => askName(entry, true)}>{t('ui:directoryMenu.newFolder')}</MenuItem>,
             <MenuItem key="path" onClick={() => void runEntryAction(entry, () => navigator.clipboard.writeText(entry.path || '.'))}>{t('ui:directoryMenu.copyPath')}</MenuItem>,
-            entry.parent && <Tooltip key="rename" title={pendingRecords.length ? t('collab:projectReferences.moveRecordBlocked') : isMovable(handle) ? '' : t('ui:directoryMenu.renameUnsupported')}><span><MenuItem disabled={pendingRecords.length > 0 || !isMovable(handle)} onClick={() => askName(entry, false)}>{t('ui:directoryMenu.rename')}</MenuItem></span></Tooltip>,
+            entry.parent && <Tooltip key="rename" title={pending ? t('collab:projectReferences.moveRecordBlocked') : moves && isMovable(handle) ? '' : t('ui:directoryMenu.renameUnsupported')}><span><MenuItem disabled={!!pending || !moves || !isMovable(handle)} onClick={() => askName(entry, false)}>{t('ui:directoryMenu.rename')}</MenuItem></span></Tooltip>,
             entry.parent && <MenuItem key="delete" sx={{ color: 'error.main' }} onClick={() => void deleteEntry(entry)}>{t('ui:directoryMenu.delete')}</MenuItem>,
           ];
         })()}

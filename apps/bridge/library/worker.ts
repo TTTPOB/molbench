@@ -138,11 +138,11 @@ async function dispatch(message: WorkerRequest): Promise<unknown> {
       let extracted: LibraryExtract;
       try { extracted = await extractLibraryEntry(message.bytes, path); }
       catch (error) {
-        const { code } = businessErrorData(error, 'LIBRARY_EXTRACTION_FAILED');
+        const failure = businessErrorData(error, 'LIBRARY_EXTRACTION_FAILED');
         // Parsing failures belong to this file. SQLite failures must still reject the operation.
-        store.write(message.rootId, path, message.size, message.mtimeMs, { errorCode: code });
+        store.write(message.rootId, path, message.size, message.mtimeMs, { errorCode: failure.code });
         invalidate(message.rootId);
-        return { status: 'failed', code } satisfies LibraryUploadReply;
+        return { status: 'failed', ...failure } satisfies LibraryUploadReply;
       }
       store.write(message.rootId, path, message.size, message.mtimeMs, extracted);
       invalidate(message.rootId);

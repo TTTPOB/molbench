@@ -1160,6 +1160,7 @@ export type Envelope = {
   attachments: (Attachment)[];
   document?: Document | null;
   recovery?: RecoveryState;
+  baselineDraftDismissed?: boolean;
   history: History;
 };
 

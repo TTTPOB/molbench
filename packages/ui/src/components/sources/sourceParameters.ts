@@ -1,15 +1,15 @@
 import { createContext, useContext, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { Dispatch, SetStateAction } from 'react';
 import { isEqual } from 'lodash-es';
-import { useWorkbenchView } from '../WorkbenchViewContext';
+import { useTaskDraftActions } from '../WorkbenchViewContext';
 import useLatestCallback from '../../hooks/useLatestCallback';
 
 export const SourceParametersContext = createContext<{ targetSourceId: number | null; method: string; inputIds: number[]; onError: (error: unknown) => void } | null>(null);
 
 /** Local prediction is disposable; parameter keys are the request builder's keys. */
 export function useTaskParameter<Value>(key: string, initial: Value | (() => Value), section: 'formValues' | 'parameters' = 'formValues'): [Value, Dispatch<SetStateAction<Value>>] {
-  const view = useWorkbenchView(), scope = useContext(SourceParametersContext);
-  const task = useSyncExternalStore(view.subscribeTaskDraft ?? (() => () => {}), view.getTaskDraft ?? (() => null));
+  const taskDraft = useTaskDraftActions(), scope = useContext(SourceParametersContext);
+  const task = useSyncExternalStore(taskDraft.subscribeTaskDraft, taskDraft.getTaskDraft);
   const ownTask = task?.targetSourceId === scope?.targetSourceId && task?.method === scope?.method ? task : null;
   const fields = section === 'parameters' ? ownTask?.parameters : ownTask?.parameters.formValues;
   const saved = key === 'inputIds' ? ownTask?.inputIds as Value | undefined
@@ -25,10 +25,10 @@ export function useTaskParameter<Value>(key: string, initial: Value | (() => Val
     const next = typeof action === 'function' ? (action as (value: Value) => Value)(previous) : action;
     if (isEqual(previous, next)) return;
     current.current = next; setValue(next);
-    if (!scope || !view.updateTaskDraft) return;
+    if (!scope) return;
     pending.current += 1;
-    void view.updateTaskDraft({ targetSourceId: scope.targetSourceId, method: scope.method,
-      inputIds: key === 'inputIds' ? (next as (number | null)[]).filter((id): id is number => id !== null) : view.getTaskDraft() ? undefined : scope.inputIds,
+    void taskDraft.updateTaskDraft({ targetSourceId: scope.targetSourceId, method: scope.method,
+      inputIds: key === 'inputIds' ? (next as (number | null)[]).filter((id): id is number => id !== null) : taskDraft.getTaskDraft() ? undefined : scope.inputIds,
       parameters: key === 'inputIds' ? {} : section === 'parameters' ? { [key]: next } : { formValues: { [key]: next } } })
       .catch(error => { current.current = previous; setValue(previous); scope.onError(error); })
       .finally(() => { pending.current -= 1; });

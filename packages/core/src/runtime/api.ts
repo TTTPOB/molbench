@@ -1,8 +1,8 @@
-import { validateSourceCuts } from '../document/projectEnvelope.ts';
+import { validateSourceCuts } from '../document/projectModel.ts';
 import { readAlgorithmJson, readAlgorithmError } from '@molbench/utils/error2String';
 import { moleculeRecord, recordMolecule } from '@molbench/utils/sequenceRecord';
 import { hasSequence } from '@molbench/utils/sequenceValidation';
-import { withDisambiguatedAnnotationIds } from '../document/editAdapter.ts';
+import { withDisambiguatedAnnotationIds } from '../document/sequenceData.ts';
 import { businessError, algorithmPolicyError } from '@molbench/protocol/errors';
 import type { GatewaySitesResponse, Molecule, AlignSangerResponse, DuplexEndsResponse, MoleculeProductsResponse, PrimerBindingsResponse, PrimerBindingsBatchResponse, PrimerDesignResponse, PrimerDetailsResponse, ThermodynamicResult } from '@molbench/protocol/schema';
 

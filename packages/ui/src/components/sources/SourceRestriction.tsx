@@ -1,18 +1,18 @@
+import { useProjectSelector } from '../WorkbenchViewContext';
 import { useTaskParameter } from './sourceParameters';
 import { useTranslation } from '@molbench/i18n';
 import React from 'react';
-import type { ProjectSnapshotData } from '@molbench/core/sequenceProjection';
-import type { ValidatedProject } from '@molbench/core/document/projectEnvelope';
+import type { ValidatedProject } from '@molbench/core/document/projectModel';
 import type { NewSourceDraft } from '@molbench/core/operations/materialRequests';
-import type { WorkbenchView } from '../WorkbenchViewContext';
+import type { PreviewOperation } from './sourcePreview';
 
 interface Props {
   source: ValidatedProject['strategy']['sources'][number] | NewSourceDraft;
   requestStatus: React.ComponentProps<typeof SubmitButtonBackendAPI>['requestStatus'];
-  previewOperation: WorkbenchView['previewOperation'];
+  previewOperation: PreviewOperation;
 }
 
-import { shallowEqual, useSelector } from 'react-redux';
+import { shallowEqual } from 'react-redux';
 
 import EnzymeSelect from '../form/EnzymeSelect';
 import SubmitButtonBackendAPI from '../form/SubmitButtonBackendAPI';
@@ -24,7 +24,7 @@ function SourceRestriction({ source, requestStatus, previewOperation }: Props) {
   const { t } = useTranslation('ui');
   const { id: sourceId } = source;
   const [enzymes, setEnzymes] = useTaskParameter<string[]>('enzymes', []);
-  const inputSequences = useSelector((state: { cloning: ProjectSnapshotData }) => source.input.flatMap(ref => state.cloning.sequences.filter(sequence => sequence.id === ref.sequence)), shallowEqual);
+  const inputSequences = useProjectSelector(cloning => source.input.flatMap(ref => cloning.sequences.filter(sequence => sequence.id === ref.sequence)), shallowEqual);
 
   const onSubmit = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();

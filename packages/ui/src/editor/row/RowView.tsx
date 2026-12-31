@@ -11,9 +11,9 @@ import type { RequestedFacts } from '../../background/index.ts';
 import { layoutRowsToWidth, rowEdgePadding, visibleRows, type RowBandSpace, type RowIndex } from '@molbench/core/editor/rowLayout';
 import { hitRowBoundary } from '@molbench/core/editor/hitTest';
 import { selectionForKey, selectionAnchor, selectionFocus, selectionFromAnchor, selectionIncludingLocation, selectionIncludingCleavage, type SelectionGeometry, type CanonicalAnnotationIntent } from '@molbench/core/editor/interactions';
-import { defaultRowDisplay, type Analysis, type Content, type Rect, type RowCamera, type RowDisplay, type FrozenTranslations, type Metrics, type PrimerPaints, type MapHighlight, type SourceColorRun } from '@molbench/core/editor/types';
+import { defaultRowDisplay, type Analysis, type Content, type Rect, type RowCamera, type RowDisplay, type Metrics, type PrimerPaints, type MapHighlight, type SourceColorRun } from '@molbench/core/editor/types';
 import type { AnalysisSettings } from '@molbench/core/editor/analysis';
-import type { SearchHit } from '@molbench/core/editor/search';
+import type { SearchHit } from '@molbench/core/sequenceSearch';
 import { RowScene } from './RowScene.tsx';
 import useSettledSize, { useSettledLayoutValue } from '../../hooks/useSettledSize';
 import LayoutSkeleton from '../../components/LayoutSkeleton';
@@ -24,10 +24,10 @@ import RowUnderlay from './RowUnderlay.tsx';
 import { createRowMetrics } from './mainRowMetrics.ts';
 import useFontVersion from '../../hooks/useFontVersion';
 
-// Keep an already readable target stable; leave context on both sides after a jump.
-function revealScroll(scroll:number,size:number,start:number,end:number){
+// Explicit jumps center even a visible hit; typing and peer gestures only reveal.
+function revealScroll(scroll:number,size:number,start:number,end:number,center:boolean){
   const margin=Math.min(rowEdgePadding, Math.max(0,(size-(end-start))/2));
-  return start-margin<scroll||end+margin>scroll+size ? Math.round((start+end-size)/2) : scroll;
+  return center||start-margin<scroll||end+margin>scroll+size ? Math.round((start+end-size)/2) : scroll;
 }
 
 const isNativeControl=(target:EventTarget|null)=>target instanceof Element&&!!target.closest('input,textarea,select,button,[contenteditable="true"]');
@@ -47,10 +47,10 @@ export function isRestoredRowScroll(target: EventTarget) {
 
 /** Viewport-local input anchor; the native input layer owns its visible focus bounds. */
 export type RowInputSlot = { readonly caret:Rect|null; readonly metrics:Metrics; readonly onNavigateKeyDown:(event:React.KeyboardEvent<HTMLTextAreaElement>)=>void };
-export type RowViewProps={molecule:SequencedMolecule;viewKind?:'sequence'|'linear';translations?:FrozenTranslations;primerDisplayProjection?:PrimerPaints;windowRanges?:Span[];columns?:number;minimumColumns?:number;maximumColumns?:number;full?:boolean;selectionHandles?:boolean;height?:number|'fill';renderInput?:(slot:RowInputSlot)=>React.ReactNode;onFocusRequest?:()=>void;onClearAnnotationFocus?:()=>void;onInteractionStart?:()=>void;onSelectionPendingChange?:(pending:boolean,cancelled?:boolean)=>void;onAnnotationSelect?:(intent:CanonicalAnnotationIntent)=>void;onAnnotationEdit?:(intent:CanonicalAnnotationIntent)=>void;onAnnotationContextMenu?:(intent:CanonicalAnnotationIntent,event:React.MouseEvent)=>void;onBackgroundContextMenu?:(boundary:Boundary,event:React.MouseEvent<HTMLDivElement>)=>void;
-  cleavage?:FragmentEndpoint;fragment?:FragmentSelection;agentFragment?:FragmentSelection;selection?:Location|null;agentSelection?:Location|null;activeEnd?:SelectionGeometry['activeEnd'];onSelectionChange?:(selection:Location|null,activeEnd?:SelectionGeometry['activeEnd'],intent?:'user'|'projection',held?:boolean)=>void;onCopy?:(event:React.ClipboardEvent)=>void;axisLabel?:(position:number)=>number|string;ariaLabel:string;restrictionSiteHeight?:number;analysis?:Analysis;analysisLayers?:readonly (RequestedFacts<readonly unknown[]>|undefined)[];settings?:AnalysisSettings;display?:RowDisplay;fontSize?:number;baseSpacing?:number;searchHits?:readonly SearchHit[];highlights?:readonly MapHighlight[];sourceColors?:readonly SourceColorRun[];getReveal?:(includeApplied:boolean)=>Boundary|null;onRevealApplied?:()=>void;camera?:Readonly<Partial<RowCamera>>;onCameraChange?:(camera:RowCamera,intent:'user'|'projection'|'correction')=>void};
+export type RowViewProps={focusedCutsite?:string|null;molecule:SequencedMolecule;viewKind?:'sequence'|'linear';primerDisplayProjection?:PrimerPaints;windowRanges?:Span[];centerWindow?:boolean;columns?:number;minimumColumns?:number;maximumColumns?:number;full?:boolean;selectionHandles?:boolean;height?:number|'fill';renderInput?:(slot:RowInputSlot)=>React.ReactNode;onFocusRequest?:()=>void;onClearAnnotationFocus?:()=>void;onInteractionStart?:()=>void;onSelectionPendingChange?:(pending:boolean,cancelled?:boolean)=>void;onAnnotationSelect?:(intent:CanonicalAnnotationIntent)=>void;onAnnotationEdit?:(intent:CanonicalAnnotationIntent)=>void;onAnnotationContextMenu?:(intent:CanonicalAnnotationIntent,event:React.MouseEvent)=>void;onBackgroundContextMenu?:(boundary:Boundary,event:React.MouseEvent<HTMLDivElement>)=>void;
+  cleavage?:FragmentEndpoint;fragment?:FragmentSelection;agentFragment?:FragmentSelection;selection?:Location|null;agentSelection?:Location|null;activeEnd?:SelectionGeometry['activeEnd'];onSelectionChange?:(selection:Location|null,activeEnd?:SelectionGeometry['activeEnd'],intent?:'user'|'projection',held?:boolean)=>void;onCopy?:(event:React.ClipboardEvent)=>void;axisLabel?:(position:number)=>number|string;ariaLabel:string;restrictionSiteHeight?:number;analysis?:Analysis;analysisLayers?:readonly (RequestedFacts<readonly unknown[]>|undefined)[];settings?:AnalysisSettings;display?:RowDisplay;fontSize?:number;baseSpacing?:number;searchHits?:readonly SearchHit[];highlights?:readonly MapHighlight[];sourceColors?:readonly SourceColorRun[];centerReveal?:boolean;getReveal?:(includeApplied:boolean)=>Boundary|null;onRevealApplied?:()=>void;camera?:Readonly<Partial<RowCamera>>;onCameraChange?:(camera:RowCamera,intent:'user'|'projection'|'correction')=>void};
 export default function RowView(props:RowViewProps) {
-  const {molecule,translations,primerDisplayProjection,windowRanges,columns,minimumColumns,maximumColumns,full=false,selectionHandles=!full,height=270,renderInput,onFocusRequest,onClearAnnotationFocus,onInteractionStart,onSelectionPendingChange,onAnnotationSelect,onAnnotationEdit,onAnnotationContextMenu,onBackgroundContextMenu,selection:controlled,agentSelection,activeEnd:controlledActiveEnd,onSelectionChange,onCopy,axisLabel,ariaLabel,restrictionSiteHeight=0,analysis:resolvedAnalysis,settings,display=defaultRowDisplay,fontSize=14,baseSpacing=12,searchHits,getReveal,onRevealApplied,camera,onCameraChange}=props;
+  const {molecule,primerDisplayProjection,windowRanges,columns,minimumColumns,maximumColumns,full=false,selectionHandles=!full,height=270,renderInput,onFocusRequest,onClearAnnotationFocus,onInteractionStart,onSelectionPendingChange,onAnnotationSelect,onAnnotationEdit,onAnnotationContextMenu,onBackgroundContextMenu,selection:controlled,agentSelection,activeEnd:controlledActiveEnd,onSelectionChange,onCopy,axisLabel,ariaLabel,restrictionSiteHeight=0,analysis:resolvedAnalysis,settings,display=defaultRowDisplay,fontSize=14,baseSpacing=12,searchHits,getReveal,onRevealApplied,camera,onCameraChange}=props;
   const viewport=React.useRef<HTMLDivElement>(null),derive=React.useMemo(()=>createEffectiveContent(),[]);
   // Full read-only maps derive height from content and do not own a scrolling camera.
   const {width:measuredWidth,height:viewportHeight,pending:sizePending}=useSettledSize(viewport,'both',undefined,!full);
@@ -62,7 +62,7 @@ export default function RowView(props:RowViewProps) {
   const width=measuredWidth||800,viewportReady=measuredWidth>0&&viewportHeight>0;
   const [scrollTop,setScrollTop]=React.useState(0),[scrollLeft,setScrollLeft]=React.useState(0),[local,setLocal]=React.useState<Location|null>(null);
   const fontVersion=useFontVersion();
-  const [hoveredCutsite,setHoveredCutsite]=React.useState<string|null>(null),[selectedCutsite,setActiveCutsite]=React.useState<string|null>(null),[hoveredRow,setHoveredRow]=React.useState<number|null>(null);
+  const [hoveredCutsite,setHoveredCutsite]=React.useState<string|null>(null),[localCutsite,setActiveCutsite]=React.useState<string|null>(null),[hoveredRow,setHoveredRow]=React.useState<number|null>(null);
   const [localActiveEnd,setLocalActiveEnd]=React.useState<SelectionGeometry['activeEnd']>('end');
   const selected=controlled===undefined?local:controlled,activeEnd=controlled===undefined?localActiveEnd:controlledActiveEnd;
   const isControlled=controlled!==undefined;
@@ -78,16 +78,18 @@ export default function RowView(props:RowViewProps) {
 
   const metrics=React.useMemo(()=>createRowMetrics(fontSize,displayedSpacing,fontVersion),[fontVersion,fontSize,displayedSpacing]);
   const content=React.useMemo(()=>resolvedAnalysis?.content??derive(molecule),[resolvedAnalysis,derive,molecule]);
-  const localFacts=useBackgroundRowAnalysis(content,translations,primerDisplayProjection,settings,true,resolvedAnalysis);
+  const localFacts=useBackgroundRowAnalysis(content,primerDisplayProjection,settings,true,resolvedAnalysis);
   const {analysis}=localFacts;
   const analysisLayers=props.analysisLayers??(resolvedAnalysis?[]:[display.translations?localFacts.translations:undefined,localFacts.cutsites,localFacts.orfs]);
+  const localFocus=props.focusedCutsite===undefined;
+  const selectedCutsite=localFocus?localCutsite:props.focusedCutsite;
   const selectedCut=analysis.cutsites.find(site=>String(site.annotation.id)===selectedCutsite),cutBoundary=selected?.parts.length===1?selected.parts[0].boundary?.position:undefined;
   const activeCutsite=cutBoundary!==undefined&&selectedCut&&[selectedCut.top,selectedCut.bottom,selectedCut.upstreamTop,selectedCut.upstreamBottom].some(boundary=>boundary?.position===cutBoundary)?selectedCutsite:null;
   const analysisPending=analysisLayers.some(layer=>layer?.phase==='pending');
   const hasLayerPaint=analysisLayers.some(layer=>layer?.phase==='ready'&&layer.value.length>0);
   const layoutWidth=columns===undefined?width:0;
   const layout=React.useMemo(()=>({metrics,width:layoutWidth,display,options:{columns,minimumColumns,maximumColumns,
-    windows:windowRanges,restrictionSiteHeight,viewKind:props.viewKind}}),[metrics,layoutWidth,display,columns,minimumColumns,maximumColumns,windowRanges,restrictionSiteHeight,props.viewKind]);
+    windows:windowRanges,centerWindow:props.centerWindow,restrictionSiteHeight,viewKind:props.viewKind}}),[metrics,layoutWidth,display,columns,minimumColumns,maximumColumns,windowRanges,props.centerWindow,restrictionSiteHeight,props.viewKind]);
   // A horizontal scrollbar changes viewport height, not the row grid.
   const grid = [layoutWidth, columns, minimumColumns, maximumColumns, displayedSpacing, fontSize, props.viewKind].join(':');
   // Keep the borrowed space through subsequent scrolls, which publish a new camera object.
@@ -107,7 +109,7 @@ export default function RowView(props:RowViewProps) {
     if(settledBands.current) paneSpace.set(camera,settledBands.current);
     else if(!analysisPending) paneSpace.delete(camera);
   },[camera,index,layoutPending,analysisPending,viewportReady]);
-  const worldOffset=full?0:Math.max(0,(width-index.width)/2);
+  const worldOffset=full&&!props.centerWindow?0:Math.max(0,(width-index.width)/2);
   const inlineOrigin=full?0:Math.min(Math.max(0,index.width-width),Math.max(0,index.left-index.edgePadding));
   const windowHeight=height==='fill'?viewportHeight:height;
   const rows=React.useMemo(()=>full?index.rows:visibleRows(index,scrollTop,windowHeight),[full,index,scrollTop,windowHeight]);
@@ -177,7 +179,7 @@ export default function RowView(props:RowViewProps) {
     projectedCamera.current={camera,worldY:cameraWorldY,charWidth,inlineOrigin,top:box.top,width:box.width,height:box.height,scrollTop:element.scrollTop};
     scheduleCamera('projection');
   },[full,index,camera,cameraBase,cameraWorldY,charWidth,inlineOrigin,width,viewportHeight,viewportReady,layoutPending,scheduleCamera]);
-  const revealBoundary=React.useCallback((value:number,span?:Span)=>{
+  const revealBoundary=React.useCallback((value:number,span?:Span,center=false)=>{
     const element=viewport.current;if(!element||full)return false;const position=content.circular&&content.length&&(value<0||value>content.length)?(value%content.length+content.length)%content.length:value;
     const row=index.rows.find(item=>position>=item.sourceSpan.start&&(position<item.sourceSpan.end||position===index.length&&item.sourceSpan.end===index.length));if(!row)return false;
     // Read one viewport snapshot before either scroll write can invalidate its layout.
@@ -198,8 +200,8 @@ export default function RowView(props:RowViewProps) {
       }
     }
     const top=first.top+first.sequenceTop,bottom=last.top+last.reverseBottom;
-    const targetTop=revealScroll(previous,height,top,bottom);
-    const targetLeft=revealScroll(previousLeft,width,left,right);
+    const targetTop=revealScroll(previous,height,top,bottom,center);
+    const targetLeft=revealScroll(previousLeft,width,left,right,center);
     if(targetTop!==previous)element.scrollTop=targetTop;
     if(targetLeft!==previousLeft)element.scrollLeft=targetLeft;
     if(element.scrollTop!==previous||element.scrollLeft!==previousLeft){
@@ -223,11 +225,15 @@ export default function RowView(props:RowViewProps) {
     // Peer navigation scrolls and renders its virtual rows in this layout commit, before paint.
     // The source pane is excluded by its owner; its pressed hit target stays untouched.
     const span=selected?.parts.length===1?selected.parts[0].span:undefined;
-    if(revealBoundary(pending.position,span)){lastReveal.current=getReveal;onRevealApplied?.();}
-  },[getReveal,revealBoundary,viewportReady,layoutPending,onRevealApplied,selected]);
+    if(revealBoundary(pending.position,span,props.centerReveal)){lastReveal.current=getReveal;onRevealApplied?.();}
+  },[getReveal,revealBoundary,viewportReady,layoutPending,onRevealApplied,selected,props.centerReveal]);
   const focusRow=React.useCallback(()=>{if(onFocusRequest)onFocusRequest();else viewport.current?.focus({preventScroll:true});},[onFocusRequest]);
+  const annotationMenu=React.useCallback<NonNullable<RowViewProps['onAnnotationContextMenu']>>((intent,event)=>{
+    focusRow();
+    onAnnotationContextMenu?.(intent,event);
+  },[focusRow,onAnnotationContextMenu]);
   const annotationSelection=React.useRef({selected,activeEnd});annotationSelection.current={selected,activeEnd};
-  const selectAnnotation=React.useCallback((intent:CanonicalAnnotationIntent)=>{setActiveCutsite(intent.ref.collection==='cutsites'?String(intent.ref.annotation.id):null);if(onAnnotationSelect)onAnnotationSelect(intent);else {const {selected,activeEnd}=annotationSelection.current;const value=intent.additive&&intent.cleavage?selectionIncludingCleavage({location:selected,boundary:selected?.parts[0]?.boundary??null,activeEnd},intent.cleavage,{length:content.length,circular:content.circular}):intent.additive?selectionIncludingLocation({location:selected,boundary:selected?.parts[0]?.boundary??null,activeEnd},intent.location,{length:content.length,circular:content.circular}):{location:intent.location,activeEnd:'end' as const};if(value.location)select(value.location,value.activeEnd);}focusRow();},[select,focusRow,onAnnotationSelect,content]);
+  const selectAnnotation=React.useCallback((intent:CanonicalAnnotationIntent)=>{if(localFocus)setActiveCutsite(intent.ref.collection==='cutsites'?String(intent.ref.annotation.id):null);if(onAnnotationSelect)onAnnotationSelect(intent);else {const {selected,activeEnd}=annotationSelection.current;const value=intent.additive&&intent.cleavage?selectionIncludingCleavage({location:selected,boundary:selected?.parts[0]?.boundary??null,activeEnd},intent.cleavage,{length:content.length,circular:content.circular}):intent.additive?selectionIncludingLocation({location:selected,boundary:selected?.parts[0]?.boundary??null,activeEnd},intent.location,{length:content.length,circular:content.circular}):{location:intent.location,activeEnd:'end' as const};if(value.location)select(value.location,value.activeEnd);}focusRow();},[select,focusRow,onAnnotationSelect,content,localFocus]);
   const point=React.useCallback((element:HTMLDivElement,clientX:number,clientY:number,rect=element.getBoundingClientRect())=>{
     return hitRowBoundary(index,{x:clientX-rect.left+element.scrollLeft-worldOffset,y:clientY-rect.top+element.scrollTop}).position;
   },[index,worldOffset]);
@@ -285,7 +291,7 @@ export default function RowView(props:RowViewProps) {
   };
   const caret=inputRow&&inputPosition!==undefined?{x:index.left+(inputPosition-inputRow.sourceSpan.start)*metrics.charWidth,y:inputRow.top+inputRow.sequenceY-metrics.fontSize/2,width:metrics.charWidth,height:metrics.fontSize}:null;
   const inputCaret=caret?{...caret,x:worldOffset+caret.x-scrollLeft,y:caret.y-scrollTop}:null;
-  const scene=<div ref={viewport} tabIndex={0} role="region" aria-busy={analysisPending || layoutPending} aria-label={ariaLabel} data-canonical-row="true" data-editor-interaction-root={renderInput?undefined:true} data-bases-per-row={index.columns} onCopy={onCopy} onKeyDown={key} onContextMenu={event=>{if(isNativeControl(event.target))return;if(onBackgroundContextMenu){event.preventDefault();event.stopPropagation();onBackgroundContextMenu({position:point(event.currentTarget,event.clientX,event.clientY)},event);}}}
+  const scene=<div ref={viewport} tabIndex={0} role="region" aria-busy={analysisPending || layoutPending} aria-label={ariaLabel} data-canonical-row="true" data-editor-interaction-root={renderInput?undefined:true} data-bases-per-row={index.columns} onCopy={onCopy} onKeyDown={key} onContextMenu={event=>{if(event.shiftKey||isNativeControl(event.target))return;if(onBackgroundContextMenu){event.preventDefault();event.stopPropagation();focusRow();onBackgroundContextMenu({position:point(event.currentTarget,event.clientX,event.clientY)},event);}}}
     onPointerDownCapture={event=>{startingPointer.current=event.button===0&&!isNativeControl(event.target)?event.nativeEvent:null;}}
     onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={()=>stopDrag()} onLostPointerCapture={()=>stopDrag()} onPointerLeave={()=>{if(hoveredRow!==null)setHoveredRow(null);}}
     onScroll={event=>{
@@ -305,8 +311,8 @@ export default function RowView(props:RowViewProps) {
     <div data-testid="sequence-paint-envelope" style={{position:'relative',height:index.height,width:index.width,marginLeft:worldOffset}}>
       {!full&&<RowUnderlay index={index} rows={rows} selection={selected} hoveredRow={hoveredRow} hoveredCutsite={hoveredCutsite} activeCutsite={activeCutsite}/>}
       {!!props.highlights?.length&&<RowHighlights index={index} rows={rows} highlights={props.highlights}/>}
-      {rows.map(row=><RowScene key={row.number} row={row} index={index} viewKind={props.viewKind} sourceColors={props.sourceColors} onAnnotation={selectAnnotation} onAnnotationEdit={onAnnotationEdit} onAnnotationContextMenu={onAnnotationContextMenu} onCutsiteHover={setHoveredCutsite} axisLabel={axisLabel}/>)}
-      <RowOverlay onAnnotationSelect={selectAnnotation} fragment={props.fragment} agentFragment={props.agentFragment} handles={selectionHandles} agentSelection={agentSelection} index={index} rows={rows} selection={selected} length={content.length} circular={content.circular} isProtein={content.molecule.isProtein} searchHits={content.molecule.noSequence?undefined:searchHits} hoveredCutsite={hoveredCutsite} activeCutsite={activeCutsite} onCutsiteHover={setHoveredCutsite}/>
+      {rows.map(row=><RowScene key={row.number} row={row} index={index} viewKind={props.viewKind} sourceColors={props.sourceColors} onAnnotation={selectAnnotation} onAnnotationEdit={onAnnotationEdit} onAnnotationContextMenu={onAnnotationContextMenu?annotationMenu:undefined} onCutsiteHover={setHoveredCutsite} axisLabel={axisLabel}/>)}
+      <RowOverlay onAnnotationContextMenu={onAnnotationContextMenu?annotationMenu:undefined} onAnnotationSelect={selectAnnotation} fragment={props.fragment} agentFragment={props.agentFragment} handles={selectionHandles} agentSelection={agentSelection} index={index} rows={rows} selection={selected} length={content.length} circular={content.circular} isProtein={content.molecule.isProtein} searchHits={content.molecule.noSequence?undefined:searchHits} hoveredCutsite={hoveredCutsite} activeCutsite={activeCutsite} onCutsiteHover={setHoveredCutsite}/>
     </div>
   </div>;
   return <div data-editor-interaction-root={renderInput?true:undefined} style={{position:'relative',width:'100%',height:full?undefined:height==='fill'?'100%':height}}>

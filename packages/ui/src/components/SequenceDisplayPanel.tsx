@@ -3,12 +3,12 @@ import useSettledSize from '../hooks/useSettledSize';
 import LayoutSkeleton from './LayoutSkeleton';
 import { useSequenceAnalysis } from '../editor/SequenceAnalysisContext';
 import MapView, { type MapViewProps } from './MapView';
-import { useWorkbenchView } from './WorkbenchViewContext';
+import { useDocumentViewport } from './WorkbenchViewContext';
 
 type DisplayPanelProps<Props extends MapViewProps> = Props & { displayToolbar?: React.ReactElement | null };
 
 function DisplayPanel<Props extends MapViewProps>({ displayToolbar, ...props }: DisplayPanelProps<Props>) {
-  const { getDocumentViewState } = useWorkbenchView();
+  const { getDocumentViewState } = useDocumentViewport();
   const documentViewState = getDocumentViewState();
   const frame = useSequenceAnalysis();
   const sequenceId = frame.phase === 'ready' ? frame.source.sequenceId : null;

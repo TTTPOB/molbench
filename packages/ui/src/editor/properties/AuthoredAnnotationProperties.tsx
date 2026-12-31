@@ -8,17 +8,16 @@ import EditOutlined from '@mui/icons-material/EditOutlined';
 import Visibility from '@mui/icons-material/Visibility';
 import VisibilityOff from '@mui/icons-material/VisibilityOff';
 import { errorDisplayMessage, useTranslation } from '@molbench/i18n';
-import type { Annotation, Primer } from '@molbench/protocol/schema';
-import { useSelector } from 'react-redux';
-import { manualPrimerSequence } from '@molbench/utils/manualPrimer';
+import type { Annotation } from '@molbench/protocol/schema';
+import { AnnotationMenuItems } from '../AnnotationMenuItems';
+import { manualPrimerSequence, physicalPrimerSequence } from '@molbench/utils/manualPrimer';
 import { resolvePrimerSelection } from '@molbench/utils/primerSelection';
 import type { ViewSelection } from '@molbench/core/editor/viewTypes';
 import { annotationColor } from '@molbench/core/editor/annotationColor';
-import { businessError } from '@molbench/protocol/errors';
-import { locationEnvelope } from '@molbench/utils/coordinates';
-import { useWorkbenchView } from '../../components/WorkbenchViewContext';
+import { activateAnnotation, annotationTarget } from '../annotationHit';
+import { useProjectSelector, useDocumentViewport, useEditorChanges, useEditorSourceView } from '../../components/WorkbenchViewContext';
 import { useSequenceAnalysis, type SequenceAnalysis } from '../SequenceAnalysisContext';
-import { useEditorContextMenu } from '../EditorContextMenu';
+import { useAnnotationEditor } from '../useAnnotationEditor';
 import PropertyTable, { type PropertyTableColumn, type PropertyTableChecks, type PropertyTableReadingState } from './PropertyTable';
 import DuplicateAnnotationDialog from './DuplicateAnnotationDialog';
 import { annotationPropertyId, annotationPropertyLocation, annotationPropertyName, annotationPropertySize } from './annotationPropertyData';
@@ -49,52 +48,39 @@ export default function AuthoredAnnotationProperties({ readOnly, collection, rea
 function Annotations({ frame, ...props }: AuthoredAnnotationPropertiesProps & { frame: ReadyAnalysis }) {
   const { readOnly, collection, readingState, checks } = props;
   const { t } = useTranslation();
-  const view = useWorkbenchView(), owner = view.getDocumentViewState();
-  const { setAnnotationsHidden } = view;
-  const editable = !readOnly && !!view.getRecordEditorEdit();
+  const owner = useDocumentViewport().getDocumentViewState();
+  const { setAnnotationsHidden } = useEditorChanges();
+  const { getEditorSelection } = useEditorSourceView();
   const { molecule, sequenceId } = frame.source;
   const records = frame.analysis.content[collection];
-  const primers = useSelector((state: { cloning: { primers: readonly Primer[] } }) => state.cloning.primers);
+  const primers = useProjectSelector(cloning => cloning.primers);
   const paints = useMemo(() => new Map(frame.analysis.primers.map(item => [item.annotation.id, item.paint])), [frame.analysis.primers]);
   const bases = useCallback((annotation: Annotation) => manualPrimerSequence(annotation, molecule, { primers }), [molecule, primers]);
   const context = useMemo(() => ({ length: frame.analysis.content.sequence.length, circular: frame.analysis.content.circular }), [frame.analysis.content]);
   const [error, setError] = useState(''), [busy, setBusy] = useState(false);
   const [deduplicating, setDeduplicating] = useState(false);
   const identity = useMemo(() => collection === 'primers' ? (annotation: Annotation) => JSON.stringify([annotation.primerId ?? null, bases(annotation)]) : undefined, [collection, bases]);
-  const menu = useEditorContextMenu(() => ({ ...frame.source, selection: view.getEditorSelection(), readOnly }));
+  const editor = useAnnotationEditor(() => ({ ...frame.source, selection: getEditorSelection(), readOnly }));
   const perform = useCallback(async (action: () => Promise<unknown>) => {
     setBusy(true); setError('');
     try { await action(); return true; }
     catch (cause) { setError(errorDisplayMessage(cause)); return false; }
     finally { setBusy(false); }
   }, []);
-  const remove = useCallback((chosen: readonly Annotation[]) => perform(async () => {
-    const submit = view.getRecordEditorEdit();
-    if (!submit) throw new Error(t('ui:featureEditor.failed'));
-    const ids = chosen.map(annotation => { if (annotation.id == null) throw businessError('INVALID_ANNOTATIONS'); return annotation.id; });
-    const accepted = await submit({ targetId: sequenceId, baseSequenceData: molecule, events: [{ kind: 'annotations', collection, add: [], update: [], remove: ids }] });
-    if (!accepted) throw new Error(t('ui:featureEditor.failed'));
-  }), [perform, view, sequenceId, molecule, collection, t]);
-  const edit = (annotation: Annotation) => {
-    if (annotation.id != null) menu.editAnnotation({ ref: { sequenceId, collection, id: annotation.id }, annotation: collection === 'primers' ? { ...annotation, bases: bases(annotation) } : annotation });
-  };
+  const reason = editor.creationReason(editor.snapshot(), collection);
+  const editable = !reason;
+  const targetFor = (annotation: Annotation) => annotationTarget(frame.source, collection, annotation);
+  const remove = (chosen: readonly Annotation[]) => perform(() => editor.removeAnnotations(chosen.map(targetFor)));
+  const edit = (annotation: Annotation) => editor.editAnnotation(targetFor(collection === 'primers' ? { ...annotation, bases: bases(annotation) } : annotation));
   const activate = (annotation: Annotation) => {
-    if (!owner || annotation.id == null) return;
-    const location = annotation.location, boundary = location?.parts[0]?.boundary;
-    const target = collection === 'primers' ? resolvePrimerSelection(annotation, paints.get(annotation.id), context) : null;
-    if (target && !target.span) { setError(target.message); return; }
-    const span = target ? target.span : location ? locationEnvelope(location, context) : null;
-    const selection: ViewSelection | undefined = boundary ? { sequenceId, location: null, boundary }
-      : span ? { sequenceId, location: { operator: 'join', parts: [{ span, strand: 0 }] }, boundary: null, activeEnd: 'end' } : undefined;
-    owner.focusAnnotation({ sequenceId, collection, id: annotation.id }, { selection });
-    if (selection) owner.navigate(selection, { edge: 'start', sourcePaneId: null });
+    if (owner) activateAnnotation(owner, targetFor(annotation), { paint: paints.get(annotation.id), reportError: setError, navigation: { edge: 'start', sourcePaneId: null } });
   };
   const columns = useMemo<PropertyTableColumn<Annotation>[]>(() => [
     { id: 'name', label: t('ove:name'), copyHeader: 'Name', width: 164, value: annotation => annotation.name ?? null,
       render: annotation => <span title={collection === 'primers' ? [annotation.name, paints.get(annotation.id)?.message].filter(Boolean).join('\n') : undefined} style={{ display: 'flex', alignItems: 'center' }}><IconButton size="small" aria-label={t('ove:showAnnotation', { name: annotationPropertyName(annotation) })}
         aria-pressed={!annotation.molbench_hidden} disabled={!editable || !setAnnotationsHidden} aria-disabled={busy || undefined}
         onDoubleClick={event => event.stopPropagation()}
-        onClick={event => { event.stopPropagation(); if (busy || !setAnnotationsHidden) return; const id = annotation.id; if (id != null) void perform(() => setAnnotationsHidden([id], annotation.molbench_hidden !== true)); }}>
+        onClick={event => { event.stopPropagation(); if (busy || !setAnnotationsHidden) return; const id = annotation.id; if (id != null) void perform(() => setAnnotationsHidden(frame.source, [{ collection, id }], annotation.molbench_hidden !== true)); }}>
         {annotation.molbench_hidden ? <VisibilityOff fontSize="small" /> : <Visibility fontSize="small" />}</IconButton>
         <CompactName variant="inherit" name={annotationPropertyName(annotation)} /></span> },
     { id: 'location', label: t(collection === 'primers' ? 'ui:recordedLocation' : 'ui:propertyTable.location'), copyHeader: 'Location', value: annotation => annotationPropertyLocation(annotation, context), width: 94,
@@ -105,11 +91,14 @@ function Annotations({ frame, ...props }: AuthoredAnnotationPropertiesProps & { 
     { id: 'color', label: t('ove:color'), copyHeader: 'Color', value: (annotation: Annotation) => annotationColor(annotation), width: 100,
       render: (annotation: Annotation) => { const color = annotationColor(annotation); return <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}><span aria-hidden="true" style={{ width: 14, height: 14, flexShrink: 0, backgroundColor: color, border: '1px solid rgba(0, 0, 0, 0.23)' }} />{color}</span>; } }]),
     { id: 'strand', label: t('ove:strand'), copyHeader: 'Strand', numeric: true, value: annotation => annotation.location ? [...new Set(annotation.location.parts.map(part => part.strand))].join(', ') : null, width: 100 },
-  ], [t, context, sequenceId, editable, busy, perform, setAnnotationsHidden, collection, bases, paints]);
+  ], [t, context, sequenceId, frame.source, editable, busy, perform, setAnnotationsHidden, collection, bases, paints]);
   return <Stack sx={{ height: '100%', minHeight: 0 }}>
     {error && !deduplicating && <Alert severity="error" onClose={() => setError('')}>{error}</Alert>}
     <PropertyTable readingState={readingState} checks={checks} label={t(collection === 'primers' ? 'ui:primerAnnotations' : 'ove:features')} records={records} columns={columns} getRowId={annotationPropertyId} rowLabel={annotationPropertyName} onActivate={activate} onEdit={editable ? edit : undefined}
-      toolbar={<><Button startIcon={<Add />} disabled={!editable || busy} onClick={() => menu.createAnnotation(collection)}>{t(collection === 'features' ? 'ui:featureEditor.titleNew' : 'ui:new_primer')}</Button>
+      recordMenu={(annotation, close, reportError) => <AnnotationMenuItems editor={editor} source={editor.snapshot()}
+        target={targetFor(collection === 'primers' ? { ...annotation, bases: physicalPrimerSequence(annotation, primers).sequence } : annotation)}
+        onSelect={() => activate(annotation)} close={close} reportError={reportError} />}
+      toolbar={<><Button startIcon={<Add />} disabled={!editable || busy} aria-description={reason || undefined} onClick={() => editor.createAnnotation(collection)}>{t(collection === 'features' ? 'ui:featureEditor.titleNew' : 'ui:new_primer')}</Button>
         <Button disabled={!editable || busy || records.length < 2} onClick={() => { setError(''); setDeduplicating(true); }}>{t('ove:removeDuplicates')}</Button>
         <FormControlLabel label={t(collection === 'features' ? 'ove:showFeatures' : 'ove:showPrimers')} control={<Switch size="small" checked={frame.rowDisplay[collection]} onChange={(_, visible) => owner?.write('display', { annotationVisibility: { [collection]: visible } }, 'user')} />} /></>}
       selectionSummary={collection === 'primers' ? annotation => {
@@ -127,6 +116,6 @@ function Annotations({ frame, ...props }: AuthoredAnnotationPropertiesProps & { 
         <Tooltip title={t('ove:delete')}><span><IconButton color="error" aria-label={t('ove:delete')} disabled={!editable || busy || !chosen.length} onClick={() => void remove(chosen)}><DeleteOutline fontSize="small" /></IconButton></span></Tooltip>
       </>} />
     {deduplicating && <DuplicateAnnotationDialog records={records} columns={columns} identity={identity} busy={busy} error={error} onRemove={remove} onClose={() => { setError(''); setDeduplicating(false); }} />}
-    {menu.element}
+    {editor.element}
   </Stack>;
 }

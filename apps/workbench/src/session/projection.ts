@@ -1,23 +1,18 @@
-import { t } from '@molbench/i18n';
-import { documentQualifiers, projectMaterials } from '../workspace/tabPaths.ts';
+import type { NavigateContext, WorkbenchTool, WorkbenchToolParameters } from '../workspace/contextPanel.ts';
+import { localizedError, t } from '@molbench/i18n';
+import { documentQualifiers, projectChoices } from '../workspace/tabPaths.ts';
+import { materialViewKey, viewFor } from './viewIdentity.ts';
 import { unstable_batchedUpdates as batch } from 'react-dom';
 import { projectSnapshotData, projectSequenceData } from '@molbench/core/sequenceProjection';
-import { projectSnapshotReplaced } from '@molbench/ui/state/cloning';
 import materialDisplayName from '@molbench/ui/hooks/materialDisplayName';
 import { usesOriginalSource } from '../files/fileBindings.ts';
 import { createDraftBiology } from './draftBiology.ts';
 import type { SessionSnapshot } from '../../../bridge/snapshot.ts';
 import type { createSessionMirror } from './mirror.ts';
-import type { createWorkbenchStore } from '../store/createStore.ts';
-import type { ComponentProps } from 'react';
-import type ReplaceMaterialsPanel from '../materials/ReplaceMaterialsPanel.tsx';
-import type MaterialSearchPanel from '../materials/MaterialSearchPanel.tsx';
-type WorkbenchToolParameters = Pick<ComponentProps<typeof ReplaceMaterialsPanel>, 'targetId' | 'reloadRequest'> & { roots?: string[]; folder?: string; scope?: ComponentProps<typeof MaterialSearchPanel>['initialScope']; primerId?: State['project']['strategy']['primers'][number]['id'] };
-export type WorkbenchTool = WorkbenchToolParameters & { type: string; targetRecordKey?: string };
+import type { DocumentData, WorkspaceTab } from './viewportState.ts';
 
 type Controller = ReturnType<typeof createSessionMirror>;
 type State = ReturnType<Controller['getState']>;
-type Store = ReturnType<typeof createWorkbenchStore>;
 type OpenedDocument = SessionSnapshot['workspace']['openedDocuments'][number];
 type ViewKey = NonNullable<SessionSnapshot['activeDocument']>['viewKey'];
 const namedSequenceData = (project: State['project'], targetId: Parameters<typeof materialDisplayName>[0]) => {
@@ -46,7 +41,7 @@ type ProjectionPeer = {
   key: OpenedDocument['documentKey']; kind: OpenedDocument['kind']; snapshot: State;
   selectedData: ReturnType<typeof createSelectedDataReader>;
   nativeDocument: Pick<NonNullable<OpenedDocument['recovery']['document']>, 'rootMoleculeId'>;
-  origin: import('./createRuntime.ts').DocumentData['origin'];
+  origin: DocumentData['origin'];
   binding: OpenedDocument['binding'];
   handle: FileSystemFileHandle | null;
 };
@@ -61,11 +56,34 @@ function searchOrigin(session: ProjectionPeer, roots: readonly { rootId: string;
   return { path, fileName: binding.displayName, sourceHandle: handle };
 }
 
+// A mounted panel can outlive its document. Keep subscriptions on the workspace,
+// but read data only from the document selected by the viewport's scope.
+export function createViewportSubscriptions() {
+  let owner: string | undefined;
+  const project = new Set<() => void>();
+  const source = new Set<() => void>();
+  const subscribe = (listeners: Set<() => void>) => (listener: () => void) => {
+    listeners.add(listener);
+    return () => { listeners.delete(listener); };
+  };
+  return {
+    subscribeProject: subscribe(project),
+    subscribeEditorSource: subscribe(source),
+    publish(key: string, projectChanged: boolean, sourceChanged: boolean) {
+      const switched = owner !== key;
+      owner = key;
+      if (switched || projectChanged) for (const listener of project) listener();
+      if (switched || sourceChanged) for (const listener of source) listener();
+    },
+  };
+}
+
 type ProjectionRuntime = Parameters<typeof createDraftBiology>[0] & Pick<ProjectionPeer, 'key' | 'kind' | 'snapshot'> & {
   activeDocument: ViewKey | null; projectSection: unknown; projectedState?: State; paintAgentSelection?: () => unknown;
   currentSequenceId: (viewKey?: ViewKey | null) => number | null;
   workspace: {
-    activeDocument: ViewKey | null; documents: import('./createRuntime.ts').WorkspaceData['documents'];
+    viewportSubscriptions: ReturnType<typeof createViewportSubscriptions>;
+    activeDocument: ViewKey | null; documents: WorkspaceTab[];
     sessions: ReadonlyMap<string, ProjectionPeer>;
     library: { state: { roots: readonly { rootId: string; label: string }[] } };
     projectFor: (viewKey: ViewKey | null) => ProjectionPeer | null | undefined;
@@ -74,38 +92,30 @@ type ProjectionRuntime = Parameters<typeof createDraftBiology>[0] & Pick<Project
 };
 type ViewOptions = { preserveSection?: boolean; viewKey?: ViewKey | null; force?: boolean };
 
-export function installProjection<FileStatus extends { state: string }>({ r, c, store, fileStatus, setTool, setContextView, setContextRequest, setProjectSection }: {
-  r: ProjectionRuntime; c: Controller; store: Store; fileStatus: FileStatus;
-  setTool: (tool: WorkbenchTool) => unknown;
-  setContextView: (value: 'tools') => unknown;
-  setContextRequest: (update: (value: number) => number) => unknown;
+export function installProjection<FileStatus extends { state: string }>({ r, c, fileStatus, navigateContext, setProjectSection }: {
+  r: ProjectionRuntime; c: Controller; fileStatus: FileStatus;
+  navigateContext: NavigateContext;
   setProjectSection: (section: 'process' | 'sequence') => unknown;
 }) {
   const draftBiology = createDraftBiology(r);
   Object.assign(r, { draftBiology, fileStatus });
   const selectedData = createSelectedDataReader(r);
   let editorSource: { sequenceId: number; molecule: ReturnType<typeof selectedData> } | null = null;
-  const editorSourceListeners = new Set<() => void>();
   const getEditorSource = () => editorSource;
-  const subscribeEditorSource = (listener: () => void) => {
-    editorSourceListeners.add(listener);
-    return () => { editorSourceListeners.delete(listener); };
-  };
+  let published = r.snapshot;
+  const getPublishedContent = (): Pick<State, 'project' | 'draft'> => published;
+  const getProjectSnapshot = () => projectSnapshotData(published.project);
   const publishProjectSnapshot = (state: State, id: number | null, molecule = id === null ? null : selectedData(id, state)) => {
     // The mirror may already contain the next revision while its view is still preparing.
     // Publish the material and its DNA together with the viewport's project projection.
     const changed = editorSource?.sequenceId !== (id ?? undefined) || editorSource?.molecule !== (molecule ?? undefined);
     if (changed) editorSource = id === null || molecule === null ? null : { sequenceId: id, molecule };
-    const { project } = state;
-    store.dispatch(projectSnapshotReplaced({ ...projectSnapshotData(project),
-      // Recorded operation parameters are read by the process graph summary and never edited here.
-      replayRecipes: project.replayRecipes || {},
-      target: project.target,
-      mainSequenceId: id }));
-    if (changed) for (const listener of editorSourceListeners) listener();
+    const projectChanged = published.project !== state.project;
+    published = state;
+    r.workspace.viewportSubscriptions.publish(r.key, projectChanged, changed);
   };
   const prepareProjectView = ({ preserveSection = false, viewKey = r.activeDocument }: ViewOptions = {}) => {
-    const s = c.getState(), view = r.workspace.documents.find(item => item.key === viewKey);
+    const s = c.getState(), view = viewFor(r.workspace.documents, viewKey, r.key);
     const id = r.currentSequenceId(viewKey);
     const data = id === null ? null : selectedData(id, s);
     return () => {
@@ -124,12 +134,11 @@ export function installProjection<FileStatus extends { state: string }>({ r, c, 
     batch(prepareProjectView(options));
   };
   const toolRecords = () => {
-    const s = r.snapshot;
-    const w = r.workspace, projectSession = w?.projectFor(w.activeDocument);
+    const w = r.workspace, projectSession = w.projectFor(w.activeDocument);
     const project = projectSession?.snapshot.project;
-    const materials = projectMaterials(project);
+    const materials = projectChoices(project).materials;
     const projectRecords = projectSession ? materials.map(sequence => ({
-      key: projectSession.key + ':sequence:' + sequence.id, documentKey: projectSession.key, sequenceId: sequence.id, data: projectSession.selectedData(sequence.id),
+      key: materialViewKey(projectSession.key, sequence.id), documentKey: projectSession.key, sequenceId: sequence.id, data: projectSession.selectedData(sequence.id),
       recordName: projectSession.selectedData(sequence.id).name, origin: 'project', recordIndex: 0 })) : [];
     const openedRecords = [...w.sessions.values()].filter(session => session.kind === 'molecule').map(session => {
       const id = session.nativeDocument.rootMoleculeId, data = session.selectedData(id);
@@ -137,15 +146,42 @@ export function installProjection<FileStatus extends { state: string }>({ r, c, 
     });
     const currentRecord = r.kind === 'molecule' ? openedRecords.find(record => record.key === r.key)
       : projectRecords.find(record => record.documentKey === r.key && record.sequenceId === r.currentSequenceId());
-    const comparisonSources = [...projectRecords, ...openedRecords].map(record => ({ key: record.key, documentKey: record.documentKey,
-      sequenceId: record.sequenceId, label: record.recordName, sequenceData: record.data, kind: record.origin === 'project' ? 'node' : 'dna' }));
-    if (s.draft) comparisonSources.push({ key: r.key + ':parent:' + s.draft.targetId, documentKey: r.key, sequenceId: s.draft.targetId,
-      label: t('collab:materialComparison.beforeDraft', { name: s.draft.baseSequenceData.name }), sequenceData: s.draft.baseSequenceData, kind: 'parent' });
-    const comparisonPrefixes = () => {
+    const comparisonSources = (leftKey: string, rightKey: string) => {
+      const sources = [...projectRecords, ...openedRecords].map(record => ({ key: record.key, documentKey: record.documentKey,
+        sequenceId: record.sequenceId, label: record.recordName, sequenceData: record.data, kind: record.origin === 'project' ? 'node' : 'dna' }));
+      const selected = new Set([leftKey, rightKey].filter(Boolean));
+      for (const source of sources) selected.delete(source.key);
+      // Keep the chosen pair resolvable after a context switch, without projecting every background molecule.
+      for (const owner of w.sessions.values()) {
+        const draft = owner.snapshot.draft;
+        if (draft) {
+          const key = owner.key + ':parent:' + draft.targetId;
+          if (owner.key === r.key || selected.delete(key)) sources.push({ key, documentKey: owner.key, sequenceId: draft.targetId,
+            label: t('collab:materialComparison.beforeDraft', { name: draft.baseSequenceData.name }), sequenceData: draft.baseSequenceData, kind: 'parent' });
+        }
+        if (!selected.size || owner.kind !== 'project' || owner === projectSession) continue;
+        for (const { id } of projectChoices(owner.snapshot.project).materials) {
+          const key = materialViewKey(owner.key, id);
+          if (!selected.delete(key)) continue;
+          const sequenceData = owner.selectedData(id);
+          sources.push({ key, documentKey: owner.key, sequenceId: id, label: sequenceData.name, sequenceData, kind: 'node' });
+        }
+      }
+      return sources;
+    };
+    const comparisonPrefixes = (sources: readonly { key: string; documentKey?: string }[]) => {
       const prefixes = new Map<string, string>();
       materials.forEach(({ choicePrefix }, index) => {
         if (choicePrefix) prefixes.set(projectRecords[index].key, choicePrefix);
       });
+      const projects = w.documents.filter(tab => tab.kind === 'project').map(tab => ({ key: tab.key, name: tab.name || t('collab:workbenchShell.unnamedCloningProject') }));
+      const projectNames = documentQualifiers(projects);
+      for (const source of sources) {
+        const owner = projects.find(tab => tab.key === source.documentKey);
+        if (owner && owner.key !== projectSession?.key) {
+          prefixes.set(source.key, `${projectNames.get(owner.key)?.fullName ?? owner.name} · `);
+        }
+      }
       const opened = new Map(openedRecords.map(record => [record.key, record]));
       const files = w.documents.filter(tab => tab.kind === 'molecule').map(tab => {
         const record = opened.get(tab.sessionKey);
@@ -165,16 +201,15 @@ export function installProjection<FileStatus extends { state: string }>({ r, c, 
   const toolRuntime = Object.assign(r, { toolRecords });
   const openTool = (type: WorkbenchTool['type'], params: WorkbenchToolParameters = {}) => {
     const current = toolRuntime.toolRecords().currentRecord;
-    if (type !== 'searchMaterials' && !current) throw Object.assign(new Error(t('collab:workbenchProjection.openDnaFirst')), { code: 'WORKBENCH_PROJECTION_OPEN_DNA_FIRST' });
-    setTool({ type, ...params, targetRecordKey: type === 'searchMaterials' ? undefined : current?.key });
-    setContextView('tools'); setContextRequest(value => value + 1);
+    if (type !== 'searchMaterials' && !current) throw localizedError('WORKBENCH_PROJECTION_OPEN_DNA_FIRST');
+    navigateContext({ type: 'openTool', tool: { type, ...params, targetRecordKey: type === 'searchMaterials' || type === 'compareMaterials' ? undefined : current?.key } });
   };
   const toolActions = Object.assign(toolRuntime, { openTool });
   const openExistingPrimerBindings = ({ primerId }: { primerId: State['project']['strategy']['primers'][number]['id'] }) => {
-    if (!c.getState().project.strategy.primers.some(primer => primer.id === primerId)) throw Object.assign(new Error(t('collab:workbenchProjection.missingPhysicalPrimer')), { code: 'WORKBENCH_PROJECTION_MISSING_PHYSICAL_PRIMER' });
+    if (!c.getState().project.strategy.primers.some(primer => primer.id === primerId)) throw localizedError('WORKBENCH_PROJECTION_MISSING_PHYSICAL_PRIMER');
     toolActions.openTool('existingPrimer', { primerId });
   };
   Object.assign(toolActions, { openExistingPrimerBindings });
-  return { draftBiology, fileStatus, projectView, selectedData, prepareProjectView, publishProjectSnapshot, getEditorSource, subscribeEditorSource,
+  return { draftBiology, fileStatus, projectView, selectedData, prepareProjectView, publishProjectSnapshot, getPublishedContent, getProjectSnapshot, getEditorSource,
     toolRecords, openTool, openExistingPrimerBindings };
 }

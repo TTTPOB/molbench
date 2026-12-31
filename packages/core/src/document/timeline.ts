@@ -1,5 +1,7 @@
 import type { EditStep, Entry } from '@molbench/protocol/schema';
-import type { ValidatedProject, ValidatedHistory, ValidatedEntry, ValidatedState, ValidatedDraft } from './projectEnvelope.ts';
+import type { ValidatedProject } from './projectModel.ts';
+import type { ValidatedHistory, ValidatedEntry, ValidatedState } from './historyModel.ts';
+import type { ValidatedDraft } from './draftModel.ts';
 import { annotationList } from './sequenceDataAnnotations.ts';
 import { businessError } from '@molbench/protocol/errors';
 import { freeze } from 'immer';
@@ -43,6 +45,10 @@ export function makeEntry({ id, title, system_title, actor, targetId = null, tim
     ...(groupId !== undefined ? { groupId } : {}), ...rest };
 }
 
+export function entryMetadata({ change: _change, inverse: _inverse, ...metadata }: ValidatedEntry) {
+  return metadata;
+}
+
 /** Baseline entry plus retained entries, in visible order. */
 
 export function entriesOf(history: HistoryEntries) {
@@ -72,8 +78,7 @@ function checkpointFor(history: HistoryRead, index: number) {
 /** Reconstruct the complete state at a history index (baseline is index 0). */
 
 export function stateAt(history: HistoryRead, index: number): ValidatedState {
-  requireCore(Number.isInteger(index) && index >= 0 && index <= history.entries.length, 'INVALID_HISTORY_CURSOR',
-    `History index ${index} is outside the retained log`, { index });
+  if (!Number.isInteger(index) || index < 0 || index > history.entries.length) throw businessError('INVALID_HISTORY_CURSOR', { v0: index }, { index });
   const checkpoint = checkpointFor(history, index);
   let state = checkpoint ? checkpoint.state : history.baseline.state;
   const from = checkpoint ? checkpoint.index : 0;
@@ -108,7 +113,7 @@ export function appendSteps(history: ValidatedHistory, steps: TimelineStep[], { 
   let state = baseState ?? stateAt(history, baseCursor);
   const appended = new Map([[baseCursor, state]]);
   for (const step of steps) {
-    const { change: _change, inverse: _inverse, ...entry } = step.entry;
+    const entry = entryMetadata(step.entry);
     history.entries.push({ ...entry, change: step.change, inverse: step.inverse });
     state = applyChange(state, step.change);
     appended.set(history.entries.length, state);
@@ -131,17 +136,22 @@ export function referencedState(history: ValidatedHistory, entryId: string): Val
   return retained.state;
 }
 
-function retainReferencedStates(history: ValidatedHistory, stateFor: MaterializeAt) {
+export function referencedHistoryIds(projects: ValidatedProject[]) {
   const needed = new Set<string>();
-  const states = Array.from({ length: history.entries.length + 1 }, (_, index) => stateFor(index));
-  for (const state of states) {
-    for (const recipe of Object.values(state.project.replayRecipes || {})) {
+  for (const project of projects) {
+    for (const recipe of Object.values(project.replayRecipes || {})) {
       if (recipe.basisHistoryId) needed.add(recipe.basisHistoryId);
     }
-    for (const baseline of state.project.keepInputBaselines || []) {
+    for (const baseline of project.keepInputBaselines || []) {
       if (baseline.basisHistoryId) needed.add(baseline.basisHistoryId);
     }
   }
+  return needed;
+}
+
+function retainReferencedStates(history: ValidatedHistory, stateFor: MaterializeAt) {
+  const projects = Array.from({ length: history.entries.length + 1 }, (_, index) => stateFor(index).project);
+  const needed = referencedHistoryIds(projects);
   const cut = Math.max(0, history.entries.length - history.limit);
   history.retainedStates = [...needed].flatMap(entryId => {
     const index = entryIndex(history, entryId);
@@ -157,7 +167,7 @@ function trimHistory(history: ValidatedHistory, appended: Map<number, ValidatedS
   // Read frozen states, never Immer proxies, before replacing the retained log.
   const stateFor = (index: number) => appended.get(index) ?? materializeAt?.(index) ?? stateAt(history, index);
   const baseline = stateFor(cut);
-  const { change: _change, inverse: _inverse, ...entry } = historyEntry(history, cut);
+  const entry = entryMetadata(historyEntry(history, cut));
   const origin = baseline.draft ? entryIndex(history, baseline.draft.originEntryId) : -1;
   const explicitPrimerWindows = new Set(baseline.draft?.explicitPrimerWindows || []);
   if (baseline.draft) {
@@ -190,7 +200,7 @@ function trimHistory(history: ValidatedHistory, appended: Map<number, ValidatedS
   const retained: ValidatedHistory['entries'] = [], checkpoints: ValidatedHistory['checkpoints'] = [];
   for (let index = cut + 1; index <= history.entries.length; index += 1) {
     const state = rebase(stateFor(index));
-    const { change: _oldChange, inverse: _oldInverse, ...metadata } = history.entries[index - 1];
+    const metadata = entryMetadata(history.entries[index - 1]);
     retained.push({ ...metadata, change: diffState(previous, state, 'State'), inverse: diffState(state, previous, 'State') });
     if (retained.length % CHECKPOINT_INTERVAL === 0) checkpoints.push({ index: retained.length, state });
     previous = state;

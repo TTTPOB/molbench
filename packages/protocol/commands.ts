@@ -130,10 +130,13 @@ export function validateCommand(command: unknown) {
   if (!operationCommand(command)) fail('UNKNOWN_OPERATION', { path: 'operation' });
   const allowed = new Set<string>([...COMMAND_ENVELOPE_KEYS, ...forwardedParams(command.operation)]);
   const unknown = Object.keys(command).filter(key => !allowed.has(key));
-  if (unknown.length) fail('COMMAND_UNKNOWN_PARAMS', { path: '', unexpectedKeys: unknown, expectedKeys: [...allowed] }, { operation: command.operation, fields: unknown.join(', ') });
+  if (unknown.length) throw businessError('COMMAND_UNKNOWN_PARAMS', { operation: command.operation, fields: unknown.join(', ') }, { path: '', unexpectedKeys: unknown, expectedKeys: [...allowed] });
   if (Object.hasOwn(command, 'roundTripMs')) editLeaseMs(command.roundTripMs);
   validateCommandCoordinates(command, { operation: command.operation });
   validateParameters(command);
+  if (command.operation === 'closeDocument' && command.save && command.discard) {
+    fail('INVALID_REQUEST', { path: 'discard', exclusiveKeys: ['save', 'discard'] });
+  }
   return command;
 }
 

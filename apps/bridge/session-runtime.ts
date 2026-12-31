@@ -10,6 +10,8 @@ export { mapAnnotations } from '@molbench/core/library';
 export { createTimeline } from '@molbench/core/document/timeline';
 export { displayLabel } from '@molbench/core/document/historyLabel';
 export { exportSequence } from '@molbench/utils/sequenceFiles';
+export { readMaterialFile, materialFileEnvelope } from '@molbench/core/operations/materialRequests';
+export { metadataLossNotices } from '@molbench/utils/metadataLosses';
 export { exportPrimerTsv } from '@molbench/core/primerChecks';
 export { assertRecomputeReferences, createDocumentCommandExecutors, executeDocumentCommand, selectedSequenceData } from '@molbench/core/execution/commands';
 export { projectReferenceEdges, isStructuralReferenceError, referencePackageReader, referenceStructureFailure } from '@molbench/core/document/index';

@@ -1,3 +1,4 @@
+import { useDraftWriteFeedback } from '../history/useDraftWriteFeedback.ts';
 import { dna } from '@molbench/utils/sequenceValidation';
 import { t, useTranslation } from '@molbench/i18n';
 import { errorDisplayMessage } from '@molbench/i18n';
@@ -26,7 +27,7 @@ function hasChemistry<Input extends Value>(value: Input): value is Input & { seq
 type Side = NonNullable<React.ComponentProps<typeof SequenceEndDuplexView>['side']>;
 type Strand = NonNullable<React.ComponentProps<typeof SequenceEndDuplexView>['strand']>;
 type Props = { sequenceId?: Parameters<Runtime['inspectTerminalState']>[0]['sequenceId']; name?: string;
-  sourceBasis?: unknown; busy?: boolean; readOnly?: boolean; draftActive?: boolean;
+  sourceBasis?: unknown; busy?: boolean; readOnly?: boolean; draftActive?: boolean; draftVersion?: number;
   onConfirmDraft?: () => unknown; onCancelDraft?: () => unknown; onInspect?: Runtime['inspectTerminalState'];
   onPreview?: Runtime['previewTerminalEdit']; onApply?: Runtime['applyTerminalEdit']; onClose?: () => void; };
 class GeometryFailure extends Error {
@@ -38,8 +39,9 @@ const readGeometry = (value: Value | null | undefined) => validateEndDisplay(val
 
 /** Dedicated context-slot UI. All physical edits and shared-draft events are owned by callbacks. */
 export default function SequenceEndEditorPanel({ sequenceId, name, sourceBasis, busy = false, readOnly = false,
-  draftActive = false, onConfirmDraft, onCancelDraft, onInspect, onPreview, onApply, onClose }: Props) {
+  draftActive = false, draftVersion, onConfirmDraft, onCancelDraft, onInspect, onPreview, onApply, onClose }: Props) {
   useTranslation('collab');
+  const feedback = useDraftWriteFeedback(draftVersion);
   const removeFieldId = React.useId();
   const [source, setSource] = React.useState<CheckedValue | null>(null);
   const [preview, setPreview] = React.useState<CheckedPreview | null>(null);
@@ -77,7 +79,7 @@ export default function SequenceEndEditorPanel({ sequenceId, name, sourceBasis, 
   }, [sequenceId, basisKey]);
 
   const change = <Changed,>(setter: React.Dispatch<React.SetStateAction<Changed>>, value: Changed) => {
-    ++generation.current;
+    feedback.clear(); ++generation.current;
     setter(value); setPreview(null); setError(''); setPending('');
   };
   const locked = busy || readOnly || pending === 'inspect' || pending === 'apply' || pending === 'resolve' || !source;
@@ -95,7 +97,8 @@ export default function SequenceEndEditorPanel({ sequenceId, name, sourceBasis, 
   const chemistryOnly = mode === 'chemistry' || (Number(remove) === 0 && insert.length === 0);
   const writeDraft = async (value: CheckedPreview, token: number) => {
     if (!callbacks.current.onApply) throw Object.assign(new Error(), { translationKey: 'collab:sequenceEndEditor.missingTarget' });
-    await callbacks.current.onApply(value);
+    const result = await callbacks.current.onApply(value);
+    feedback.accept(result);
     if (token !== generation.current) return;
     setSource(value); setChemistry(value.sequence.endChemistry); setPreview(null); setRemove('0'); setInsert('');
   };
@@ -130,7 +133,7 @@ export default function SequenceEndEditorPanel({ sequenceId, name, sourceBasis, 
 
   const resolveDraft = async (callback: (() => unknown) | undefined) => {
     if (!callback) return;
-    setPending('resolve'); setError('');
+    feedback.clear(); setPending('resolve'); setError('');
     try { await callback(); }
     catch (reason) { if (!isHistoryDecisionCancelled(reason)) setError(reason); }
     finally { setPending(''); }
@@ -149,7 +152,7 @@ export default function SequenceEndEditorPanel({ sequenceId, name, sourceBasis, 
       {readOnly && <Alert severity="info">{t('collab:sequenceEndEditor.readOnly')}</Alert>}
       {pending === 'inspect' && <LoadingState label={t('collab:sequenceEndEditor.inspecting')} />}
       {!!error && <Alert severity="error">{errorLabel()}</Alert>}
-      {draftActive && <Typography role="status" data-testid="draft-tool-success" variant="body2" sx={{ my: 1 }}>{t('collab:sequenceEndEditor.applied')}</Typography>}
+      {draftActive && feedback.current && <Typography role="status" data-testid="draft-tool-success" variant="body2" sx={{ my: 1 }}>{t('collab:sequenceEndEditor.applied')}</Typography>}
       {(preview ?? source)?.warnings.map((warning, index) => <Alert key={index} severity="warning">{errorDisplayMessage(warning)}</Alert>)}
       {source && chemistry && <>
         <SequenceEndDuplexView {...source} endChemistry={source.sequence.endChemistry} side={side} strand={strand} disabled={locked}

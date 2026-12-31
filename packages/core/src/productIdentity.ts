@@ -3,11 +3,10 @@ import type { Annotation, Molecule, Source, SourceInput } from '@molbench/protoc
 import { diff_match_patch } from '@dmsnell/diff-match-patch';
 import { assemblyFragmentCoordinates } from '@molbench/utils/transformCoords';
 import { fromInsdc, rangeLength, validateLocation } from '@molbench/utils/coordinates';
+import type { SequencedMolecule } from '@molbench/utils/sequenceValidation';
+import type { SourceCutFields } from './document/projectModel.ts';
 
-type SequencedMolecule = Molecule & { sequence: string };
-type SourceCut = NonNullable<Source['left_edge']>;
-type PositionedCut = SourceCut & { boundary: NonNullable<SourceCut['boundary']>; overhang: NonNullable<SourceCut['overhang']> };
-type PositionalSource = Source & { input: NonNullable<Source['input']>; left_edge?: PositionedCut | null; right_edge?: PositionedCut | null };
+type PositionalSource = Source & SourceCutFields & { input: NonNullable<Source['input']> };
 type SequenceGeometry = Pick<SequencedMolecule, 'sequence' | 'circular'>;
 type IdentityInput = { id: SourceInput['sequence']; before: SequenceGeometry; after: SequenceGeometry };
 type PointMap = (point: number) => number;

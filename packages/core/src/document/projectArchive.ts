@@ -1,21 +1,20 @@
-import type { NativeEnvelope } from './nativeStorage.ts';
-import type { Refine } from './projectEnvelope.ts';
-import { validateEnvelope, readNativeDocument } from './projectEnvelope.ts';
-import { CoreError, requireCore } from './shared.ts';
-import { encodeArchiveManifest, decodeArchiveManifest } from './projectArchiveProtobuf.ts';
+import { readNativeDocument } from './projectModel.ts';
+import { createProjectEnvelope, validateEnvelope } from './projectEnvelope.ts';
+import { CoreError, requireCore, type Refine } from './shared.ts';
+import { encodeArchiveManifest, decodeArchiveManifest, type ArchiveOptions } from './projectArchiveProtobuf.ts';
 import { createMoleculeEnvelope } from './moleculeArchive.ts';
-import { createProjectEnvelope } from './projectConstruction.ts';
 import { initializeCompression } from './compression.ts';
-import { validateNativeEnvelope, materializeNativeEnvelope, isDeferredHistory, resolveNativeHistory } from './nativeStorage.ts';
+import { validateNativeEnvelope, isDeferredHistory, nativeReadError, type NativeEnvelope } from './nativeStorage.ts';
+import { nativeAttachment } from './nativeAttachment.ts';
+import { resolveNativeHistory } from './nativeHistory.ts';
 
-export { createMoleculeEnvelope } from './moleculeArchive.ts';
 export const PROJECT_ARCHIVE_EXTENSION = '.mbproj';
 export const MOLECULE_ARCHIVE_EXTENSION = '.mbmol';
 export const PROJECT_ARCHIVE_MIME = 'application/x-molbench-protobuf';
 export const isNativeArchiveName = (name: string) => /\.(mbproj|mbmol)$/i.test(name);
 
 /** Encode one complete native document; never mutate the live envelope/bytes. */
-export async function serializeProjectArchive(envelope: NativeEnvelope, options: NonNullable<Parameters<typeof encodeArchiveManifest>[1]> = {}) {
+export async function serializeProjectArchive(envelope: NativeEnvelope, options: ArchiveOptions = {}) {
   requireCore(!envelope.recovery, 'SESSION_SNAPSHOT', 'Export a project envelope before writing a native document');
   await initializeCompression();
   if (isDeferredHistory(envelope.history)) envelope = { ...envelope, history: resolveNativeHistory(envelope) };
@@ -28,12 +27,18 @@ export async function serializeProjectArchive(envelope: NativeEnvelope, options:
   const validated = validateEnvelope(content);
   return encodeArchiveManifest(validated, { kind, rootMoleculeId });
 }
-export async function serializeMoleculeArchive(envelope: NativeEnvelope, rootMoleculeId: NonNullable<Parameters<typeof encodeArchiveManifest>[1]>['rootMoleculeId']) {
+export async function serializeMoleculeArchive(envelope: NativeEnvelope, rootMoleculeId: ArchiveOptions['rootMoleculeId']) {
   return serializeProjectArchive(envelope, { kind: 'molecule', rootMoleculeId });
 }
 
+function materializeNativeEnvelope(envelope: NativeEnvelope) {
+  const history = resolveNativeHistory(envelope);
+  const complete = { ...envelope, history, attachments: envelope.attachments.map(item => nativeAttachment(item)) };
+  return validateEnvelope(complete);
+}
+
 /** File/Blob, ArrayBuffer and offset Uint8Array inputs share the same decoder. */
-export async function parseProjectArchive(input: unknown, options: NonNullable<Parameters<typeof decodeArchiveManifest>[1]> & { lazy?: boolean } = {}): Promise<Refine<NativeEnvelope, { document?: ReturnType<typeof readNativeDocument> }>> {
+export async function parseProjectArchive(input: unknown, options: Pick<ArchiveOptions, 'kind'> & { lazy?: boolean } = {}): Promise<Refine<NativeEnvelope, { document?: ReturnType<typeof readNativeDocument> }>> {
   let bytes;
   if (input instanceof Blob) bytes = new Uint8Array(await input.arrayBuffer());
   else if (input instanceof ArrayBuffer || Object.prototype.toString.call(input) === '[object ArrayBuffer]') bytes = new Uint8Array(input as ArrayBuffer);
@@ -41,8 +46,8 @@ export async function parseProjectArchive(input: unknown, options: NonNullable<P
   else throw new CoreError('INVALID_ARCHIVE_INPUT', 'Open a MolBench .mbproj or .mbmol binary file');
   try {
     await initializeCompression();
-    const decoded = decodeArchiveManifest(bytes, options);
-    const envelope = options.lazy ? validateNativeEnvelope(decoded) : materializeNativeEnvelope(decoded);
+    const decoded = validateNativeEnvelope(decodeArchiveManifest(bytes, options));
+    const envelope = options.lazy ? decoded : materializeNativeEnvelope(decoded);
     const { document: rawDocument, ...content } = envelope;
     const document = readNativeDocument(rawDocument);
     if (document?.kind === 'molecule') requireCore(
@@ -50,8 +55,6 @@ export async function parseProjectArchive(input: unknown, options: NonNullable<P
       'INVALID_MOLECULE_ROOT', 'The molecule file references a missing root molecule');
     return document === undefined ? content : { ...content, document };
   } catch (error) {
-    if (error instanceof CoreError || (typeof error === 'object' && error !== null && 'params' in error && error.params)) throw error;
-    const message = typeof error === 'object' && error !== null && 'message' in error ? error.message : undefined;
-    throw new CoreError('INVALID_PROJECT_ARCHIVE', 'Cannot open MolBench file: ' + message);
+    throw nativeReadError(error, 'INVALID_PROJECT_ARCHIVE', 'Cannot open MolBench file: ');
   }
 }

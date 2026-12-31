@@ -1,7 +1,7 @@
 import { businessError } from '@molbench/protocol/errors';
 import { validateLocation } from '@molbench/protocol/coordinates';
 import { applyCanonicalSequenceEdit } from '@molbench/utils/canonicalSequenceEdits';
-import { normalizeSequenceData, type NormalizedSequenceData } from './document/editAdapter.ts';
+import { normalizeSequenceData, type NormalizedSequenceData } from './document/sequenceData.ts';
 import type { Annotation, EditEvent, ExtractionOptions, Molecule, Span } from '@molbench/protocol/schema';
 import { featurePolicy } from './biologicalChecks.ts';
 import { MOLECULE_ANNOTATION_COLLECTIONS } from '@molbench/protocol/schema';

@@ -7,20 +7,24 @@ export function createStateReceipts<Snapshot extends SequencedState>({ read, app
   interrupted: () => unknown;
 }) {
   // Readiness carries the applied value instead of relying on a separate uninitialized snapshot.
-  const createConnection = (): { controller: AbortController; opened: boolean; ready: Snapshot | null } => ({ controller: new AbortController(), opened: false, ready: null });
+  type Connection = { controller: AbortController; onFailure?: (cause: unknown) => void; ready: Snapshot | null };
+  const createConnection = (): Connection => ({ controller: new AbortController(), ready: null });
   let connection = createConnection(), sequence = -1;
   let delivery: Promise<unknown> = Promise.resolve();
   const waiters = new Set<() => void>();
-  const active = (token: ReturnType<typeof createConnection>) => token === connection && !token.controller.signal.aborted;
+  const active = (token: Connection) => token === connection && !token.controller.signal.aborted;
   const notify = () => { for (const waiter of [...waiters]) waiter(); };
   const disconnect = (cause?: unknown) => connection.controller.abort(cause || interrupted());
-  const enqueue = <Result>(token: ReturnType<typeof createConnection>, task: () => Promise<Result>) => {
-    const next = delivery.then(task);
-    // The caller still receives the error; cleanup lets a reconnect use the delivery lane.
-    delivery = next.catch(cause => { if (active(token)) token.controller.abort(cause); });
+  const enqueue = (token: Connection, task: () => Promise<boolean>) => {
+    // Any failed adoption invalidates this stream, including a gap read or mirror refresh.
+    const next = delivery.then(task).catch(cause => {
+      if (active(token)) { token.controller.abort(cause); token.onFailure?.(cause); }
+      return false;
+    });
+    delivery = next;
     return next;
   };
-  const adopt = async (token: ReturnType<typeof createConnection>, value: Snapshot) => {
+  const adopt = async (token: Connection, value: Snapshot) => {
     await apply(value, token.controller.signal);
     if (!active(token)) return false;
     sequence = value.stateSeq; token.ready = value; notify(); return true;
@@ -37,11 +41,11 @@ export function createStateReceipts<Snapshot extends SequencedState>({ read, app
     });
   };
   return {
-    open() {
-      if (connection.opened || connection.controller.signal.aborted) {
+    open(onFailure: (cause: unknown) => void) {
+      if (connection.onFailure || connection.controller.signal.aborted) {
         disconnect(); connection = createConnection();
       }
-      const token = connection; token.opened = true;
+      const token = connection; token.onFailure = onFailure;
       return enqueue(token, async () => {
         const value = await read(token.controller.signal);
         if (!active(token)) return false;

@@ -45,7 +45,7 @@ export function resolveDocument({ state, explicit, stored, needsExplicit }: { st
   if (explicit) return { documentKey: validateDocumentKey(state, explicit), source: 'flag' };
   if (needsExplicit) {
     if (!stored) {
-      return { error: { code: 'CLI_DOCUMENT_REQUIRED' } };
+      return { error: { code: 'CLI_DOCUMENT_REQUIRED' as const } };
     }
     return { documentKey: validateDocumentKey(state, stored), source: 'store' };
   }

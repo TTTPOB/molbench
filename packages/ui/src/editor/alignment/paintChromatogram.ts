@@ -1,5 +1,5 @@
 import type { Chromatogram, ChromatogramTrace } from '@molbench/protocol/schema';
-import type { OrdinalRange } from '@molbench/core/editor/alignmentColumns';
+import type { OrdinalRange } from '@molbench/core/alignmentColumns';
 
 export const TRACE_HEIGHT = 100;
 const channels = ['aTrace', 'tTrace', 'gTrace', 'cTrace'] as const;

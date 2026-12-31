@@ -1,4 +1,4 @@
-import { t } from '@molbench/i18n/runtime';
+import { businessError } from '@molbench/protocol/errors';
 
 // Third-party I/O shapes, sampled 2026-10-28. Unread fields remain opaque.
 type Rule = 'string' | 'number' | 'object' | { fields: Fields } | { first: Rule } | { optional: Rule };
@@ -22,9 +22,6 @@ export type NcbiRows = { [K in keyof typeof ncbiFields]: Row<typeof ncbiFields[K
 export type NcbiTaxon = NcbiRows['taxon'][number];
 export type NcbiGeneReport = NcbiRows['gene'][number];
 export type AssemblyReport = NcbiRows['assembly'][number];
-export class NcbiResponseShapeError extends Error {
-  constructor() { super(t('ui:ncbiResponseLoadFailed')); }
-}
 function matches(value: unknown, rule: Rule): boolean {
   if (typeof rule === 'string') return rule === 'object' ? object(value) : typeof value === rule && (rule !== 'number' || Number.isFinite(value));
   if ('optional' in rule) return matches(value, rule.optional);
@@ -36,21 +33,21 @@ function rows<F extends Fields>(value: unknown, fields: F): value is Row<F>[] {
 }
 export function readNcbiResponse<K extends keyof NcbiRows>(kind: K, raw: unknown): NcbiRows[K];
 export function readNcbiResponse(kind: keyof NcbiRows, raw: unknown): unknown {
-  if (!object(raw)) throw new NcbiResponseShapeError();
+  if (!object(raw)) throw businessError('NCBI_RESPONSE_INVALID');
   // The public taxonomy/gene endpoints return exactly {} for no matches.
   if ((kind === 'taxon' || kind === 'gene') && Object.keys(raw).length === 0) return [];
   let entries: unknown;
   if (kind === 'nuccore' || kind === 'taxonomy') {
-    if (!object(raw.result) || !Array.isArray(raw.result.uids)) throw new NcbiResponseShapeError();
+    if (!object(raw.result) || !Array.isArray(raw.result.uids)) throw businessError('NCBI_RESPONSE_INVALID');
     if (raw.result.uids.length === 0) return [];
     const uid: unknown = raw.result.uids[0];
-    if (typeof uid !== 'string') throw new NcbiResponseShapeError();
+    if (typeof uid !== 'string') throw businessError('NCBI_RESPONSE_INVALID');
     entries = [raw.result[uid]];
   } else {
     entries = raw[kind === 'taxon' ? 'sci_name_and_ids' : 'reports'];
     // Reference lookup reads only the first report; the other catalogue callers read all rows.
     if (kind === 'reference' && Array.isArray(entries)) entries = entries.slice(0, 1);
   }
-  if (!rows(entries, ncbiFields[kind])) throw new NcbiResponseShapeError();
+  if (!rows(entries, ncbiFields[kind])) throw businessError('NCBI_RESPONSE_INVALID');
   return entries;
 }

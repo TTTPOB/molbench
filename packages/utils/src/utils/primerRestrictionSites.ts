@@ -1,7 +1,7 @@
 import type { MatcherEnzyme } from './cutSequenceByRestrictionEnzyme.ts';
 import { fromOve, toDisplay } from './coordinates.ts';
-import { calculateEnzymeSites } from '@molbench/utils/enzymeCatalog';
-import { t } from '@molbench/i18n/runtime';
+import { calculateEnzymeSites } from '@molbench/utils/incrementalCutsites';
+import { localizedError, t } from '@molbench/i18n/runtime';
 
 /** Human-readable facts for the selectable enzyme chip and click-through paint. */
 export function primerRestrictionSiteTitle(site: ReturnType<typeof getPrimerRestrictionSites>[number]) {
@@ -27,7 +27,7 @@ export function getPrimerRestrictionSites(sequence: string, enzymeNames: readonl
   if (!sequence || !enzymeNames.length) return [];
   const enzymes = [...new Set(enzymeNames)].map(name => {
     const enzyme = enzymesByName[name.toLowerCase()];
-    if (!enzyme) throw Object.assign(new Error(t('ui:inputErrors.unknownEnzyme', { name })), { code: "UNKNOWN_RESTRICTION_ENZYME" });
+    if (!enzyme) throw localizedError('UNKNOWN_RESTRICTION_ENZYME', { name });
     // Each selected canonical name remains its own enzyme, even for isoschizomers.
     return { ...enzyme, name };
   });

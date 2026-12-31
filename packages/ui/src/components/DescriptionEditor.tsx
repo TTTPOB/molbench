@@ -1,15 +1,14 @@
 import { useTranslation } from '@molbench/i18n';
 import React from 'react';
-import { useSelector, shallowEqual } from 'react-redux';
+import { shallowEqual } from 'react-redux';
 import { TextField, Button, FormControl, Stack, Typography } from '@mui/material';
-import { useWorkbenchView } from './WorkbenchViewContext';
+import { useProjectSelector, useProjectChanges } from './WorkbenchViewContext';
 
-import type { ProjectSnapshotData } from '@molbench/core/sequenceProjection';
 
 function DescriptionEditor({ readOnlyReason }: { readOnlyReason?: string }) {
   const { t } = useTranslation('ui');
-  const description = useSelector((state: { cloning: Pick<ProjectSnapshotData, 'description'> }) => state.cloning.description, shallowEqual);
-  const { commitProjectChange, getDescriptionDraft, setDescriptionDraft } = useWorkbenchView();
+  const description = useProjectSelector(cloning => cloning.description, shallowEqual);
+  const { commitProjectChange, getDescriptionDraft, setDescriptionDraft } = useProjectChanges();
   const descriptionDraft = getDescriptionDraft();
   const text = descriptionDraft ?? description;
   const [confirmed, setConfirmed] = React.useState<string | null>(null);
@@ -20,7 +19,7 @@ function DescriptionEditor({ readOnlyReason }: { readOnlyReason?: string }) {
 
   const onChange = (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
     setConfirmed(null);
-    setDescriptionDraft?.(e.target.value);
+    setDescriptionDraft(e.target.value);
   };
   const onSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();

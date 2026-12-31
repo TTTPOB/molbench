@@ -1,5 +1,5 @@
 import { initReactI18next } from 'react-i18next';
-import { i18n, t, getLanguage, errorDisplayMessage, algorithmErrorDetail } from './runtime.ts';
+import { i18n, t, getLanguage, errorDisplayMessage, algorithmErrorDetail, localizedError } from './runtime.ts';
 import { detectLanguage, readPreference, rememberLanguage, type Language } from './language.ts';
 
 // Attach browser/React capabilities to the same initialized translation instance.
@@ -12,7 +12,7 @@ function updateDocumentLanguage(language: string | undefined) {
 updateDocumentLanguage(i18n.resolvedLanguage);
 i18n.on('languageChanged', updateDocumentLanguage);
 
-export { i18n, t, getLanguage, errorDisplayMessage, algorithmErrorDetail };
+export { i18n, t, getLanguage, errorDisplayMessage, algorithmErrorDetail, localizedError };
 export { useTranslation, withTranslation } from 'react-i18next';
 export function setLanguage(language: Language) {
   rememberLanguage(language);

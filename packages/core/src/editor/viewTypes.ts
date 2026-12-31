@@ -1,13 +1,12 @@
 import type { Identifier, Molecule } from '@molbench/protocol/schema';
-import type { EditEventInput } from '../document/editAdapter.ts';
+import type { EditEventInput } from '../document/sequenceData.ts';
 import type { ViewportSelection } from '@molbench/protocol/session';
-import type { RowCamera, RowDisplay } from './types.ts';
-import type { SearchOptions } from './search.ts';
+import type { AnnotationLengthFilter, RowCamera, RowDisplay, SequencingDisplaySettings } from './types.ts';
+import type { SearchQuery } from '../sequenceSearch.ts';
 import type { SequencedMolecule } from '@molbench/utils/sequenceValidation';
 import type { EnzymeDisplayFilter } from '@molbench/utils/enzymeDisplayFilter';
-import type { SequencingDisplaySettings } from './alignmentLayout.ts';
 
-export interface FindState extends Pick<SearchOptions,'searchText'|'dnaOrAA'|'ambiguousOrLiteral'|'mismatchesAllowed'> {
+export interface FindState extends SearchQuery {
   readonly searchAllEnzymes?:boolean; readonly isOpen:boolean; readonly focusInput:boolean; readonly isInline:boolean; readonly highlightAll:boolean; readonly matchNumber:number;
 }
 export const defaultFindState:FindState={searchAllEnzymes:false,isOpen:false,focusInput:false,isInline:true,searchText:'',dnaOrAA:'DNA',ambiguousOrLiteral:'LITERAL',highlightAll:false,mismatchesAllowed:0,matchNumber:0};
@@ -101,9 +100,9 @@ export type DisplaySettings = Readonly<Record<string, unknown>> & {
   readonly preferredEnzymes?: readonly string[];
   readonly annotationVisibility?: AnnotationVisibility;
   readonly annotationLabelVisibility?: Readonly<Record<string, boolean>>;
-  readonly featureLengthsToHide?: import('./types.ts').AnnotationLengthFilter;
-  readonly primerLengthsToHide?: import('./types.ts').AnnotationLengthFilter;
-  readonly partLengthsToHide?: import('./types.ts').AnnotationLengthFilter;
+  readonly featureLengthsToHide?: AnnotationLengthFilter;
+  readonly primerLengthsToHide?: AnnotationLengthFilter;
+  readonly partLengthsToHide?: AnnotationLengthFilter;
   readonly aaColorType?: AAColorType;
   readonly uppercaseSequenceMapFont?: string;
 
@@ -115,9 +114,8 @@ export type DisplaySettings = Readonly<Record<string, unknown>> & {
   readonly minBasesPerRow?: number|null; readonly maxBasesPerRow?: number|null;
   readonly restrictionEnzymes?: Readonly<Record<string,unknown>> & { readonly enzymeDisplayFilter?: EnzymeDisplayFilter };
 };
-export interface AnnotationFocusTarget { readonly sequenceId: Identifier; readonly collection: string | null; readonly id: Identifier }
-export interface AnnotationFocusItem extends AnnotationFocusTarget { readonly stored: boolean }
-export interface AnnotationFocus { readonly items: readonly AnnotationFocusItem[] }
+export interface AnnotationFocusTarget { readonly sequenceId: Identifier; readonly collection: string; readonly id: Identifier; readonly stored: boolean }
+export interface AnnotationFocus { readonly items: readonly AnnotationFocusTarget[] }
 export interface FocusOptions { readonly selection?: ViewSelection; readonly previous?: AnnotationFocus | null }
 export interface ViewSnapshot {
   readonly selection?: ViewSelection | null;

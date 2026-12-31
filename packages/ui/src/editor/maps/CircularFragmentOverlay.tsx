@@ -1,7 +1,13 @@
 import type { ViewSelection } from '@molbench/core/editor/viewTypes';
 import { fragmentGeometry } from '@molbench/protocol/fragmentSelection';
 import type { Span } from '@molbench/protocol/schema';
-import type { MapSelectionOverlay } from './oveDrawingAdapter';
+
+export interface MapSelectionOverlay {
+  readonly selection: ViewSelection;
+  readonly color: string;
+  readonly className?: string;
+  readonly title?: string;
+}
 
 const tau = 2 * Math.PI;
 /** Canonical duplex overlays join the owned drawing's axis transform, including PNG exports. */

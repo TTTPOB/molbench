@@ -1,3 +1,4 @@
+import { decodeBusinessError } from '@molbench/protocol/errors';
 import type { RevisionSnapshot } from '@molbench/protocol/revisions';
 import type { OperationName } from '@molbench/protocol/operations';
 import type { ReferenceHintQuery, ReferenceHints } from '@molbench/protocol/schema';
@@ -95,7 +96,7 @@ export function validateDocumentKey(state: PublishedState, key: unknown) {
   if (key === undefined || key === null) return undefined;
   if (state.workspace?.openedDocuments?.some(document => document.documentKey === key)) return key;
   const view = state.views.find(item => item.viewKey === key);
-  if (view) throw new CliError('CLI_DOCUMENT_KEY_IS_VIEW', { params: { viewKey: key, documentKey: view.documentKey } });
+  if (view) throw new CliError('CLI_DOCUMENT_KEY_IS_VIEW', { params: { viewKey: String(key), documentKey: view.documentKey } });
   return key;
 }
 
@@ -106,10 +107,9 @@ export function activeDocumentKey(state: PublishedState) {
 const timeoutFor = (operation: OperationName, timeouts: typeof DEFAULT_TIMEOUTS) => timeouts[timeoutClass(operation)];
 
 export const commandError = (input: unknown, status: number) => {
-  const payload = object(input) ? input : null;
-  const code = typeof payload?.code === 'string' && payload.code ? payload.code : 'CLI_COMMAND_FAILED';
-  const params = object(payload?.params) ? payload.params : {};
-  return new CliError(code, { status, params, details: payload?.details, exitCode: EXIT.command });
+  const failure = decodeBusinessError(input);
+  if (!failure) return new CliError('CLI_COMMAND_FAILED', { status, exitCode: EXIT.command });
+  return new CliError(failure.code, { status, params: failure.params, details: failure.details, exitCode: EXIT.command });
 };
 
 export async function requestBridge<Reply = unknown>(url: string, path: string, { method = 'GET', body, rawBody, timeoutMs = DEFAULT_TIMEOUTS.command, fetch: fetchImpl = globalThis.fetch }: { method?: string; body?: unknown; rawBody?: Uint8Array; timeoutMs?: number; fetch?: typeof globalThis.fetch } = {}) {
@@ -120,7 +120,7 @@ export async function requestBridge<Reply = unknown>(url: string, path: string, 
   try {
     response = await fetchImpl(url + path, options);
   } catch (error) {
-    throw new CliError('CLI_BRIDGE_UNREACHABLE', { params: { url: url, reason: object(error) ? error.code : undefined }, exitCode: EXIT.unreachable });
+    throw new CliError('CLI_BRIDGE_UNREACHABLE', { params: { url: url, reason: object(error) && typeof error.code === 'string' ? error.code : undefined }, exitCode: EXIT.unreachable });
   }
   let payload: Reply | null;
   try { payload = parseSessionWire(await response.text()); } catch { payload = null; }
@@ -197,7 +197,7 @@ export class BridgeClient {
       const body = { baseRevision: baseRevisionFor(state, command), ...command, viewport: 'agent' };
       const response = await this.#json<SessionReply<unknown>>('POST', bridgePath('commands', { sessionId: this.sessionId }), body, timeoutFor(operation, this.timeouts));
       const { status, payload } = response;
-      if (status === 409 && object(payload) && 'code' in payload && payload.code === 'STALE_REVISION' && command.baseRevision === undefined && attempt < ATTEMPTS - 1) {
+      if (status === 409 && decodeBusinessError(payload)?.code === 'STALE_REVISION' && command.baseRevision === undefined && attempt < ATTEMPTS - 1) {
         state = await this.state();
         continue;
       }

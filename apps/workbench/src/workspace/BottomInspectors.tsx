@@ -1,7 +1,7 @@
 import React, { useRef } from 'react';
 import { useBrowserPreference } from '../preferences/browserPreferences.ts';
 import { useTranslation } from '@molbench/i18n';
-import { Button, Tooltip } from '@mui/material';
+import { Button, Chip, Tooltip } from '@mui/material';
 import ToolPanel from '@molbench/ui/components/ToolPanel';
 import ExpandLess from '@mui/icons-material/ExpandLess';
 import ExpandMore from '@mui/icons-material/ExpandMore';
@@ -9,10 +9,10 @@ import History from '@mui/icons-material/History';
 import DataObject from '@mui/icons-material/DataObject';
 
 import type HistoryPanel from '../history/HistoryPanel';
-type Props = { history?: React.ReactNode; diagnostics?: React.ReactNode };
+type Props = { importFormats?: readonly string[]; history?: React.ReactNode; diagnostics?: React.ReactNode };
 
 /** Both inspectors share one bottom-anchored surface and never change project state. */
-export default function BottomInspectors({ history, diagnostics }: Props) {
+export default function BottomInspectors({ history, diagnostics, importFormats }: Props) {
   const { t } = useTranslation('collab');
   const [active, setActive] = useBrowserPreference('bottomInspector');
   const triggers = useRef<Record<string, HTMLButtonElement | null>>({});
@@ -44,6 +44,11 @@ export default function BottomInspectors({ history, diagnostics }: Props) {
         </Tooltip>
       </div>;
     })}
+    {importFormats?.length ? <div className="workbench-import-formats">
+      {importFormats.map(dialect => <Tooltip key={dialect} title={t('ui:genbankDialect.' + dialect + '.tooltip')}>
+        <Chip size="small" variant="outlined" data-testid="files-import-format" label={t('ui:genbankDialect.' + dialect + '.label')} />
+      </Tooltip>)}
+    </div> : null}
     </footer>
   </div>;
 }

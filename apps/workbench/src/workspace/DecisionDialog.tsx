@@ -67,6 +67,7 @@ export default function DecisionDialog({ decision, onDecision }: { decision: Wor
         onSelectDirectory={(handle, path) => { setDirectory(handle); setFolderPath(path); }} onOpenFile={() => {}} isFileSupported={() => false} hideUnsupported />
     </>}
     {decision?.input && <TextField autoFocus fullWidth label={decision.input.label} value={input} onChange={event => setInput(event.target.value)} error={!!error} helperText={error} onKeyDown={event => {
+      if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
       if (event.key === 'Enter' && input.trim() && !error) { event.preventDefault(); onDecision(answer()); }
     }} />}
   </WorkbenchDialog>;

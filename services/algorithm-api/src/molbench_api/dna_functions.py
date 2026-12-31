@@ -36,10 +36,15 @@ import io
 
 from molbench_api.catalogs import iGEM2024_catalog, openDNA_collections_catalog, seva_catalog, snapgene_catalog
 from . import app_settings
-from .http_client import get_http_client
+from .http_client import Response, get_http_client
 from .ncbi_requests import get_genbank_sequence
 from .snapgene_primer_metadata import preserve_snapgene_primers
 from typing import Callable
+
+
+def _check_addgene_response(response: Response) -> None:
+    if response.status_code != 200:
+        raise HTTPException(502, f'Addgene upstream returned HTTP {response.status_code}')
 
 
 class AddgeneClientManager:
@@ -60,10 +65,9 @@ class AddgeneClientManager:
     async def get_page(self, addgene_id: str) -> BeautifulSoup:
         url = f'{self._base_url}/{addgene_id}/sequences/'
         resp = await (await self.get_client()).get(url)
-        if resp.status_code >= 500:
-            raise HTTPException(502, f'Addgene upstream returned HTTP {resp.status_code}')
         if resp.status_code == 404:
             raise HTTPException(404, 'wrong addgene id')
+        _check_addgene_response(resp)
         bs, anonymous = await run_in_threadpool(_parse_addgene_page, resp.content)
         if anonymous:
             resp = await self.login_and_get(f'/{addgene_id}/sequences/')
@@ -91,8 +95,7 @@ class AddgeneClientManager:
         async with self._login_lock:
             addgene_client = await self.get_client()
             login_page_response = await addgene_client.get(self._login_url)
-            if login_page_response.status_code >= 500:
-                raise HTTPException(502, f'Addgene upstream returned HTTP {login_page_response.status_code}')
+            _check_addgene_response(login_page_response)
             csrf_token = await run_in_threadpool(_addgene_login_token, login_page_response.content)
 
             login_payload = {
@@ -104,8 +107,7 @@ class AddgeneClientManager:
             login_response = await addgene_client.post(
                 self._login_url, data=login_payload, headers={'Referer': self._login_url}, follow_redirects=True
             )
-            if login_response.status_code >= 400:  # pragma: no cover
-                raise HTTPException(503, 'could not log in to Addgene')
+            _check_addgene_response(login_response)
             return login_response
 
 
@@ -224,16 +226,8 @@ async def request_from_addgene(repository_id: str) -> Dseqrecord:
         _addgene_sequence_info, bs, repository_id
     )
 
-    try:
-        file_response = await addgene_client.get(sequence_file_url, follow_redirects=True)
-    except HTTPException:  # pragma: no cover
-        await _addgene_manager.login_and_get('')
-        file_response = await addgene_client.get(sequence_file_url, follow_redirects=True)
-        if file_response.status_code != 200:
-            raise HTTPException(503, 'Failed to download sequence file from Addgene')
-
-    if file_response.status_code >= 500:
-        raise HTTPException(502, f'Addgene upstream returned HTTP {file_response.status_code}')
+    file_response = await addgene_client.get(sequence_file_url, follow_redirects=True)
+    _check_addgene_response(file_response)
     return await run_in_threadpool(
         _addgene_record, file_response, plasmid_name, repository_id, sequence_file_url, addgene_sequence_type
     )
@@ -592,7 +586,12 @@ def read_sequence_bytes(raw: bytes, filename: str, file_format: str | None = Non
         else io.StringIO(raw.decode('utf-8-sig', errors='replace'))
     )
     records = custom_file_parser(stream, file_format, circularize, is_protein=filename.lower().endswith(".faa"))
-    if filename.lower().endswith('.faa'):
-        for record in records:
+    # Resolve parser placeholders before filtering records or applying an explicit output name.
+    stem = '_'.join(filename.rsplit('.', 1)[0].split()).strip('.') or 'DNA'
+    for index, record in enumerate(records, start=1):
+        name = (record.name or '').strip()
+        if not name.strip('.') or name in ('<unknown name>', 'Untitled'):
+            record.name = f'{stem}_{index}' if len(records) > 1 else stem
+        if filename.lower().endswith('.faa'):
             record.annotations['molecule_type'] = 'protein'
     return records

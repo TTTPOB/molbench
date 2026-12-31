@@ -1,7 +1,7 @@
 import React from 'react';
 import useDragCursor from '../hooks/useDragCursor';
 import { useTranslation } from '@molbench/i18n';
-import { useSelector, shallowEqual } from 'react-redux';
+import { shallowEqual } from 'react-redux';
 import { visibleProjectSources } from '@molbench/utils/projectMaterials';
 import SearchIcon from '@mui/icons-material/Search';
 import { Autocomplete, Button, IconButton, TextField, Tooltip } from '@mui/material';
@@ -22,10 +22,8 @@ import './CloningGraph.css';
 import LoadingState from './LoadingState';
 import { disposeCloningGraphEngine } from './cloningGraphEngine';
 import GraphConnectionOverlay, { useGraphHover } from './GraphConnectionOverlay';
-import { useWorkbenchView } from './WorkbenchViewContext';
-import type { WorkbenchView } from './WorkbenchViewContext';
+import { useProjectSelector, usePublishedSequenceId, useDocumentViewport, useProjectView, type DocumentViewport, type ProjectView } from './WorkbenchViewContext';
 import type { ProjectSnapshotData } from '@molbench/core/sequenceProjection';
-import type { ValidatedProject } from '@molbench/core/document/projectEnvelope';
 import type { ViewIntent } from '@molbench/core/editor/viewTypes';
 
 type Graph = Awaited<ReturnType<typeof buildCloningGraph>>;
@@ -33,7 +31,6 @@ type Node = Graph['nodes'][number];
 type Edge = Graph['edges'][number];
 type Highlight = NonNullable<ReturnType<typeof inputProductRanges>>;
 type CardOverlay = Pick<React.ComponentProps<typeof NetworkNode>, 'highlightColor' | 'outlineColor'> & { ranges?: React.ComponentProps<typeof NetworkNode>['highlightRanges'] };
-type GraphState = { cloning: ProjectSnapshotData & Pick<ValidatedProject, 'target' | 'replayRecipes'> & { mainSequenceId: NonNullable<ReturnType<WorkbenchView['getEditorSelection']>>['sequenceId'] | null } };
 
 const EMPTY_GRAPH: Graph = { nodes: [], edges: [], width: 0, height: 0, layerCount: 0 };
 const NO_SEQUENCES: ProjectSnapshotData['sequences'] = [];
@@ -102,9 +99,9 @@ type GraphLocation = { locateSourceId?: number; onLocated?: () => void };
 interface CloningGraphCanvasProps extends GraphLocation {
   sources: ProjectSnapshotData['sources'];
   sequences: ProjectSnapshotData['sequences'];
-  readMolecule: WorkbenchView['getConfirmedSequenceData'];
+  readMolecule: ProjectView['getConfirmedSequenceData'];
   mainSequenceId?: number | null;
-  documentViewState?: ReturnType<WorkbenchView['getDocumentViewState']>;
+  documentViewState?: ReturnType<DocumentViewport['getDocumentViewState']>;
   renderNode: (props: React.ComponentProps<typeof NetworkNode>) => React.ReactNode;
   onOpenDetails: (id: number) => void;
   toolbar?: React.ReactNode;
@@ -598,7 +595,7 @@ export function CloningGraphCanvas({ sources, sequences, readMolecule: getConfir
 
 function CardFinder({ sources, disabled, onLocate }: Pick<CloningGraphCanvasProps, 'sources'> & { disabled: boolean; onLocate: (id: number) => void }) {
   const { t } = useTranslation('ui');
-  const { getMaterialDisplayName } = useWorkbenchView();
+  const { getMaterialDisplayName } = useProjectView();
   const [query, setQuery] = React.useState('');
   const label = t('ui:processGraph.findCard');
   const name = (id: number) => getMaterialDisplayName(id) || t('ui:materialUnnamed');
@@ -628,9 +625,11 @@ function CardFinder({ sources, disabled, onLocate }: Pick<CloningGraphCanvasProp
 
 function CloningGraph({ onInspectSequence, ...location }: GraphLocation & { onInspectSequence?: (id: number) => void }) {
   const { t } = useTranslation('ui');
-  const confirmed = useSelector((state: GraphState) => state.cloning);
-  const sources = useSelector(({ cloning }: GraphState) => visibleProjectSources(cloning), shallowEqual);
-  const { getDocumentViewState, getScheme, getConfirmedSequenceData, getHasDraft } = useWorkbenchView();
+  const mainSequenceId = usePublishedSequenceId();
+  const confirmed = useProjectSelector(cloning => cloning);
+  const sources = useProjectSelector(cloning => visibleProjectSources(cloning), shallowEqual);
+  const { getDocumentViewState } = useDocumentViewport();
+  const { getScheme, getConfirmedSequenceData, getHasDraft } = useProjectView();
   const canAddMaterial = !onInspectSequence && !getHasDraft();
   const scheme = getScheme(), documentViewState = getDocumentViewState();
   const [panelOpen, setPanelOpen] = React.useState(() => documentViewState?.read('graphSchemeStatusOpen') !== false);
@@ -641,7 +640,7 @@ function CloningGraph({ onInspectSequence, ...location }: GraphLocation & { onIn
   return <>
     <CloningGraphCanvas {...location} sources={sources} sequences={confirmed.sequences || NO_SEQUENCES}
       showConnectionDocks={!onInspectSequence} showCardFinder={!onInspectSequence}
-      readMolecule={getConfirmedSequenceData} mainSequenceId={confirmed.mainSequenceId} documentViewState={documentViewState}
+      readMolecule={getConfirmedSequenceData} mainSequenceId={mainSequenceId} documentViewState={documentViewState}
       renderNode={props => <NetworkNode {...props} readOnly={!!onInspectSequence} />} onOpenDetails={onInspectSequence ?? setDetailsId}
       emptyContent={!canAddMaterial ? undefined : <NewSourceBox presentation="button" />} startingMaterial={!canAddMaterial ? undefined : <NewSourceBox presentation="ghost" />}
       toolbar={scheme && <Button variant="text" size="small" aria-pressed={panelOpen} onClick={() => togglePanel(!panelOpen)}>

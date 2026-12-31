@@ -1,7 +1,7 @@
 import React from 'react';
 import { useTranslation } from '@molbench/i18n';
 import { applyOperationCandidate } from '@molbench/core/document/editAdapter';
-import { validateProject, type ValidatedProject } from '@molbench/core/document/projectEnvelope';
+import { validateProject, type ValidatedProject } from '@molbench/core/document/projectModel';
 import { projectBaseSequenceData } from '@molbench/core/sequenceProjection';
 import { recordedStepMapUsage } from '@molbench/core/document/projectGraph';
 import type { Candidate } from '@molbench/core/document/controller';

@@ -20,10 +20,13 @@ export default function WorkspaceSwitcher({ runtime }: { runtime: WorkbenchRunti
   const named = info.label !== id;
   const instructions = t('workspaceSessions.agentInstructions', { sessionId: info.sessionId, url: window.location.origin });
   return <>
-    <Button title={info.label} aria-label={t('workspaceSessions.switch')} onClick={() => { setOpen(true); setCopied(false); setCopyFailed(false); }} data-testid="workspace-switcher">
-      <SwapHorizOutlined fontSize="small" sx={{ mr: 1 }} />
-      <Box component="span" sx={{ maxWidth: 'clamp(54px, 100vw - 945px, 180px)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{info.label}</Box>
-      {named && <Box component="span" sx={{ ml: 1, color: 'text.secondary' }}>{id}</Box>}
+    <Button title={named ? `${info.label} · ${id}` : id} aria-label={t('workspaceSessions.switch')} sx={{ minWidth: 36, px: 1 }}
+      onClick={() => { setOpen(true); setCopied(false); setCopyFailed(false); }} data-testid="workspace-switcher">
+      <SwapHorizOutlined fontSize="small" />
+      <Box component="span" sx={{ maxWidth: 220, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+        <Box component="span" sx={{ ml: 1 }}>{info.label}</Box>
+        {named && <Box component="span" sx={{ ml: 1, color: 'text.secondary' }}>{id}</Box>}
+      </Box>
     </Button>
     <WorkbenchDialog open={open} onClose={() => setOpen(false)} hideCloseButton closeOnBackdrop title={t('workspaceSessions.switch')}
       actions={<Button onClick={() => setOpen(false)}>{t('shared.close')}</Button>}>

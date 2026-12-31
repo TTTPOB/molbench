@@ -4,22 +4,21 @@ import { errorDisplayMessage, useTranslation } from '@molbench/i18n';
 import { fromDisplay, toDisplay, validateSpan } from '@molbench/protocol/coordinates';
 import { EBIC_PRIMER_DEFAULTS, type EbicPrimerSettingKey } from '@molbench/protocol/ebicPrimerDefaults';
 import React from 'react';
-import { shallowEqual, useSelector } from 'react-redux';
+import { shallowEqual } from 'react-redux';
 import ButtonWithDisabledReason from '../form/ButtonWithDisabledReason';
 import { useTemplateSelectionReason } from './useTemplateSelectionReason';
 import { Alert, Button, Stack, TextField, Typography } from '@mui/material';
-import { useWorkbenchView } from '../WorkbenchViewContext';
-import type { ProjectSnapshotData } from '@molbench/core/sequenceProjection';
+import { useProjectSelector, useEditorSourceView, useTaskDraftActions } from '../WorkbenchViewContext';
+import type { EditorSourceView } from '../WorkbenchViewContext';
 import { ebicTaskTemplate, primerTaskCommand } from './primerTaskRequest';
 
 type Template = ReturnType<typeof ebicTaskTemplate>;
-type Selection = ReturnType<ReturnType<typeof useWorkbenchView>['getEditorSelection']>;
+type Selection = ReturnType<EditorSourceView['getEditorSelection']>;
 type SelectedLocation = NonNullable<NonNullable<Selection>['location']>;
-type TaskState = { cloning: Pick<ProjectSnapshotData, 'sources' | 'sequences'> };
 
 function InsertSelectionButton({ sequenceId, pending, onUse }: { sequenceId: number; pending: boolean; onUse(selection: NonNullable<Selection>): void }) {
   const { t } = useTranslation('ui');
-  const { getEditorSelection } = useWorkbenchView();
+  const { getEditorSelection } = useEditorSourceView();
   const reason = useTemplateSelectionReason(sequenceId, false, true);
   return <ButtonWithDisabledReason disabled={pending} disabledReason={reason} onClick={() => {
     const selection = getEditorSelection();
@@ -38,8 +37,8 @@ function defaultRoi(item: Template) {
 
 export default function EBICPrimerDesign({ templateId }: { templateId: number }) {
   const { t } = useTranslation('ui');
-  const { designTaskPrimers, openTaskTemplate } = useWorkbenchView();
-  const strategy = useSelector(({ cloning }: TaskState) => ({ sources: cloning.sources, sequences: cloning.sequences }), shallowEqual);
+  const { designTaskPrimers, openTaskTemplate } = useTaskDraftActions();
+  const strategy = useProjectSelector(cloning => ({ sources: cloning.sources, sequences: cloning.sequences }), shallowEqual);
   const [maxInside, setMaxInside] = useTaskParameter<number | string>('ebic_max_inside', 50);
   const [maxOutside, setMaxOutside] = useTaskParameter<number | string>('ebic_max_outside', 20);
   const [targetTm, setTargetTm] = useTaskParameter<number | string>('ebic_target_tm', 61);
@@ -91,15 +90,13 @@ export default function EBICPrimerDesign({ templateId }: { templateId: number })
     if (selectionError) return;
     setError(''); setPending(true);
     try {
-      const handler = designTaskPrimers;
-      if (!handler) throw new Error(t('ui:generate_candidates_within_the_collaboration_workbench'));
       const selectedSpan = selectedLocation?.parts.length === 1 ? selectedLocation.parts[0].span : undefined;
       const roi = roiInputs ?? defaultRoi(item);
       const span = selectedSpan
         ? validateSpan(selectedSpan, item)
         : validateSpan(fromDisplay({ start: Number(roi.start), end: Number(roi.end) }, item), item);
       const hasOverrides = Object.keys(settingOverrides).length > 0;
-      await handler(primerTaskCommand({
+      await designTaskPrimers(primerTaskCommand({
         templates: [{ ...item, span, location: undefined }],
         method: 'ebic',
         maxInside, maxOutside, targetTm, targetTmTolerance, paddingLeft, paddingRight,

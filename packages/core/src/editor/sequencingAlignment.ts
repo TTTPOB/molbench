@@ -3,9 +3,9 @@ import type { SequencedMolecule } from '@molbench/utils/sequenceValidation';
 import { businessError } from '@molbench/protocol/errors';
 import { syncChromatogramDataWithAlignment } from '@molbench/utils/sequenceManipulation';
 import { comparisonMappings, prepareComparisonSource } from '../materialComparison.ts';
-import { createAlignmentTrack, type AlignmentTrack, type AlignmentDifference } from './alignmentLayout.ts';
+import { createAlignmentTrack, type AlignmentTrack } from './alignmentTrack.ts';
 import { createTranslationAnalysis } from './translations.ts';
-import { findAlignmentDifferences, groupConsecutiveDifferences } from './alignmentDifferences.ts';
+import { findAlignmentDifferences, groupConsecutiveDifferences, type AlignmentDifference } from './alignmentDifferences.ts';
 
 export interface SequencingRead {
   id: string;
@@ -34,8 +34,7 @@ function projectTrack(molecule: SequencedMolecule, aligned: string, name: string
   const mapping = mappings.length === 1 ? mappings[0] : undefined;
   const track = { ...createAlignmentTrack({ id, name, aligned, source: mapping ? source.projected : {} }), sourceMapping: mapping };
   const sourceStatus = mappings.length === 1 ? 'mapped' : mappings.length ? 'ambiguous' : readId === undefined ? 'stale' : 'unmapped';
-  const translations = mapping ? createTranslationAnalysis()(source.projected,
-    { minimumSize: Number.MAX_SAFE_INTEGER, additionalStartCodons: false, frames: [] }) : [];
+  const translations = mapping ? createTranslationAnalysis()(source.projected) : [];
   if (readId === undefined || !chromatogramData?.baseTraces?.length) return { ...track, sourceStatus, translations };
   if (!mapping) return { ...track, sourceStatus, translations, traceUnavailable: mappings.length ? 'ambiguous' : 'unmapped' };
   const trace = syncChromatogramDataWithAlignment(chromatogramData, aligned);

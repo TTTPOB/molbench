@@ -1,10 +1,10 @@
+import { decodeBusinessError, type SimpleErrorCode } from '@molbench/protocol/errors';
 import type { Annotation, Molecule, Primer, BindingEvidence, BindingCandidate, DuplexColumn, Location, Span } from '@molbench/protocol/schema';
 import type { CoordinateContext } from '@molbench/protocol/coordinates';
 import type { SequencedMolecule } from '@molbench/utils/sequenceValidation';
 import { hasSequence } from '@molbench/utils/sequenceValidation';
 import { dnaNonEmpty } from '@molbench/utils/sequenceValidation';
-import { CoreError } from '@molbench/core/document/shared';
-import { t } from '@molbench/i18n';
+import { localizedError, t } from '@molbench/i18n';
 import { physicalPrimerSequence } from '@molbench/utils/manualPrimer';
 import { validateLocation, validateSpan } from '@molbench/protocol/coordinates';
 // Read-only paint evidence. Never attach these results to canonical sequenceData.
@@ -13,16 +13,16 @@ type CompleteProjectionTemplate = Pick<SequencedMolecule, keyof ProjectionTempla
 const projectionVersion = 'computed-sites-v1';
 const ready: 'ready' = 'ready';
 export function projectionFailure(error: unknown, fallback = 'PROJECTION_STRUCTURE_INVALID') {
-  const code = error && typeof error === 'object' && 'code' in error ? error.code : undefined;
+  const code = decodeBusinessError(error)?.code;
   const message = error && typeof error === 'object' && 'message' in error ? error.message : undefined;
-  return { reason: typeof code === 'string' && code ? code : fallback, message: typeof message === 'string' ? message : undefined };
+  return { reason: code ?? fallback, message: typeof message === 'string' ? message : undefined };
 }
 const complements: Record<string, string | undefined> = { A: 'T', T: 'A', C: 'G', G: 'C', N: 'N', R: 'Y', Y: 'R', S: 'S', W: 'W', K: 'M', M: 'K', B: 'V', V: 'B', D: 'H', H: 'D' };
 const ambiguousBase = (base: string | null | undefined) => base != null && 'NRYSWKMBDHV'.includes(base);
 const complement = (base: string | undefined) => base === undefined ? undefined : complements[base];
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 const direction = (annotation: Readonly<Annotation>) => annotation.location?.parts[0]?.strand ?? 0;
-function check(condition: unknown, reason: string): asserts condition { if (!condition) throw new CoreError(reason, t('collab:business.' + reason)); }
+function check(condition: unknown, reason: SimpleErrorCode): asserts condition { if (!condition) throw localizedError(reason); }
 function positions(span: Span, length: number, strand: number) {
   const out = Array.from({ length: span.end - span.start }, (_, i) => (span.start + i) % length);
   return strand === 1 ? out : out.reverse();

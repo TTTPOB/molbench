@@ -8,11 +8,10 @@ import ArrowDropDown from '@mui/icons-material/ArrowDropDown';
 import { flushSync } from 'react-dom';
 import { Button, Menu, MenuItem, Stack, Tooltip, Typography } from '@mui/material';
 
+import { invokeSequenceCommand, type SequenceMenuCommand, type SequenceMenuGroup } from './sequenceToolCommands';
+
 const menuIcons = { select: SelectAll, find: Search, annotate: LabelOutlined, views: ViewQuiltOutlined, inspect: FactCheckOutlined };
 
-export interface SequenceMenuItem { cmd: string; text: string; shortcut?: string }
-export interface SequenceMenuGroup { id: keyof typeof menuIcons; text: string; submenu: readonly SequenceMenuItem[] }
-export interface SequenceMenuCommand { isDisabled: () => string | false; handler: () => unknown }
 interface Props {
   groups: readonly SequenceMenuGroup[];
   commands: Readonly<Record<string, SequenceMenuCommand>>;
@@ -37,9 +36,8 @@ export default function NativeSequenceMenu({ groups, commands, onError, subscrib
   const invoke = (command: SequenceMenuCommand) => {
     if (command.isDisabled()) return;
     // Release the menu focus trap before a command opens Find or another dialog.
-    flushSync(() => setOpen(null)); onError(null);
-    try { Promise.resolve(command.handler()).catch(onError); }
-    catch (cause) { onError(cause); }
+    flushSync(() => setOpen(null));
+    void invokeSequenceCommand(command, onError);
   };
   return <Stack direction="row" data-testid="native-sequence-menu">
     {groups.map(group => {

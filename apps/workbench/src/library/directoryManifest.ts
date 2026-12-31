@@ -2,8 +2,8 @@ import { isNativeArchiveName } from '@molbench/core/document/projectArchive';
 import { normalizeRelPath } from '@molbench/protocol';
 import type { ManifestEntry } from '@molbench/protocol';
 import { directoryEntryVisibility, walkDirectory } from '@molbench/utils/browserDirectory';
-import type { DirectoryChange } from './browserRoots.ts';
 
+export type DirectoryChange = { type: string; relativePathComponents?: string[]; relativePathMovedFrom?: string[] };
 export type DirectoryScanRequest = { directory: FileSystemDirectoryHandle; excludedDirectoryNames: readonly string[]; changes?: readonly DirectoryChange[] };
 export type ScanFailure = { name: string; message: string; code?: string };
 export type DirectoryManifest = { entries: ManifestEntry[]; files: [string, FileSystemFileHandle][]; complete: boolean; error?: ScanFailure };

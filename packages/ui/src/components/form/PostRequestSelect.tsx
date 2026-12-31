@@ -13,6 +13,7 @@ type Props<Option> = Omit<FormControlProps, 'onChange'> & {
 export default function PostRequestSelect<Option>({ setValue, getOptions, getOptionLabel, isOptionEqualToValue, textLabel,
   disableFiltering = true, formatError = error2String, ...rest }: Props<Option>) {
   const { t } = useTranslation('ui');
+  const [selection, setSelection] = React.useState<Option | null>(null);
   const [options, setOptions] = React.useState<Option[]>([]);
   const [connectAttempt, setConnectAttempt] = React.useState(0);
   const [failure, setFailure] = React.useState<{ cause: unknown } | null>(null);
@@ -33,11 +34,15 @@ export default function PostRequestSelect<Option>({ setValue, getOptions, getOpt
     return () => { active = false; clearTimeout(timer); };
   });
   React.useEffect(() => scheduleFetch(), [connectAttempt, scheduleFetch]);
-  React.useEffect(() => { setUserInput(''); setOptions([]); setNoOptionsKey(''); }, [setValue, getOptions, getOptionLabel, isOptionEqualToValue]);
+  React.useEffect(() => { setSelection(null); setUserInput(''); setOptions([]); setNoOptionsKey(''); }, [setValue, getOptions, getOptionLabel, isOptionEqualToValue]);
   if (failure) return <Alert severity="error" sx={{ alignItems: 'center' }} action={<Button color="primary" size="small" onClick={() => { setFailure(null); setConnectAttempt(value => value + 1); }}>{t('ui:retry')}</Button>}>{formatError(failure.cause)}</Alert>;
-  return <FormControl {...rest}><Autocomplete options={options}
-    onChange={(event, value) => { setValue(value); setUserInput(value === null ? '' : getOptionLabel(value)); }}
-    onInputChange={(event, value, reason) => { if (reason === 'input') { setUserInput(value); setConnectAttempt(attempt => attempt + 1); } }}
+  return <FormControl {...rest}><Autocomplete options={options} value={selection}
+    onChange={(event, value) => { setSelection(value); setValue(value); setUserInput(value === null ? '' : getOptionLabel(value)); }}
+    onInputChange={(event, value, reason) => {
+      if (reason !== 'input' && reason !== 'clear') return;
+      if (reason === 'input' && selection !== null) { setSelection(null); setValue(null); }
+      setUserInput(value); setOptions([]); setConnectAttempt(attempt => attempt + 1);
+    }}
     noOptionsText={t('ui:' + (noOptionsKey || 'type_at_least_3_characters_to_search'))}
     getOptionLabel={getOptionLabel} isOptionEqualToValue={isOptionEqualToValue} inputValue={userInput}
     filterOptions={disableFiltering ? options => options : undefined}

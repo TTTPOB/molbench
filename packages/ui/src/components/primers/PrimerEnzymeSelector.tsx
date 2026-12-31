@@ -11,7 +11,7 @@ import { useEnzymeGroups } from '@molbench/utils/enzymeGroups';
 import { enzymeDisplayPresets, enzymeDisplayCountModes as countModes, selectEnzymeNames } from '@molbench/utils/enzymeDisplayFilter';
 import EnzymeSelect from '../form/EnzymeSelect';
 
-import { useWorkbenchView } from '../WorkbenchViewContext';
+import { useDocumentViewport, useEditorSourceView } from '../WorkbenchViewContext';
 import type { EnzymeDisplayFilter } from '@molbench/utils/enzymeDisplayFilter';
 import type usePrimerComparisonCounts from './usePrimerComparisonCounts';
 
@@ -27,19 +27,20 @@ export default function PrimerEnzymeSelector({ value, onChange, filter, onFilter
   const { catalog, phase } = useEnzymeCatalog();
   disabled ||= phase !== 'ready';
   const groups = useEnzymeGroups();
-  const view = useWorkbenchView();
+  const editorSource = useEditorSourceView();
+  const viewport = useDocumentViewport();
   const frame = React.useContext(SequenceAnalysisContext);
-  const source = view.getCurrentEditorSource();
+  const source = editorSource.getCurrentEditorSource();
   const hasMainSelection = !!source && !source.molecule.isProtein
-    && !!view.getDocumentViewState()?.read('display').restrictionEnzymes?.enzymeDisplayFilter;
+    && !!viewport.getDocumentViewState()?.read('display').restrictionEnzymes?.enzymeDisplayFilter;
   const [copyPhase, setCopyPhase] = React.useState<'idle' | 'pending' | 'error'>('idle');
   const copyRequest = React.useRef<AbortController | null>(null);
   React.useLayoutEffect(() => {
     setCopyPhase('idle');
     return () => { copyRequest.current?.abort(); copyRequest.current = null; };
-  }, [view, filter, catalog.byName, disabled]);
+  }, [editorSource, viewport, filter, catalog.byName, disabled]);
   const copyMainCollection = async () => {
-    const current = view.getCurrentEditorSource(), owner = view.getDocumentViewState();
+    const current = editorSource.getCurrentEditorSource(), owner = viewport.getDocumentViewState();
     const selected = owner?.read('display').restrictionEnzymes?.enzymeDisplayFilter;
     if (disabled || copyRequest.current || !current || current.molecule.isProtein || !selected) return;
     const publish = (sites: Parameters<typeof cutsiteCounts>[0]) =>
@@ -54,8 +55,8 @@ export default function PrimerEnzymeSelector({ value, onChange, filter, onFilter
     copyRequest.current = controller;
     setCopyPhase('pending');
     const isCurrent = () => {
-      const latest = view.getCurrentEditorSource();
-      return view.getDocumentViewState() === owner && latest?.sequenceId === current.sequenceId && latest.molecule === current.molecule
+      const latest = editorSource.getCurrentEditorSource();
+      return viewport.getDocumentViewState() === owner && latest?.sequenceId === current.sequenceId && latest.molecule === current.molecule
         && owner?.read('display').restrictionEnzymes?.enzymeDisplayFilter === selected;
     };
     let sites;

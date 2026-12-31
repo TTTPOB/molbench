@@ -1,7 +1,7 @@
 
 import { businessError } from '@molbench/protocol/errors';
 import type { Primer, PrimerDesign, PrimerDesignPair } from '@molbench/protocol/schema';
-import type { ValidatedProject } from './document/projectEnvelope.ts';
+import type { ValidatedProject } from './document/projectModel.ts';
 import { getPcrTemplateSequenceId } from './document/projectGraph.ts';
 
 // Record which ordinary PCR each pair belongs to; confirmation never changes its source.
